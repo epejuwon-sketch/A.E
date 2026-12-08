@@ -1,4 +1,5 @@
 import { getDriveService } from '@/lib/modules/google-drive';
+import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
 import {
   acquireGenerationSlot,
   getDefaultProvider,
@@ -213,6 +214,17 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
       // Drive is optional for planning; its capabilities stay unavailable.
     }
     const storage = await repository.describe();
+    let development = { storageReady: false, commandReady: false, previewState: 'unavailable' };
+    try {
+      const status = await getDevelopmentEnvironment().status();
+      development = {
+        storageReady: status.storage.state === 'ready',
+        commandReady: status.commandRunner.state === 'ready',
+        previewState: status.preview.state,
+      };
+    } catch {
+      // Development execution is optional for planning; its capabilities remain unavailable.
+    }
     return {
       providerStatus,
       catalogue: capabilityCatalogue({
@@ -222,6 +234,7 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
         documentsReady: storage.state === 'ready',
         driveConfigured,
         driveState,
+        development,
       }),
     };
   }
@@ -522,6 +535,11 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
       );
     }
 
+    const usesAdapter = tasks.some((task) =>
+      task.capabilities.some(
+        (capabilityId) => capabilityById(catalogue, capabilityId)?.executionSupport === 'adapter',
+      ),
+    );
     const recordInput: CreatePlanRecordInput = {
       id: planId,
       conversationId: input.conversationId ?? null,
@@ -535,7 +553,7 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
       provider: providerStatus.id,
       model: providerStatus.model,
       plannerVersion: PLANNER_VERSION,
-      executionSupport: 'none',
+      executionSupport: usesAdapter ? 'adapter' : 'none',
       correlationId,
       idempotencyKey: input.idempotencyKey ?? null,
       understanding,
@@ -1002,10 +1020,10 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
       activePlans,
       blockedTasks,
       recentFailures,
-      executionSupport: 'none',
+      executionSupport: 'adapter',
       detail:
         providerStatus.usable && storage.state === 'ready'
-          ? 'Planning can classify requests and create validated plans. Execution adapters are not installed.'
+          ? 'Planning can classify requests and create validated plans. Development execution adapters are installed; command execution still requires Docker isolation and a fresh task approval.'
           : 'Planning storage or the verified Gemini dependency is not ready.',
     };
   }

@@ -26,11 +26,11 @@ work later when load or isolation actually demands it.
 | Backend / API           | Request handling, validation, authn/authz checks, JSON contracts              | `src/app/api`, `src/middleware.ts`                                  | Implemented                                     |
 | Intelligence provider   | Model access, verification, streaming, context, concurrency                   | `src/lib/modules/intelligence`                                      | Implemented; honest when unconfigured           |
 | Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, document index | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; Drive content sync pending         |
-| Execution services      | Planning, task state, approval gating, execution adapter contracts            | `src/lib/modules/planning`                                          | Planning implemented; no adapter installed      |
+| Execution services      | Planning, task state, approval gating, workspace files, isolated commands     | `src/lib/modules/planning`, `src/lib/modules/development`           | Development adapters installed; preview pending |
 | Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                 | `src/lib/modules/google-drive`, `integrations` catalog              | Drive foundation implemented; others catalogued |
 | Security and governance | Sessions, roles, headers, audit-friendly logging                              | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`         | Baseline implemented                            |
 | Background jobs         | Scheduled work, notifications                                                 | Waterflow events now; worker process later                          | Not implemented                                 |
-| Preview infrastructure  | Interactive previews of generated work                                        | Future isolated runtime                                             | Not implemented                                 |
+| Preview infrastructure  | Interactive previews of generated work                                        | `development/environment/preview.ts`                                | Contract only; unavailable                      |
 
 The frontend never imports a module that holds credentials. Provider status is resolved on the
 server and passed down as plain data (`ProviderStatus`).
@@ -43,7 +43,7 @@ conversation/  ConversationRepository { describe(), list(), get(), create(), app
                  updateMessage(), findMessageByRequestId(), reconcilePendingMessages(),
                  rename(), setSaved(), remove() }
 capabilities/  listCapabilities({ provider, storageReady, memoryReady, documentsReady,
-                 driveConfigured, driveState }) → status, runnable, evidence
+                 driveConfigured, driveState, development }) → status, runnable, evidence
 memory/        MemoryRepository { create(), update(), supersede(), remove(), list(), search(),
                  retrieve(), revisions(), audit(), findConflicts(), describe() }
 documents/     DocumentRepository { ingest(), registerMetadata(), list(), search(),
@@ -53,6 +53,11 @@ google-drive/  DriveClient + DriveService { status(), authorizationUrl(), comple
 planning/      PlanningService { createPlan(), getPlan(), listPlans(), approvePlan(), rejectPlan(),
                  cancelPlan(), updateTask(), decideTaskApproval(), status() }
                PlanRepository + createExecutionGateway() adapter boundary
+development/   DevelopmentService { status(), createWorkspace(), listWorkspaces(), getWorkspace(),
+                 closeWorkspace(), createFile(), readFile(), replaceFile(), editFile(), renameFile(),
+                 copyFile(), restoreRevision(), runCommand(), cancelProcess(), listArtifacts(),
+                 registerArtifact(), inspectDependencies() }
+               DevelopmentRepository, DevelopmentEnvironment, CommandRunner, PreviewProvider
 tools/         ToolDefinition<I,O> { name, risk, input, availability(), execute() } + ToolRegistry
 caravan/       CaravanApiClient { status(), get(path, schema) }
 waterflow/     WaterflowBus { publish(envelope), subscribe(topic, handler) }
@@ -100,8 +105,22 @@ Approvals are payload-hash bound, expiring and single-use. A plan approval never
 
 `src/lib/modules/planning/execution.ts` is the only execution path. It requires an approved/ready
 plan, a ready task, a runnable registered capability, an installed adapter and a fresh task approval
-for consequential work. Production starts with no adapters, so the gateway returns
-`NotImplemented` rather than claiming a task ran. Full policy: [`planning.md`](planning.md).
+for consequential work. The development module installs adapters for workspace inspection, file
+creation/update, commands, tests, dependency inspection, artifacts and preview preparation. If a
+capability or adapter is unavailable, the gateway returns a blocked or not-implemented result rather
+than claiming a task ran. Full policy: [`planning.md`](planning.md) and
+[`development.md`](development.md).
+
+### Controlled development environment
+
+Workspaces are owner-scoped directories outside the application source. Paths are canonicalised and
+rejected on traversal, protected names, unsupported binary formats, symlink escapes, file-count and
+size limits. Every write creates a hash-addressed revision; edits use optimistic `expectedHash`
+checks. Commands are fixed allowlisted definitions, never arbitrary shell strings. The Docker runner
+uses `--network none`, a read-only root, a non-root user, memory/CPU/PID limits, a wall-clock timeout
+and a single read-write workspace mount. If Docker is unavailable the command is recorded as blocked
+and is not executed. The preview provider is a contract that honestly reports `unavailable`; no
+preview server is started in this prompt.
 
 ### Waterflow
 

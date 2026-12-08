@@ -2,8 +2,8 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 05
-(intelligent reasoning, task planning and approvals)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 06
+(controlled development environment, workspace files and isolated execution adapters)**. Do not restart the project or replace completed work; build on it.
 
 ## Commands
 
@@ -40,25 +40,26 @@ npm run check:env
 
 - `src/app/(app)/*` — five destinations: chat, integrations, history, settings, caravan.
 - `src/app/api/*` — health, session, auth, conversations, intelligence, capabilities,
-  memory, documents, plans, caravan status.
+  memory, documents, plans, development, caravan status.
 - `src/app/(app)/chat/[id]` — conversation transcript.
 - `src/lib/db/*` — SQLite connection, migrations, checksums.
 - `src/lib/modules/*` — intelligence, conversation, memory, documents, google-drive, planning,
-  tools, integrations, caravan, waterflow.
+  development, tools, integrations, caravan, waterflow.
 - `src/lib/identity/*` — passphrase credentials, session registry, cookies, page auth.
 - `src/lib/client/*` — typed browser API client, SSE stream parser, pending-message handoff.
 - `src/assets/fonts/*` — self-hosted Orbitron, Oxanium, Inter with OFL licences.
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 05)
+## Known state (Prompt 06)
 
 - Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
   `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
 - Verified Gemini streams Markdown replies over SSE. Stop, retry, partial recovery and idempotency
   are implemented. Unconfigured/unverified chat returns `409` and stores nothing.
-- Conversations, messages and sessions are durable in SQLite (schema v3), together with personal
-  memory, revisions, audit, document chunks, OAuth state and encrypted Drive connections.
+- Conversations, messages and sessions are durable in SQLite (schema v5), together with personal
+  memory, revisions, audit, document chunks, OAuth state, encrypted Drive connections, plans,
+  workspaces, file revisions and process records.
 - Memory is owner-scoped and approval-gated. Only approved, unexpired, non-superseded records enter
   Gemini context. Pending candidates are stored and shown in Settings until approved or rejected.
 - Google Drive is an OAuth foundation only: least-privilege `drive.file`, encrypted tokens, honest
@@ -69,8 +70,19 @@ npm run check:env
 - Planning (schema v4) is durable and owner-scoped: request classification, bounded context,
   Gemini JSON plans, schema/dependency/capability validation, payload-hash approvals and task
   lifecycle transitions. Plans are proposals; a plan approval never executes a task.
-- Execution is a separate adapter boundary and production installs no adapters. Calling the gateway
-  returns `NotImplemented`; never claim a task ran without adapter-confirmed completion.
+- Development (schema v5) adds owner-scoped workspaces, text files, hash revisions, artifact
+  integrity, dependency inspection, allowlisted commands and process records. The workspace root
+  defaults to `.data/workspaces`; paths reject traversal, protected names, binary files and symlink
+  escapes.
+- The execution gateway installs development adapters. A ready task still requires a fresh task
+  approval, which is consumed before execution. `POST /api/plans/:id/tasks/:taskId/execute` is the
+  only execution entry point. Never claim a task ran without adapter and verification success.
+- Commands run only through the allowlisted Docker runner (`--network none`, read-only root,
+  non-root user, resource/time limits). Missing Docker records `blocked`; there is no host fallback.
+  Preview remains a contract only and reports `unavailable`.
+- Docker integration test is skipped unless `A_E_DEVELOPMENT_DOCKER_HOST` is set. Local Docker in
+  this workspace requires `sudo -n dockerd ... --host unix:///tmp/ae-docker.sock` and a permissive
+  socket, then `node:24-alpine`.
 - Capability registry (`src/lib/modules/capabilities`) is the only place to claim operational state.
 - Waterflow bus is in-process only. No live Gemini key is committed or used by E2E.
 
@@ -79,8 +91,10 @@ npm run check:env
 - Unit tests for every platform/module contract (`tests/unit`).
 - Component tests for interactive surfaces (`tests/component`).
 - Playwright covers routes, horizontal overflow, safe areas, tap targets, security headers, auth,
-  conversations, intelligence status, memory CRUD/Drive honesty, planning classification/API gating
-  and the API (`tests/e2e`). Keep all four viewport projects green. Streaming and plan approval UI
-  are covered by unit and component tests with deterministic fake clients/SSE.
+  conversations, intelligence status, memory CRUD/Drive honesty, planning classification/API gating,
+  development workspace lifecycle and the API (`tests/e2e`). Keep all four viewport projects green.
+  Streaming and plan approval UI are covered by unit and component tests with deterministic fake
+  clients/SSE. The real Docker runner is verified by
+  `tests/unit/development-docker.integration.test.ts` when a Docker host is supplied.
 - E2E uses an in-memory database and test-only passphrases from `playwright.config.ts`. Never put a
   real passphrase hash there.

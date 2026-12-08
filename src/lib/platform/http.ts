@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { AuthorizationError, ValidationError } from './errors';
 
 const MAX_BODY_BYTES = 32 * 1024;
+export const FILE_BODY_BYTES = 1_100_000;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{8,128}$/;
 
 export function requestId(request: Request): string {
@@ -43,14 +44,14 @@ export function assertSameOrigin(request: Request): void {
   }
 }
 
-async function readBoundedText(request: Request): Promise<string> {
+async function readBoundedText(request: Request, maxBytes: number): Promise<string> {
   const declaredLength = Number(request.headers.get('content-length') ?? '0');
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     throw new ValidationError('Request body too large.');
   }
 
   const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) throw new ValidationError('Request body too large.');
+  if (text.length > maxBytes) throw new ValidationError('Request body too large.');
   return text;
 }
 
@@ -74,8 +75,12 @@ function parseJson<T>(text: string, schema: z.ZodType<T>): T {
   return result.data;
 }
 
-export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
-  const text = await readBoundedText(request);
+export async function readJsonBody<T>(
+  request: Request,
+  schema: z.ZodType<T>,
+  maxBytes = MAX_BODY_BYTES,
+): Promise<T> {
+  const text = await readBoundedText(request, maxBytes);
   if (text.trim() === '') throw new ValidationError('Request body must be JSON.');
   return parseJson(text, schema);
 }
@@ -84,8 +89,9 @@ export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): P
 export async function readOptionalJsonBody<T>(
   request: Request,
   schema: z.ZodType<T>,
+  maxBytes = MAX_BODY_BYTES,
 ): Promise<T | null> {
-  const text = await readBoundedText(request);
+  const text = await readBoundedText(request, maxBytes);
   if (text.trim() === '') return null;
   return parseJson(text, schema);
 }

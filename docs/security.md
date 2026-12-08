@@ -85,11 +85,22 @@ administrative funding surface. The baseline below is implemented in code and co
 - Approvals are bound to a SHA-256 payload hash, expire, and are single-use. Editing a task
   invalidates its approval. A plan approval authorises the plan payload only; it never executes a
   task.
-- Execution is not exposed as an HTTP route in this prompt. The gateway requires an installed adapter
-  and a fresh task approval, consumes that approval before invoking the adapter, and records
-  completion only after adapter-confirmed success. Production installs no adapters.
+- Task execution is exposed only through `POST /api/plans/:id/tasks/:taskId/execute`, which requires
+  an owner session, same-origin state-changing request and a stable idempotency key. The gateway
+  requires an installed adapter and a fresh task approval, consumes that approval before invoking
+  the adapter, and records completion only after adapter-confirmed success.
 - Plan, task and approval rows plus append-only plan events are owner-scoped. Plan events never
   contain credentials, provider keys or raw upstream errors.
+- Development workspaces are owner-scoped directories outside the source tree. Path canonicalisation
+  rejects traversal, absolute paths, protected names, binary formats, symlink escapes, and file,
+  size and storage limits. Every mutation is audited and revisioned.
+- Commands are fixed allowlisted definitions; arbitrary command strings, package names and shell
+  metacharacters cannot be submitted. Docker runs with `--network none`, a read-only root, a
+  non-root user, memory/CPU/PID limits, a timeout and a single workspace mount. Missing Docker is
+  reported as blocked and never falls back to host execution.
+- Workspace responses omit the host root path. Artifact inspection verifies content hashes and
+  reports `changed` rather than silently trusting stored metadata.
+- Dependency inspection is read-only. Installation remains blocked in this prompt.
 
 ### Transport and browser policy
 
@@ -144,6 +155,9 @@ administrative funding surface. The baseline below is implemented in code and co
 | Changed task after approval                     | `409`, approval invalidated                    |
 | Execution without an adapter                    | `NotImplemented`, task remains ready           |
 | Execution without a fresh task approval         | `409`, no adapter call                         |
+| Development workspace traversal                 | `422`, no write outside the workspace          |
+| Command with an unknown id                      | `blocked`, `command_rejected`, no execution    |
+| Docker unavailable                              | `blocked`, `sandbox_unavailable`, no host run  |
 
 ## Known gaps (later prompts)
 
@@ -156,5 +170,7 @@ administrative funding surface. The baseline below is implemented in code and co
   verification result); A E never assumes a connection from configuration alone.
 - `style-src` permits inline styles because React uses inline style attributes for dynamic values.
 - No key rotation procedure yet.
+- Interactive previews are a contract only; no preview server or public URL exists yet.
+- The command allowlist is intentionally small and Docker availability is environment-dependent.
 - VIGIL monitoring and alerting is not implemented. Planning approvals are auditable through
   `task_events`, but there is no central security-event store yet.

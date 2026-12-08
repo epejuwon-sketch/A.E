@@ -7,7 +7,7 @@ export interface CapabilityRecord {
   status: CapabilityStatus;
   /** True only when the capability is genuinely usable right now. */
   runnable: boolean;
-  provider: 'gemini' | 'internal';
+  provider: 'gemini' | 'internal' | 'docker' | 'none';
   requirements: string[];
   evidence: string[];
   permission: 'member' | 'admin';

@@ -8,10 +8,11 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–05 of 30: the engineering foundation, durable conversations,
-the live Gemini intelligence path, the personal memory / Google Drive foundation, and durable
-task planning with approvals**. The interface, authentication, owner-scoped conversation storage,
-streaming replies, planning contracts and the test infrastructure are real. No Gemini credential is committed,
+This repository contains **Prompts 01–06 of 30: the engineering foundation, durable conversations,
+the live Gemini intelligence path, the personal memory / Google Drive foundation, durable task
+planning with approvals, and the controlled development environment**. The interface,
+authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
+files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
 
 | Area                                                                 | State                                                                              |
@@ -24,10 +25,13 @@ and the interface never claims a connection until a live verification succeeds.
 | Capability registry                                                  | Every claimed capability carries status, requirements and test evidence            |
 | Personal memory                                                      | Durable, owner-scoped, approval workflow, revisions, audit, bounded retrieval      |
 | Planning                                                             | Classification, validated multi-step plans, payload-hash approvals, task lifecycle |
-| Execution                                                            | Adapter contract only; production installs no adapters and never claims a run      |
+| Execution                                                            | Approval-gated adapters for workspace files and isolated commands                  |
+| Development workspaces                                               | Owner-scoped files, hash revisions, path policy, artifact integrity                |
+| Isolated commands                                                    | Allowlisted Docker runner, no network, read-only root, timeout and resource caps   |
+| Previews                                                             | Contract only; honestly unavailable until an isolated runtime is implemented       |
 | Google Drive                                                         | OAuth foundation, encrypted tokens, honest unconfigured state; no content sync yet |
 | Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                        |
-| Voice, research, execution, image generation                         | Catalogued as planned, not implemented                                             |
+| Voice, research, image generation                                    | Catalogued as planned, not implemented                                             |
 | CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase       |
 | VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                           |
 
@@ -91,8 +95,8 @@ src/
 ├─ app/                    Routes, layouts, API handlers, global styles
 │  ├─ (app)/               Shell: chat, chat/[id], integrations, history, settings, caravan
 │  └─ api/                 health, session, auth/*, conversations/*, intelligence/*,
-│                          memory/*, documents/*, plans/*, google-drive/*, capabilities,
-│                          caravan/status
+│                          memory/*, documents/*, plans/*, development/*, google-drive/*,
+│                          capabilities, caravan/status
 ├─ components/             Shell navigation, chat surface, settings controls, UI primitives
 ├─ design/                 Design tokens and component styles
 ├─ lib/
@@ -106,6 +110,7 @@ src/
 │  │  ├─ conversation/     Repository contract plus SQLite implementation
 │  │  ├─ memory/           Durable memory, extraction, retrieval and revisions
 │  │  ├─ planning/         Request understanding, plan validation, approvals, execution gate
+│  │  ├─ development/      Workspaces, files, revisions, commands, adapters, preview contract
 │  │  ├─ documents/        Local text extraction, chunking and document index
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ tools/            Tool contract, registry, system.status tool
@@ -121,6 +126,7 @@ Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
 Data, authentication and the conversation API: [`docs/data-and-auth.md`](docs/data-and-auth.md).
 Memory, retrieval and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
+Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).
 Security posture: [`docs/security.md`](docs/security.md).
 Configuration: [`docs/environment.md`](docs/environment.md).
 Responsive behaviour and tested viewports: [`docs/responsive.md`](docs/responsive.md).

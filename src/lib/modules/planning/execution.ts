@@ -9,6 +9,8 @@ import { capabilityCatalogue } from './capabilities';
 import { assertPlanTransition, assertTaskTransition } from './lifecycle';
 import type { PlanRepository } from './types';
 import { getPlanRepository } from './sqlite-repository';
+import { createDevelopmentAdapters } from '@/lib/modules/development/adapters';
+import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
 
 export interface ExecutionAdapterContext {
   ownerId: string;
@@ -17,6 +19,8 @@ export interface ExecutionAdapterContext {
   capabilityId: string;
   input: Record<string, unknown>;
   idempotencyKey: string;
+  approvalId: string | null;
+  correlationId: string;
 }
 
 export interface ExecutionAdapterResult {
@@ -30,6 +34,12 @@ export interface ExecutionAdapterResult {
 
 export interface ExecutionAdapter {
   capabilityId: string;
+  description?: string;
+  risk?: 'low' | 'medium' | 'high' | 'critical';
+  timeoutMs?: number;
+  inputSchema?: string;
+  outputSchema?: string;
+  approvalPolicy?: 'none' | 'plan' | 'task';
   execute(context: ExecutionAdapterContext): Promise<ExecutionAdapterResult>;
   verify?(
     context: ExecutionAdapterContext,
@@ -40,6 +50,7 @@ export interface ExecutionAdapter {
 export interface ExecutionRequest {
   idempotencyKey: string;
   approvalId?: string | null;
+  input?: Record<string, unknown>;
 }
 
 export interface ExecutionResult {
@@ -114,9 +125,21 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
 
       const provider = await getDefaultProvider().status();
       const storage = await repository.describe();
+      let development = { storageReady: false, commandReady: false, previewState: 'unavailable' };
+      try {
+        const developmentStatus = await getDevelopmentEnvironment().status();
+        development = {
+          storageReady: developmentStatus.storage.state === 'ready',
+          commandReady: developmentStatus.commandRunner.state === 'ready',
+          previewState: developmentStatus.preview.state,
+        };
+      } catch {
+        // Development capabilities remain unavailable when the environment cannot be inspected.
+      }
       const catalogue = capabilityCatalogue({
         provider,
         storageReady: storage.state === 'ready',
+        development,
       });
       if (task.capabilities.length !== 1) {
         throw new NotImplementedError(
@@ -177,6 +200,12 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
       });
       publish(WATERFLOW_TOPICS.taskStarted, { planId, taskId });
 
+      const adapterInput = {
+        ...request.input,
+        taskInputs: task.inputs,
+        preconditions: task.preconditions,
+        expectedOutputs: task.expectedOutputs,
+      };
       let result: ExecutionAdapterResult;
       try {
         result = await adapter.execute({
@@ -184,8 +213,10 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
           planId,
           taskId,
           capabilityId,
-          input: { preconditions: task.preconditions, expectedOutputs: task.expectedOutputs },
+          input: adapterInput,
           idempotencyKey: request.idempotencyKey,
+          approvalId: request.approvalId ?? null,
+          correlationId: plan.correlationId,
         });
       } catch (error) {
         result = {
@@ -204,8 +235,10 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
               planId,
               taskId,
               capabilityId,
-              input: { preconditions: task.preconditions, expectedOutputs: task.expectedOutputs },
+              input: adapterInput,
               idempotencyKey: request.idempotencyKey,
+              approvalId: request.approvalId ?? null,
+              correlationId: plan.correlationId,
             },
             result,
           );
@@ -323,9 +356,9 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
 
 let gateway: ExecutionGateway | null = null;
 
-/** Production gateway deliberately starts with no adapters installed. */
+/** Production gateway installs the development adapters; other capabilities remain uninstalled. */
 export function getExecutionGateway(): ExecutionGateway {
-  gateway ??= createExecutionGateway({ adapters: [] });
+  gateway ??= createExecutionGateway({ adapters: createDevelopmentAdapters() });
   return gateway;
 }
 

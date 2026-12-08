@@ -26,6 +26,7 @@ export default defineConfig({
           APP_URL: baseURL,
           // In-memory storage keeps parallel workers isolated from developer data.
           A_E_DATABASE_PATH: ':memory:',
+          A_E_WORKSPACES_ROOT: '/tmp/ae-e2e-workspaces',
           A_E_LOGIN_RATE_LIMIT: '200',
           A_E_OWNER_PASSPHRASE_HASH:
             'scrypt$1$16384$8$1$m0Uk3VS32Tl2eAVGA0SJbA$zlggun1iCwDWw_IFHtBoviZOfbYRGgvGVzeiiCPJqsQ',

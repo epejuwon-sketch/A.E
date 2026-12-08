@@ -1,7 +1,8 @@
 # Planning, reasoning and approvals
 
 Prompt 05 adds a durable planning layer between conversation and execution. A plan is a reviewed
-proposal, not an action. No execution adapter is installed in this prompt.
+proposal, not an action. Prompt 06 installs development execution adapters behind the same gate;
+a plan approval still never executes a task by itself.
 
 ## Pipeline
 

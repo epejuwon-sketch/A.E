@@ -211,6 +211,71 @@ describe('plan panel', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('executes a ready development task through the adapter route', async () => {
+    const devPlan = plan('approved');
+    devPlan.executionSupport = 'adapter';
+    devPlan.tasks = [
+      {
+        ...devPlan.tasks[0]!,
+        id: 'task-dev',
+        title: 'Create the landing page',
+        status: 'ready',
+        capabilities: ['development.file.create'],
+        approvalRequired: true,
+      },
+    ];
+    devPlan.approvals = [
+      {
+        ...devPlan.approvals[1]!,
+        id: 'approval-dev',
+        taskId: 'task-dev',
+        status: 'approved',
+      },
+    ];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes('/api/development/workspaces')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 'workspace-1',
+              name: 'Site',
+              projectType: 'website',
+              status: 'active',
+            },
+          ],
+        });
+      }
+      if (url.includes('/tasks/task-dev/execute')) {
+        return jsonResponse({
+          result: {
+            taskId: 'task-dev',
+            status: 'completed',
+            detail: 'File created and hash verified.',
+            output: { path: 'index.html' },
+          },
+        });
+      }
+      if (url.includes('/api/plans?') || url.endsWith('/api/plans')) {
+        return jsonResponse({ items: [{ id: 'plan-1' }] });
+      }
+      if (url.endsWith('/api/plans/plan-1')) return jsonResponse({ plan: devPlan });
+      return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<PlanPanel conversationId="conversation-1" initialPlan={devPlan} />);
+    await waitFor(() => expect(screen.getByLabelText('Development workspace')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Run task' }));
+    await waitFor(() =>
+      expect(screen.getByText(/File created and hash verified/)).toBeInTheDocument(),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/plans/plan-1/tasks/task-dev/execute',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
   it('renders a blocked planning notice without inventing a plan', () => {
     render(
       <PlanPanel

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError, api } from '@/lib/client/api';
 import type { PlanApproval, PlanDetail, PlanTask } from '@/lib/modules/planning';
+import type { WorkspaceRecord } from '@/lib/modules/development/types';
 
 interface PlanPanelProps {
   conversationId: string;
@@ -62,6 +63,14 @@ export function PlanPanel({
   const [error, setError] = useState<string | null>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [descriptionDraft, setDescriptionDraft] = useState('');
+  const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>([]);
+  const [workspaceId, setWorkspaceId] = useState<string>('');
+  const [execution, setExecution] = useState<{
+    taskId: string;
+    status: string;
+    detail: string;
+    output: unknown;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,6 +92,23 @@ export function PlanPanel({
       setLoading(false);
     }
   }, [conversationId]);
+
+  useEffect(() => {
+    if (
+      !plan?.tasks.some((task) => task.capabilities.some((id) => id.startsWith('development.')))
+    ) {
+      return;
+    }
+    void api
+      .get<{ items: WorkspaceRecord[] }>('/api/development/workspaces')
+      .then((result) => {
+        setWorkspaces(result.items.filter((workspace) => workspace.status === 'active'));
+        setWorkspaceId((current) => current || result.items[0]?.id || '');
+      })
+      .catch(() => {
+        // The execution attempt will report the missing workspace honestly.
+      });
+  }, [plan]);
 
   useEffect(() => {
     if (!mounted.current) {
@@ -154,6 +180,36 @@ export function PlanPanel({
     );
   }
 
+  async function executeTask(task: PlanTask): Promise<void> {
+    if (!plan || busy) return;
+    const approval = plan.approvals.find(
+      (entry) => entry.scope === 'task' && entry.taskId === task.id && entry.status === 'approved',
+    );
+    setBusy(true);
+    setError(null);
+    setExecution(null);
+    try {
+      const result = await api.post<{
+        result: { taskId: string; status: string; detail: string; output?: unknown };
+      }>(`/api/plans/${plan.id}/tasks/${task.id}/execute`, {
+        idempotencyKey: crypto.randomUUID(),
+        approvalId: approval?.id ?? null,
+        workspaceId: workspaceId || null,
+      });
+      setExecution({
+        taskId: task.id,
+        status: result.result.status,
+        detail: result.result.detail,
+        output: result.result.output ?? null,
+      });
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'The task did not execute.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function replan(): Promise<void> {
     if (!plan) return;
     setBusy(true);
@@ -221,6 +277,39 @@ export function PlanPanel({
                 : 'Adapter execution available'}
             </span>
           </div>
+
+          {plan.tasks.some((task) =>
+            task.capabilities.some((id) => id.startsWith('development.')),
+          ) ? (
+            <label className="ae-field ae-plan__workspace">
+              <span className="ae-field__label">Development workspace</span>
+              <select
+                className="ae-input"
+                value={workspaceId}
+                onChange={(event) => setWorkspaceId(event.target.value)}
+              >
+                <option value="">Select a workspace</option>
+                {workspaces.map((workspace) => (
+                  <option key={workspace.id} value={workspace.id}>
+                    {workspace.name} ({workspace.projectType})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          {execution ? (
+            <div className="ae-plan__execution" role="status">
+              <p>
+                <strong>{execution.status}</strong> — {execution.detail}
+              </p>
+              {execution.output ? (
+                <pre className="ae-plan__execution-output">
+                  {JSON.stringify(execution.output, null, 2).slice(0, 12_000)}
+                </pre>
+              ) : null}
+            </div>
+          ) : null}
 
           {plan.status === 'awaiting_approval' && planApproval ? (
             <div className="ae-plan__approval" role="group" aria-label="Plan approval">
@@ -351,6 +440,24 @@ export function PlanPanel({
                       >
                         Reject action
                       </button>
+                    </div>
+                  ) : null}
+
+                  {task.status === 'ready' &&
+                  ['approved', 'ready', 'running'].includes(plan.status) ? (
+                    <div className="ae-plan__task-actions">
+                      <button
+                        type="button"
+                        className="ae-button ae-button--sm ae-button--primary"
+                        onClick={() => void executeTask(task)}
+                        disabled={busy}
+                      >
+                        {busy ? 'Executing…' : 'Run task'}
+                      </button>
+                      <span>
+                        Runs only this task through its installed adapter. Approval is consumed
+                        before execution.
+                      </span>
                     </div>
                   ) : null}
 

@@ -401,6 +401,162 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX task_events_plan_idx ON task_events (owner_id, plan_id, created_at);
     `,
   },
+  {
+    version: 5,
+    name: 'development_workspaces_and_execution',
+    sql: `
+      CREATE TABLE development_workspaces (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        project_type TEXT NOT NULL CHECK (project_type IN (
+          'website', 'web_application', 'mobile_application', 'game', 'script',
+          'data_analysis', 'documentation', 'design_prototype', 'creative_3d'
+        )),
+        root_path TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('creating', 'active', 'closed', 'blocked', 'failed')),
+        storage_limit_bytes INTEGER NOT NULL,
+        file_limit INTEGER NOT NULL,
+        file_size_limit_bytes INTEGER NOT NULL,
+        plan_id TEXT REFERENCES task_plans (id) ON DELETE SET NULL,
+        task_id TEXT REFERENCES task_steps (id) ON DELETE SET NULL,
+        access_policy_json TEXT NOT NULL DEFAULT '{}',
+        manifest_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        closed_at TEXT
+      );
+
+      CREATE INDEX development_workspaces_owner_updated_idx
+        ON development_workspaces (owner_id, updated_at DESC);
+
+      CREATE INDEX development_workspaces_owner_status_idx
+        ON development_workspaces (owner_id, status, updated_at DESC);
+
+      CREATE TABLE development_files (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('file', 'directory')),
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        content_hash TEXT,
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (workspace_id, path)
+      );
+
+      CREATE INDEX development_files_owner_workspace_idx
+        ON development_files (owner_id, workspace_id, path);
+
+      CREATE TABLE development_file_revisions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        file_id TEXT NOT NULL REFERENCES development_files (id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        content_hash TEXT NOT NULL,
+        content TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        operation TEXT NOT NULL CHECK (operation IN (
+          'create', 'replace', 'edit', 'rename', 'copy', 'restore'
+        )),
+        task_id TEXT REFERENCES task_steps (id) ON DELETE SET NULL,
+        process_id TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (file_id, revision)
+      );
+
+      CREATE INDEX development_file_revisions_file_idx
+        ON development_file_revisions (owner_id, workspace_id, file_id, revision DESC);
+
+      CREATE TABLE development_processes (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        plan_id TEXT REFERENCES task_plans (id) ON DELETE SET NULL,
+        task_id TEXT REFERENCES task_steps (id) ON DELETE SET NULL,
+        command_id TEXT NOT NULL,
+        executable TEXT NOT NULL,
+        args_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'queued', 'starting', 'running', 'completed', 'failed',
+          'timed_out', 'cancelled', 'interrupted', 'blocked'
+        )),
+        exit_code INTEGER,
+        stdout TEXT NOT NULL DEFAULT '',
+        stderr TEXT NOT NULL DEFAULT '',
+        stdout_truncated INTEGER NOT NULL DEFAULT 0 CHECK (stdout_truncated IN (0, 1)),
+        stderr_truncated INTEGER NOT NULL DEFAULT 0 CHECK (stderr_truncated IN (0, 1)),
+        timeout_ms INTEGER NOT NULL,
+        memory_mb INTEGER NOT NULL,
+        cpu_limit REAL NOT NULL,
+        started_at TEXT,
+        finished_at TEXT,
+        last_output_at TEXT,
+        error_code TEXT,
+        error_detail TEXT,
+        idempotency_key TEXT,
+        correlation_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, idempotency_key)
+      );
+
+      CREATE INDEX development_processes_owner_created_idx
+        ON development_processes (owner_id, created_at DESC);
+
+      CREATE INDEX development_processes_workspace_idx
+        ON development_processes (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE development_artifacts (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        task_id TEXT REFERENCES task_steps (id) ON DELETE SET NULL,
+        path TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        artifact_type TEXT NOT NULL CHECK (artifact_type IN (
+          'source', 'project', 'test_report', 'build_output', 'documentation',
+          'data_output', 'configuration_template', 'preview_metadata'
+        )),
+        verification_status TEXT NOT NULL CHECK (verification_status IN (
+          'unverified', 'passed', 'failed', 'unavailable'
+        )),
+        size_bytes INTEGER NOT NULL,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (workspace_id, path, content_hash)
+      );
+
+      CREATE INDEX development_artifacts_owner_created_idx
+        ON development_artifacts (owner_id, created_at DESC);
+
+      CREATE TABLE development_audit (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT REFERENCES development_workspaces (id) ON DELETE SET NULL,
+        task_id TEXT REFERENCES task_steps (id) ON DELETE SET NULL,
+        action TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('allowed', 'blocked', 'failed', 'completed')),
+        path TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        correlation_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX development_audit_owner_created_idx
+        ON development_audit (owner_id, created_at DESC);
+
+      CREATE INDEX development_audit_workspace_idx
+        ON development_audit (owner_id, workspace_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

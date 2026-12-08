@@ -3,6 +3,7 @@ import Link from 'next/link';
 
 import { SessionControls } from '@/components/auth/SessionControls';
 import { MemoryManager } from '@/components/settings/MemoryManager';
+import { WorkspaceManager } from '@/components/settings/WorkspaceManager';
 import { MotionPreference } from '@/components/settings/MotionPreference';
 import { ProviderVerification } from '@/components/settings/ProviderVerification';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -14,6 +15,8 @@ import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/docume
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
 import { getPlanningService, type PlanningStatus } from '@/lib/modules/planning';
+import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
+import type { DevelopmentStatus } from '@/lib/modules/development/types';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
@@ -76,6 +79,7 @@ export default async function SettingsPage() {
     executionSupport: 'none',
     detail: 'Planning status is unavailable.',
   };
+  let development: DevelopmentStatus | null = null;
   let drive: DriveStatus = {
     state: 'unconfigured',
     configured: false,
@@ -91,17 +95,20 @@ export default async function SettingsPage() {
   };
   if (auth.session) {
     try {
-      const [memoryList, driveStatus, documentList, planningStatus] = await Promise.all([
-        getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
-        getDriveService().status(auth.session.subject),
-        getDocumentRepository().list(auth.session.subject, 100),
-        getPlanningService().status(auth.session.subject),
-      ]);
+      const [memoryList, driveStatus, documentList, planningStatus, developmentStatus] =
+        await Promise.all([
+          getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
+          getDriveService().status(auth.session.subject),
+          getDocumentRepository().list(auth.session.subject, 100),
+          getPlanningService().status(auth.session.subject),
+          getDevelopmentService().status(),
+        ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
       drive = driveStatus;
       documents = documentList.items;
       planning = planningStatus;
+      development = developmentStatus;
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -114,6 +121,13 @@ export default async function SettingsPage() {
     documentsReady: storage.state === 'ready',
     driveConfigured: drive.configured,
     driveState: drive.state,
+    development: development
+      ? {
+          storageReady: development.storage.state === 'ready',
+          commandReady: development.commandRunner.state === 'ready',
+          previewState: development.preview.state,
+        }
+      : undefined,
   });
 
   return (
@@ -201,6 +215,18 @@ export default async function SettingsPage() {
             Plans are proposals. A plan approval never executes a task, and consequential actions
             require their own fresh approval. Use the Plan action in a conversation to create one.
           </p>
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-development">
+          <h2 className="ae-section__title" id="settings-development">
+            Development workspaces
+          </h2>
+          <p className="ae-fineprint" style={{ marginBottom: 'var(--ae-space-3)' }}>
+            Generated project files live in owner-scoped workspaces, separate from the A E
+            application. File changes are hashed and revisioned. Commands run only in an isolated
+            Docker runtime and only through an approved plan task.
+          </p>
+          <WorkspaceManager authenticated={Boolean(auth.session)} />
         </section>
 
         <section className="ae-section" aria-labelledby="settings-memory">
