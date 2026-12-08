@@ -1,0 +1,206 @@
+import { z } from 'zod';
+
+import { ConfigurationError } from './errors';
+
+const emptyToUndefined = (value: unknown): unknown =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+const optionalString = (minimum = 1) =>
+  z.preprocess(emptyToUndefined, z.string().min(minimum).optional());
+
+const flag = z
+  .preprocess(emptyToUndefined, z.enum(['true', 'false']).default('false'))
+  .transform((value) => value === 'true');
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  APP_URL: z.preprocess(emptyToUndefined, z.url().default('http://localhost:3000')),
+  LOG_LEVEL: z.preprocess(
+    emptyToUndefined,
+    z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  ),
+  SESSION_SECRET: optionalString(32),
+  GEMINI_API_KEY: optionalString(8),
+  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-2.5-flash')),
+  CARAVAN_API_BASE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
+  CARAVAN_API_TOKEN: optionalString(8),
+  A_E_ALLOW_DEV_SESSION: flag,
+  A_E_DEV_SESSION_ADMIN: flag,
+});
+
+export type Env = z.infer<typeof envSchema> & {
+  /** Dev sessions are structurally impossible in production, regardless of the flag. */
+  devSessionEnabled: boolean;
+};
+
+export interface EnvIssue {
+  variable: string;
+  message: string;
+}
+
+export type ProviderConfiguration = 'unconfigured' | 'configured_unverified';
+export type LinkConfiguration = 'unconfigured' | 'configured_unverified';
+export type SessionSigning = 'configured' | 'ephemeral' | 'missing';
+
+export interface EnvStatus {
+  ok: boolean;
+  environment: Env['NODE_ENV'];
+  issues: EnvIssue[];
+  warnings: EnvIssue[];
+  capabilities: {
+    intelligenceProvider: ProviderConfiguration;
+    caravanLink: LinkConfiguration;
+    sessionSigning: SessionSigning;
+    devSession: boolean;
+  };
+}
+
+const SECRETISH_PUBLIC_VARIABLE = /^NEXT_PUBLIC_.*(KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL|SESSION)/i;
+
+let cached: Env | null = null;
+let cachedStatus: EnvStatus | null = null;
+let ephemeralSecret: string | null = null;
+
+function randomSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(48));
+  return Buffer.from(bytes).toString('base64');
+}
+
+function readEnvironmentName(value: string | undefined): Env['NODE_ENV'] {
+  return value === 'production' || value === 'test' || value === 'development'
+    ? value
+    : 'development';
+}
+
+export function resetEnvCache(): void {
+  cached = null;
+  cachedStatus = null;
+  ephemeralSecret = null;
+}
+
+/** Parses and validates the server environment. Throws a sanitised configuration error. */
+export function getServerEnv(): Env {
+  if (cached) return cached;
+
+  const parsed = envSchema.safeParse(process.env);
+
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => ({
+      variable: issue.path.join('.') || 'environment',
+      message: issue.message,
+    }));
+    throw new ConfigurationError('Invalid server environment.', { issues });
+  }
+
+  const env: Env = {
+    ...parsed.data,
+    devSessionEnabled: parsed.data.A_E_ALLOW_DEV_SESSION && parsed.data.NODE_ENV !== 'production',
+  };
+
+  cached = env;
+  return env;
+}
+
+/** Non-throwing view of configuration health. Never includes secret values. */
+export function getEnvStatus(): EnvStatus {
+  if (cachedStatus) return cachedStatus;
+
+  const parsed = envSchema.safeParse(process.env);
+
+  if (!parsed.success) {
+    cachedStatus = {
+      ok: false,
+      environment: readEnvironmentName(process.env.NODE_ENV),
+      issues: parsed.error.issues.map((issue) => ({
+        variable: issue.path.join('.') || 'environment',
+        message: issue.message,
+      })),
+      warnings: [],
+      capabilities: {
+        intelligenceProvider: 'unconfigured',
+        caravanLink: 'unconfigured',
+        sessionSigning: 'missing',
+        devSession: false,
+      },
+    };
+    return cachedStatus;
+  }
+
+  const env = parsed.data;
+  const issues: EnvIssue[] = [];
+  const warnings: EnvIssue[] = [];
+  const isProduction = env.NODE_ENV === 'production';
+
+  for (const key of Object.keys(process.env)) {
+    if (SECRETISH_PUBLIC_VARIABLE.test(key)) {
+      issues.push({
+        variable: key,
+        message:
+          'Secret-looking variables must not use the NEXT_PUBLIC_ prefix; Next.js inlines them into browser bundles.',
+      });
+    }
+  }
+
+  if (!env.SESSION_SECRET) {
+    if (isProduction) {
+      issues.push({
+        variable: 'SESSION_SECRET',
+        message: 'Required in production (minimum 32 characters).',
+      });
+    } else {
+      warnings.push({
+        variable: 'SESSION_SECRET',
+        message:
+          'Not set. An ephemeral key will be generated; sessions end when the process restarts.',
+      });
+    }
+  }
+
+  if (isProduction && !env.APP_URL.startsWith('https://')) {
+    warnings.push({ variable: 'APP_URL', message: 'Production should be served over HTTPS.' });
+  }
+
+  const sessionSigning: SessionSigning = env.SESSION_SECRET
+    ? 'configured'
+    : isProduction
+      ? 'missing'
+      : 'ephemeral';
+
+  cachedStatus = {
+    ok: issues.length === 0,
+    environment: env.NODE_ENV,
+    issues,
+    warnings,
+    capabilities: {
+      intelligenceProvider: env.GEMINI_API_KEY ? 'configured_unverified' : 'unconfigured',
+      caravanLink:
+        env.CARAVAN_API_BASE_URL && env.CARAVAN_API_TOKEN
+          ? 'configured_unverified'
+          : 'unconfigured',
+      sessionSigning,
+      devSession: env.A_E_ALLOW_DEV_SESSION && !isProduction,
+    },
+  };
+
+  return cachedStatus;
+}
+
+/**
+ * Returns the HMAC key used to sign session cookies. In development a missing
+ * secret produces an ephemeral key so the app still runs; production refuses.
+ */
+export function getSessionSecret(): { secret: string; ephemeral: boolean } {
+  const env = getServerEnv();
+  if (env.SESSION_SECRET) return { secret: env.SESSION_SECRET, ephemeral: false };
+
+  if (env.NODE_ENV === 'production') {
+    throw new ConfigurationError('SESSION_SECRET is required in production.');
+  }
+
+  ephemeralSecret ??= randomSecret();
+  return { secret: ephemeralSecret, ephemeral: true };
+}
+
+export function isProduction(): boolean {
+  return getServerEnv().NODE_ENV === 'production';
+}

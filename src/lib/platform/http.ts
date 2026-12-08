@@ -1,0 +1,80 @@
+import type { z } from 'zod';
+
+import { AuthorizationError, ValidationError } from './errors';
+
+const MAX_BODY_BYTES = 32 * 1024;
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{8,128}$/;
+
+export function requestId(request: Request): string {
+  const supplied = request.headers.get('x-request-id');
+  if (supplied && REQUEST_ID_PATTERN.test(supplied)) return supplied;
+  return crypto.randomUUID();
+}
+
+export function clientAddress(request: Request): string {
+  const forwarded = request.headers.get('x-forwarded-for');
+  const first = forwarded?.split(',')[0]?.trim();
+  if (first) return first;
+  return request.headers.get('x-real-ip') ?? 'unknown';
+}
+
+/**
+ * Rejects cross-site state-changing requests. SameSite=Lax cookies are the
+ * second layer; this check also covers deployments behind a shared domain.
+ */
+export function assertSameOrigin(request: Request): void {
+  const origin = request.headers.get('origin');
+  if (origin) {
+    let originHost: string;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      throw new AuthorizationError('Malformed Origin header.');
+    }
+    const requestHost = request.headers.get('host') ?? new URL(request.url).host;
+    if (originHost !== requestHost) {
+      throw new AuthorizationError('Cross-origin request rejected.');
+    }
+  }
+
+  const fetchSite = request.headers.get('sec-fetch-site');
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+    throw new AuthorizationError('Cross-site request rejected.');
+  }
+}
+
+export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+  const declaredLength = Number(request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+    throw new ValidationError('Request body too large.');
+  }
+
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) throw new ValidationError('Request body too large.');
+  if (text.trim() === '') throw new ValidationError('Request body must be JSON.');
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new ValidationError('Malformed JSON body.');
+  }
+
+  const result = schema.safeParse(parsed);
+  if (!result.success) {
+    throw new ValidationError('Request body failed validation.', {
+      issues: result.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    });
+  }
+  return result.data;
+}
+
+export function noStoreJson(body: unknown, init: ResponseInit = {}): Response {
+  const headers = new Headers(init.headers);
+  headers.set('content-type', 'application/json; charset=utf-8');
+  headers.set('cache-control', 'no-store, max-age=0');
+  return new Response(JSON.stringify(body), { ...init, headers });
+}

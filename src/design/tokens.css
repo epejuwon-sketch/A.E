@@ -1,0 +1,129 @@
+/*
+ * A E design tokens.
+ * Deep black and charcoal, restrained silver light, generous space.
+ * Every visual decision in the product should resolve to a token here.
+ */
+:root {
+  color-scheme: dark;
+
+  /* ── Palette ─────────────────────────────────────────────────────────── */
+  --ae-void: #050506;
+  --ae-black: #040405;
+  --ae-charcoal-950: #08080a;
+  --ae-charcoal-900: #0b0b0e;
+  --ae-charcoal-850: #0f0f13;
+  --ae-charcoal-800: #14141a;
+  --ae-charcoal-700: #1a1a21;
+
+  --ae-silver-50: #fafafb;
+  --ae-silver-100: #f1f2f4;
+  --ae-silver-200: #dcdee3;
+  --ae-silver-300: #c2c6ce;
+  --ae-silver-400: #9ba1ac;
+  --ae-silver-500: #767d89;
+  --ae-silver-600: #565c66;
+  --ae-silver-700: #3a3f47;
+
+  --ae-accent: #b9c6dc;
+  --ae-accent-strong: #d7e1f0;
+  --ae-accent-dim: rgba(185, 198, 220, 0.14);
+
+  --ae-success: #8ab99e;
+  --ae-warning: #d3b279;
+  --ae-danger: #d68c8c;
+
+  /* ── Text ────────────────────────────────────────────────────────────── */
+  --ae-text: var(--ae-silver-100);
+  --ae-text-secondary: var(--ae-silver-400);
+  --ae-text-tertiary: var(--ae-silver-600);
+  --ae-text-inverse: #08080a;
+
+  /* ── Surfaces ────────────────────────────────────────────────────────── */
+  --ae-surface-base: var(--ae-void);
+  --ae-surface-raised: var(--ae-charcoal-900);
+  --ae-surface-overlay: rgba(15, 15, 19, 0.88);
+  --ae-surface-hover: rgba(255, 255, 255, 0.035);
+  --ae-surface-active: rgba(255, 255, 255, 0.06);
+  --ae-surface-sunken: rgba(0, 0, 0, 0.28);
+
+  /* ── Lines ───────────────────────────────────────────────────────────── */
+  --ae-line: rgba(255, 255, 255, 0.07);
+  --ae-line-strong: rgba(255, 255, 255, 0.12);
+  --ae-line-faint: rgba(255, 255, 255, 0.045);
+  --ae-hairline: rgba(255, 255, 255, 0.09);
+
+  /* ── Typography ──────────────────────────────────────────────────────── */
+  --ae-font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  --ae-font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  --ae-text-display: clamp(1.75rem, 1.2rem + 2.4vw, 2.75rem);
+  --ae-text-title: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+  --ae-text-lg: 1.0625rem;
+  --ae-text-base: 0.9375rem;
+  --ae-text-sm: 0.8125rem;
+  --ae-text-xs: 0.75rem;
+  --ae-text-2xs: 0.6875rem;
+
+  --ae-leading-tight: 1.18;
+  --ae-leading-snug: 1.35;
+  --ae-leading-normal: 1.55;
+  --ae-leading-relaxed: 1.7;
+
+  --ae-tracking-tight: -0.021em;
+  --ae-tracking-normal: 0;
+  --ae-tracking-wide: 0.055em;
+  --ae-tracking-widest: 0.34em;
+
+  /* ── Spacing ─────────────────────────────────────────────────────────── */
+  --ae-space-1: 0.25rem;
+  --ae-space-2: 0.5rem;
+  --ae-space-3: 0.75rem;
+  --ae-space-4: 1rem;
+  --ae-space-5: 1.25rem;
+  --ae-space-6: 1.5rem;
+  --ae-space-7: 1.75rem;
+  --ae-space-8: 2rem;
+  --ae-space-10: 2.5rem;
+  --ae-space-12: 3rem;
+  --ae-space-16: 4rem;
+
+  --ae-gutter: clamp(1rem, 4vw, 2rem);
+  --ae-content-max: 46rem;
+  --ae-reading-max: 38rem;
+
+  /* ── Radii ───────────────────────────────────────────────────────────── */
+  --ae-radius-xs: 6px;
+  --ae-radius-sm: 10px;
+  --ae-radius-md: 14px;
+  --ae-radius-lg: 20px;
+  --ae-radius-xl: 28px;
+  --ae-radius-full: 999px;
+
+  /* ── Elevation ───────────────────────────────────────────────────────── */
+  --ae-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --ae-shadow-md: 0 12px 32px -14px rgba(0, 0, 0, 0.8);
+  --ae-shadow-lg: 0 36px 90px -40px rgba(0, 0, 0, 0.9);
+  --ae-shadow-hairline: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --ae-glow-focus: 0 0 0 1px rgba(185, 198, 220, 0.5), 0 0 24px -6px rgba(185, 198, 220, 0.25);
+
+  /* ── Motion ──────────────────────────────────────────────────────────── */
+  --ae-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ae-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ae-duration-fast: 120ms;
+  --ae-duration-base: 200ms;
+  --ae-duration-slow: 420ms;
+
+  /* ── Layout ──────────────────────────────────────────────────────────── */
+  --ae-rail-width: 248px;
+  --ae-rail-width-compact: 76px;
+  --ae-tap-target: 44px;
+  --ae-tabbar-height: 58px;
+  --ae-safe-top: env(safe-area-inset-top, 0px);
+  --ae-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ae-safe-left: env(safe-area-inset-left, 0px);
+  --ae-safe-right: env(safe-area-inset-right, 0px);
+  --ae-viewport-height: 100dvh;
+  --ae-keyboard-inset: 0px;
+}

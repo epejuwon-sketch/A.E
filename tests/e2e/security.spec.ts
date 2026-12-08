@@ -1,0 +1,86 @@
+import { expect, test } from '@playwright/test';
+
+test('documents carry a nonce-based content security policy', async ({ page }) => {
+  const response = await page.goto('/chat', { waitUntil: 'networkidle' });
+  const headers = response?.headers() ?? {};
+
+  expect(headers['content-security-policy']).toContain("default-src 'self'");
+  expect(headers['content-security-policy']).toMatch(/script-src[^;]*'nonce-[^']+'/);
+  expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  expect(headers['content-security-policy']).toContain("object-src 'none'");
+  expect(headers['x-frame-options']).toBe('DENY');
+  expect(headers['x-content-type-options']).toBe('nosniff');
+  expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+  expect(headers['permissions-policy']).toContain('camera=()');
+  expect(headers['x-powered-by']).toBeUndefined();
+  expect(headers['x-request-id']).toMatch(/[0-9a-f-]{36}/);
+});
+
+test('health reports configuration without leaking secrets', async ({ request }) => {
+  const response = await request.get('/api/health');
+  expect(response.status()).toBe(200);
+
+  const body = (await response.json()) as {
+    status: string;
+    checks: { intelligence: { state: string; verified: boolean } };
+    environment: string;
+  };
+
+  expect(body.status).toBe('ok');
+  expect(body.checks.intelligence.state).toBe('unconfigured');
+  expect(body.checks.intelligence.verified).toBe(false);
+
+  const raw = JSON.stringify(body);
+  expect(raw).not.toContain('GEMINI_API_KEY=');
+  expect(raw).not.toContain('SESSION_SECRET');
+});
+
+test('session inspection is honest and cache-free', async ({ request }) => {
+  const response = await request.get('/api/session');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toContain('no-store');
+
+  const body = (await response.json()) as {
+    authenticated: boolean;
+    role: string | null;
+    devSessionEnabled: boolean;
+  };
+  expect(body.authenticated).toBe(false);
+  expect(body.role).toBeNull();
+  expect(body.devSessionEnabled).toBe(false);
+});
+
+test('development session creation is refused by default', async ({ request, baseURL }) => {
+  const response = await request.post('/api/session', {
+    data: { role: 'admin' },
+    headers: { origin: baseURL ?? 'http://127.0.0.1:3000' },
+  });
+  expect(response.status()).toBe(403);
+  const body = (await response.json()) as { error: { code: string } };
+  expect(body.error.code).toBe('forbidden');
+});
+
+test('cross-origin session creation is rejected', async ({ request }) => {
+  const response = await request.post('/api/session', {
+    data: { role: 'member' },
+    headers: { origin: 'https://evil.example' },
+  });
+  expect(response.status()).toBe(403);
+});
+
+test('CARAVAN status requires the administrative role', async ({ request }) => {
+  const response = await request.get('/api/caravan/status');
+  expect(response.status()).toBe(403);
+  const body = (await response.json()) as { error: { code: string } };
+  expect(body.error.code).toBe('forbidden');
+});
+
+test('the manifest and icons are served', async ({ request }) => {
+  const manifest = await request.get('/manifest.webmanifest');
+  expect(manifest.status()).toBe(200);
+  expect(await manifest.text()).toContain('"short_name":"A E"');
+
+  const icon = await request.get('/icons/apple-touch-icon.png');
+  expect(icon.status()).toBe(200);
+  expect(icon.headers()['content-type']).toContain('image/png');
+});

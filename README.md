@@ -1,1 +1,114 @@
-# A.E
+# A E
+
+A personal AI assistant. A quiet, focused interface in front of substantial capability.
+
+A E is a new application. It is not ULTRON, E.V., JARVIS, OAK, or CARAVAN, and it shares no
+application code with them. CARAVAN remains a separate system that A E reaches only through an
+authorised API.
+
+## Current status
+
+This repository contains **Prompt 01 of 30: the engineering foundation**. The interface, the
+architecture boundaries, the security baseline and the test infrastructure are real. The
+intelligence connection is not.
+
+| Area                                                                 | State                                                                             |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Five-page interface (Chat, Integrations, History, Settings, CARAVAN) | Implemented, responsive, tested                                                   |
+| Gemini provider abstraction                                          | Implemented; reports `unconfigured` or `configured_unverified`, never `connected` |
+| Chat sending                                                         | Intentionally disabled until Gemini is verified in Prompt 03                      |
+| Conversation history                                                 | Contract implemented; storage reports `unconfigured`                              |
+| Memory engine                                                        | Contract implemented; reports `unconfigured`                                      |
+| Google Drive, voice, research, execution, image generation           | Catalogued as planned, not implemented                                            |
+| CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase      |
+| VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                          |
+
+Nothing in the interface claims a capability that is not present. Where something is not connected,
+the interface says so.
+
+## Requirements
+
+- Node.js 24 (see `.node-version`); Node 20.9 or newer works.
+- npm 10 or newer.
+
+## Quick start
+
+```bash
+npm install
+cp .env.example .env.local   # optional for local work
+npm run dev                  # http://localhost:3000 → redirects to /chat
+```
+
+Production-style run:
+
+```bash
+SESSION_SECRET="$(openssl rand -base64 48)" APP_URL="https://your.host" npm run build
+SESSION_SECRET="…" APP_URL="https://your.host" npm run start
+```
+
+## Commands
+
+| Command                           | Purpose                                                  |
+| --------------------------------- | -------------------------------------------------------- |
+| `npm run dev`                     | Development server with hot reload                       |
+| `npm run build`                   | Production build                                         |
+| `npm run start`                   | Serve the production build                               |
+| `npm run lint`                    | ESLint 9 flat config with type-aware rules               |
+| `npm run typecheck`               | `tsc --noEmit` in strict mode                            |
+| `npm run test`                    | Vitest unit and component tests                          |
+| `npm run test:e2e`                | Playwright across iPhone XR, Android, iPad and desktop   |
+| `npm run format` / `format:check` | Prettier                                                 |
+| `npm run check:env`               | Configuration preflight; prints names, never values      |
+| `npm run verify`                  | Lint, types, unit tests and production build in sequence |
+
+Playwright needs a build first: `npm run build && npm run test:e2e`.
+
+## Stack
+
+Next.js 15 (App Router) with React 19 and TypeScript in strict mode; Tailwind CSS v4 driven by CSS
+custom-property tokens; Zod for environment and input validation; Vitest and Testing Library for
+unit and component tests; Playwright for viewport and security tests. No database driver, no state
+management library, no component kit.
+
+Rationale is recorded in [`docs/adr/0001-technology-stack.md`](docs/adr/0001-technology-stack.md).
+
+## Structure
+
+```
+src/
+├─ app/                    Routes, layouts, API handlers, global styles
+│  ├─ (app)/               Authenticated-surface shell: chat, integrations, history, settings, caravan
+│  └─ api/                 health, session, caravan/status
+├─ components/             Shell navigation, chat surface, settings controls, UI primitives
+├─ design/                 Design tokens and component styles
+├─ lib/
+│  ├─ identity/            Signed sessions, roles, authorisation, cookies
+│  ├─ modules/             Capability modules with explicit contracts
+│  │  ├─ intelligence/     Provider interface, registry, Gemini adapter
+│  │  ├─ conversation/     Conversation repository contract
+│  │  ├─ memory/           Memory store contract
+│  │  ├─ tools/            Tool contract, registry, system.status tool
+│  │  ├─ integrations/     Integration catalog
+│  │  ├─ caravan/          CARAVAN HTTP client (the only channel)
+│  │  └─ waterflow/        Typed inter-module event bus
+│  └─ platform/            Environment, logging, errors, results, HTTP, rate limiting
+└─ middleware.ts           Nonce-based CSP and request correlation
+```
+
+Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
+Security posture: [`docs/security.md`](docs/security.md).
+Configuration: [`docs/environment.md`](docs/environment.md).
+Responsive behaviour and tested viewports: [`docs/responsive.md`](docs/responsive.md).
+
+## Configuration
+
+Copy `.env.example` to `.env.local`. Only server-side variables hold secrets. `SESSION_SECRET` is
+required in production; development falls back to an ephemeral key and logs a warning. Gemini is
+the only configured provider and no fallback provider exists by design.
+
+## Design
+
+Deep black and charcoal surfaces, restrained silver light, hairline borders, generous space and
+motion that respects `prefers-reduced-motion`. Tokens live in `src/design/tokens.css`; component
+styles in `src/design/components.css`. The iPhone XR viewport (414 × 896) is the primary design
+baseline, with tablet and desktop layouts derived from the same tokens.
