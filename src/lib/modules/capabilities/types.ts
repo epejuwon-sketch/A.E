@@ -11,4 +11,11 @@ export interface CapabilityRecord {
   requirements: string[];
   evidence: string[];
   permission: 'member' | 'admin';
+  /** Optional planning metadata. Existing capabilities remain valid without it. */
+  module?: string;
+  inputSchema?: string;
+  outputSchema?: string;
+  risk?: 'low' | 'medium' | 'high' | 'critical';
+  executionSupport?: 'none' | 'internal' | 'adapter';
+  approvalPolicy?: 'none' | 'plan' | 'task';
 }

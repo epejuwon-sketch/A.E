@@ -2,8 +2,8 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 02
-(durable conversation core)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 05
+(intelligent reasoning, task planning and approvals)**. Do not restart the project or replace completed work; build on it.
 
 ## Commands
 
@@ -40,18 +40,18 @@ npm run check:env
 
 - `src/app/(app)/*` — five destinations: chat, integrations, history, settings, caravan.
 - `src/app/api/*` — health, session, auth, conversations, intelligence, capabilities,
-  caravan status.
+  memory, documents, plans, caravan status.
 - `src/app/(app)/chat/[id]` — conversation transcript.
 - `src/lib/db/*` — SQLite connection, migrations, checksums.
-- `src/lib/modules/*` — intelligence, conversation, memory, documents, google-drive, tools,
-  integrations, caravan, waterflow.
+- `src/lib/modules/*` — intelligence, conversation, memory, documents, google-drive, planning,
+  tools, integrations, caravan, waterflow.
 - `src/lib/identity/*` — passphrase credentials, session registry, cookies, page auth.
 - `src/lib/client/*` — typed browser API client, SSE stream parser, pending-message handoff.
 - `src/assets/fonts/*` — self-hosted Orbitron, Oxanium, Inter with OFL licences.
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 04)
+## Known state (Prompt 05)
 
 - Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
   `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
@@ -66,6 +66,11 @@ npm run check:env
 - Document indexing is local UTF-8 text only. Deleting a local index never deletes the source file.
 - Passphrase auth is production-capable; dev-only sessions remain behind `A_E_ALLOW_DEV_SESSION`.
   CARAVAN requires the `admin` role.
+- Planning (schema v4) is durable and owner-scoped: request classification, bounded context,
+  Gemini JSON plans, schema/dependency/capability validation, payload-hash approvals and task
+  lifecycle transitions. Plans are proposals; a plan approval never executes a task.
+- Execution is a separate adapter boundary and production installs no adapters. Calling the gateway
+  returns `NotImplemented`; never claim a task ran without adapter-confirmed completion.
 - Capability registry (`src/lib/modules/capabilities`) is the only place to claim operational state.
 - Waterflow bus is in-process only. No live Gemini key is committed or used by E2E.
 
@@ -74,7 +79,8 @@ npm run check:env
 - Unit tests for every platform/module contract (`tests/unit`).
 - Component tests for interactive surfaces (`tests/component`).
 - Playwright covers routes, horizontal overflow, safe areas, tap targets, security headers, auth,
-  conversations, intelligence status, memory CRUD/Drive honesty and the API (`tests/e2e`). Keep all
-  four viewport projects green. Streaming is covered by unit and component tests with deterministic fake clients/SSE.
+  conversations, intelligence status, memory CRUD/Drive honesty, planning classification/API gating
+  and the API (`tests/e2e`). Keep all four viewport projects green. Streaming and plan approval UI
+  are covered by unit and component tests with deterministic fake clients/SSE.
 - E2E uses an in-memory database and test-only passphrases from `playwright.config.ts`. Never put a
   real passphrase hash there.

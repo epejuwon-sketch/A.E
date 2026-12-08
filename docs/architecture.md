@@ -26,7 +26,7 @@ work later when load or isolation actually demands it.
 | Backend / API           | Request handling, validation, authn/authz checks, JSON contracts              | `src/app/api`, `src/middleware.ts`                                  | Implemented                                     |
 | Intelligence provider   | Model access, verification, streaming, context, concurrency                   | `src/lib/modules/intelligence`                                      | Implemented; honest when unconfigured           |
 | Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, document index | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; Drive content sync pending         |
-| Execution services      | Code execution, testing, previews                                             | Planned modules                                                     | Not implemented                                 |
+| Execution services      | Planning, task state, approval gating, execution adapter contracts            | `src/lib/modules/planning`                                          | Planning implemented; no adapter installed      |
 | Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                 | `src/lib/modules/google-drive`, `integrations` catalog              | Drive foundation implemented; others catalogued |
 | Security and governance | Sessions, roles, headers, audit-friendly logging                              | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`         | Baseline implemented                            |
 | Background jobs         | Scheduled work, notifications                                                 | Waterflow events now; worker process later                          | Not implemented                                 |
@@ -50,6 +50,9 @@ documents/     DocumentRepository { ingest(), registerMetadata(), list(), search
                  removeLocalIndex(), describe() }
 google-drive/  DriveClient + DriveService { status(), authorizationUrl(), completeConnection(),
                  verify(), disconnect(), syncMetadata() }
+planning/      PlanningService { createPlan(), getPlan(), listPlans(), approvePlan(), rejectPlan(),
+                 cancelPlan(), updateTask(), decideTaskApproval(), status() }
+               PlanRepository + createExecutionGateway() adapter boundary
 tools/         ToolDefinition<I,O> { name, risk, input, availability(), execute() } + ToolRegistry
 caravan/       CaravanApiClient { status(), get(path, schema) }
 waterflow/     WaterflowBus { publish(envelope), subscribe(topic, handler) }
@@ -88,6 +91,18 @@ with a safe `error_code`; a stale `pending` turn older than five minutes is reco
 Retry, and reconciles from the server after a dropped connection. Idempotency keys prevent a retry
 from duplicating the assistant turn.
 
+### Planning and execution boundary
+
+`POST /api/plans` classifies a request before asking Gemini for a plan. The classifier handles simple
+questions locally; only multi-step or consequential work reaches the planner. Generated JSON is
+validated against the capability catalogue, dependency graph and task limit before persistence.
+Approvals are payload-hash bound, expiring and single-use. A plan approval never executes a task.
+
+`src/lib/modules/planning/execution.ts` is the only execution path. It requires an approved/ready
+plan, a ready task, a runnable registered capability, an installed adapter and a fresh task approval
+for consequential work. Production starts with no adapters, so the gateway returns
+`NotImplemented` rather than claiming a task ran. Full policy: [`planning.md`](planning.md).
+
 ### Waterflow
 
 Modules publish typed envelopes (`{ id, topic, version, occurredAt, source, payload }`) on an
@@ -114,6 +129,11 @@ If Gemini is unconfigured or unverified the route returns `409` JSON and stores 
 **Conversation read.** `GET /api/conversations/:id` → session → repository lookup scoped to the
 session subject → `404` when absent or foreign.
 
+**Planning.** `POST /api/plans` → same-origin check → session → rate limit → Zod validation →
+request classification → bounded memory/document/conversation context → verified-provider check →
+Gemini JSON plan → schema/dependency/capability validation → transactional persistence → approval
+rows → Waterflow events. A missing provider returns `planningBlocked`, never a fabricated plan.
+
 **CARAVAN status.** `GET /api/caravan/status` → session read → `requireRole(admin)` → configuration
 status from the HTTP client → `no-store` JSON. No database is contacted; none exists.
 
@@ -125,9 +145,9 @@ database driver is imported anywhere in `src/`, and A E's own storage layer is c
 `src/lib/db` and the conversation repository. That keeps the separation structural rather than
 aspirational.
 
-## Deliberate non-goals after Prompt 04
+## Deliberate non-goals after Prompt 05
 
 Drive content download for binary or Google-native files, embeddings/vector search, scheduled Drive
-sync, automatic retention cleanup, execution, previews, SKILLFORGE, VIGIL monitoring, a durable
-Waterflow transport, CARAVAN funding data, payments and deployment automation. Their boundaries
-exist; their implementations do not.
+sync, automatic retention cleanup, installed execution adapters, autonomous plan runners, previews,
+SKILLFORGE, VIGIL monitoring, a durable Waterflow transport, CARAVAN funding data, payments and
+deployment automation. Their boundaries exist; their implementations do not.

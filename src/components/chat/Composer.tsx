@@ -32,6 +32,7 @@ function StopGlyph() {
 
 export interface ComposerProps {
   onSubmit: (content: string) => Promise<void>;
+  onPlan?: (content: string) => Promise<boolean>;
   onStop?: () => void;
   streaming?: boolean;
   status: string;
@@ -45,6 +46,7 @@ export interface ComposerProps {
 
 export function Composer({
   onSubmit,
+  onPlan,
   status,
   placeholder = 'Message A E',
   storageKey,
@@ -62,6 +64,7 @@ export function Composer({
     else setInternalDraft(next);
   };
   const [pending, setPending] = useState(false);
+  const [planPending, setPlanPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hydratedRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -104,7 +107,14 @@ export function Composer({
     if (focusOnMount) textareaRef.current?.focus();
   }, [focusOnMount]);
 
-  const canSend = !disabled && !pending && !streaming && draft.trim().length > 0;
+  const canSend = !disabled && !pending && !planPending && !streaming && draft.trim().length > 0;
+  const canPlan =
+    Boolean(onPlan) &&
+    !disabled &&
+    !pending &&
+    !planPending &&
+    !streaming &&
+    draft.trim().length > 0;
 
   async function submit() {
     if (!canSend) return;
@@ -118,6 +128,21 @@ export function Composer({
       setError(caught instanceof Error ? caught.message : 'The message could not be saved.');
     } finally {
       setPending(false);
+    }
+  }
+
+  async function submitPlan() {
+    if (!canPlan || !onPlan) return;
+    const content = draft.trim();
+    setPlanPending(true);
+    setError(null);
+    try {
+      const planned = await onPlan(content);
+      if (planned) setDraft('');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'The plan could not be created.');
+    } finally {
+      setPlanPending(false);
     }
   }
 
@@ -152,8 +177,20 @@ export function Composer({
           autoComplete="off"
           autoCapitalize="sentences"
           spellCheck
-          disabled={disabled || pending || streaming}
+          disabled={disabled || pending || planPending || streaming}
         />
+        {onPlan && !streaming ? (
+          <button
+            type="button"
+            className="ae-composer__plan"
+            onClick={() => void submitPlan()}
+            disabled={!canPlan}
+            aria-label="Create a plan from this request"
+            aria-describedby="ae-composer-status"
+          >
+            Plan
+          </button>
+        ) : null}
         {streaming ? (
           <button
             type="button"
@@ -178,7 +215,13 @@ export function Composer({
       </form>
       <div className="ae-composer__meta">
         <span className="ae-composer__notice" id="ae-composer-status" aria-live="polite">
-          {streaming ? 'Gemini is replying…' : pending ? 'Sending…' : (error ?? status)}
+          {streaming
+            ? 'Gemini is replying…'
+            : planPending
+              ? 'Planning…'
+              : pending
+                ? 'Sending…'
+                : (error ?? status)}
         </span>
         <span className="ae-composer__hint">
           {streaming ? (

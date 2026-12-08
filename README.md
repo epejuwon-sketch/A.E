@@ -8,9 +8,10 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–04 of 30: the engineering foundation, durable conversations,
-the live Gemini intelligence path, and the personal memory / Google Drive foundation**. The interface, authentication, owner-scoped conversation
-storage, streaming replies and the test infrastructure are real. No Gemini credential is committed,
+This repository contains **Prompts 01–05 of 30: the engineering foundation, durable conversations,
+the live Gemini intelligence path, the personal memory / Google Drive foundation, and durable
+task planning with approvals**. The interface, authentication, owner-scoped conversation storage,
+streaming replies, planning contracts and the test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
 
 | Area                                                                 | State                                                                              |
@@ -22,6 +23,8 @@ and the interface never claims a connection until a live verification succeeds.
 | Authentication                                                       | Owner/admin passphrases, scrypt hashes, revocable signed sessions                  |
 | Capability registry                                                  | Every claimed capability carries status, requirements and test evidence            |
 | Personal memory                                                      | Durable, owner-scoped, approval workflow, revisions, audit, bounded retrieval      |
+| Planning                                                             | Classification, validated multi-step plans, payload-hash approvals, task lifecycle |
+| Execution                                                            | Adapter contract only; production installs no adapters and never claims a run      |
 | Google Drive                                                         | OAuth foundation, encrypted tokens, honest unconfigured state; no content sync yet |
 | Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                        |
 | Voice, research, execution, image generation                         | Catalogued as planned, not implemented                                             |
@@ -88,7 +91,7 @@ src/
 ├─ app/                    Routes, layouts, API handlers, global styles
 │  ├─ (app)/               Shell: chat, chat/[id], integrations, history, settings, caravan
 │  └─ api/                 health, session, auth/*, conversations/*, intelligence/*,
-│                          memory/*, documents/*, google-drive/*, capabilities,
+│                          memory/*, documents/*, plans/*, google-drive/*, capabilities,
 │                          caravan/status
 ├─ components/             Shell navigation, chat surface, settings controls, UI primitives
 ├─ design/                 Design tokens and component styles
@@ -102,6 +105,7 @@ src/
 │  │  ├─ capabilities/     Honest capability registry with test evidence
 │  │  ├─ conversation/     Repository contract plus SQLite implementation
 │  │  ├─ memory/           Durable memory, extraction, retrieval and revisions
+│  │  ├─ planning/         Request understanding, plan validation, approvals, execution gate
 │  │  ├─ documents/        Local text extraction, chunking and document index
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ tools/            Tool contract, registry, system.status tool
@@ -116,6 +120,7 @@ src/
 Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
 Data, authentication and the conversation API: [`docs/data-and-auth.md`](docs/data-and-auth.md).
 Memory, retrieval and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
+Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Security posture: [`docs/security.md`](docs/security.md).
 Configuration: [`docs/environment.md`](docs/environment.md).
 Responsive behaviour and tested viewports: [`docs/responsive.md`](docs/responsive.md).
@@ -130,8 +135,10 @@ are generated with `node scripts/hash-passphrase.mjs`. `A_E_DATABASE_PATH` defau
 Set `GEMINI_API_KEY`, then use Settings → Intelligence → Verify connection. The verification is a
 bounded live request; until it succeeds, status stays `configured_unverified` and chat is disabled.
 Model, timeouts, context budget, concurrency and request rate are configurable in `.env.example`.
-Memory retrieval and document limits are configurable there too. Google Drive is optional and
-remains honestly `unconfigured` until OAuth credentials and an encryption key are supplied.
+Memory retrieval, document limits and planning bounds are configurable there too. Planning requires
+verified Gemini; without it the API reports a blocked planning state instead of inventing a plan.
+Google Drive is optional and remains honestly `unconfigured` until OAuth credentials and an
+encryption key are supplied.
 
 ## Design
 

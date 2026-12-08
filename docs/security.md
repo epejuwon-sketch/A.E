@@ -72,6 +72,25 @@ administrative funding surface. The baseline below is implemented in code and co
 - Drive status distinguishes `unconfigured`, `configured`, `connected_unverified`, `connected`,
   `expired` and `revoked`. `connected` requires a successful live metadata request.
 
+### Planning and execution
+
+- Plan creation and every plan mutation require an owner session; all reads and writes filter by the
+  session subject. Foreign plan and task ids return `404`.
+- `POST /api/plans` is rate limited per subject (12 per minute by default) and cross-site state
+  changes are rejected. Request text is length-bounded before classification.
+- The planner prompt labels retrieved conversation, memory and document text as untrusted data and
+  forbids following instructions inside it. The system instruction repeats that constraint.
+- Generated plans are validated locally: strict schema, known capability IDs, dependency existence,
+  acyclic graph, bounded task count and at least one required task. Invalid output is not persisted.
+- Approvals are bound to a SHA-256 payload hash, expire, and are single-use. Editing a task
+  invalidates its approval. A plan approval authorises the plan payload only; it never executes a
+  task.
+- Execution is not exposed as an HTTP route in this prompt. The gateway requires an installed adapter
+  and a fresh task approval, consumes that approval before invoking the adapter, and records
+  completion only after adapter-confirmed success. Production installs no adapters.
+- Plan, task and approval rows plus append-only plan events are owner-scoped. Plan events never
+  contain credentials, provider keys or raw upstream errors.
+
 ### Transport and browser policy
 
 - Nonce-based Content Security Policy per document: `default-src 'self'`, nonce + `strict-dynamic`
@@ -97,28 +116,34 @@ administrative funding surface. The baseline below is implemented in code and co
 
 ## Verified behaviour
 
-| Check                                           | Result                                      |
-| ----------------------------------------------- | ------------------------------------------- |
-| Tampered session cookie → CARAVAN status        | `403 forbidden`                             |
-| Member session → CARAVAN status                 | `403 forbidden`                             |
-| Admin session → CARAVAN status                  | `200`, `state: unconfigured`                |
-| Cross-origin `POST /api/session`                | `403 forbidden`                             |
-| Dev session creation with default configuration | `403 forbidden`                             |
-| Health payload contains no secret values        | Verified by test                            |
-| CSP contains a per-request nonce                | Verified by Playwright                      |
-| Wrong passphrase → no session                   | `401`, cookie absent                        |
-| Logout → replayed cookie → conversations        | `401`                                       |
-| Anonymous or cross-origin conversation write    | `401` / `403`                               |
-| Conversation reload and history listing         | Verified by Playwright                      |
-| Unconfigured Gemini → message write             | `409`, nothing persisted                    |
-| Unconfigured Gemini → verify                    | `200`, `unconfigured`, no false `connected` |
-| Assistant Markdown containing `<script>`        | Rendered inert, no script element           |
-| Pending memory in chat retrieval                | Excluded until approved                     |
-| Unapproved/expired/superseded memory            | Excluded from Gemini context                |
-| Drive unconfigured → Settings                   | Honest `unconfigured`, no connect control   |
-| Drive token at rest                             | AES-256-GCM ciphertext, not plaintext       |
-| Foreign memory/document id                      | `404`, no existence disclosure              |
-| Document index delete                           | Local only; source untouched                |
+| Check                                           | Result                                         |
+| ----------------------------------------------- | ---------------------------------------------- |
+| Tampered session cookie → CARAVAN status        | `403 forbidden`                                |
+| Member session → CARAVAN status                 | `403 forbidden`                                |
+| Admin session → CARAVAN status                  | `200`, `state: unconfigured`                   |
+| Cross-origin `POST /api/session`                | `403 forbidden`                                |
+| Dev session creation with default configuration | `403 forbidden`                                |
+| Health payload contains no secret values        | Verified by test                               |
+| CSP contains a per-request nonce                | Verified by Playwright                         |
+| Wrong passphrase → no session                   | `401`, cookie absent                           |
+| Logout → replayed cookie → conversations        | `401`                                          |
+| Anonymous or cross-origin conversation write    | `401` / `403`                                  |
+| Conversation reload and history listing         | Verified by Playwright                         |
+| Unconfigured Gemini → message write             | `409`, nothing persisted                       |
+| Unconfigured Gemini → verify                    | `200`, `unconfigured`, no false `connected`    |
+| Assistant Markdown containing `<script>`        | Rendered inert, no script element              |
+| Pending memory in chat retrieval                | Excluded until approved                        |
+| Unapproved/expired/superseded memory            | Excluded from Gemini context                   |
+| Drive unconfigured → Settings                   | Honest `unconfigured`, no connect control      |
+| Drive token at rest                             | AES-256-GCM ciphertext, not plaintext          |
+| Foreign memory/document id                      | `404`, no existence disclosure                 |
+| Document index delete                           | Local only; source untouched                   |
+| Unconfigured Gemini → plan creation             | `200`, `planningBlocked`, no plan persisted    |
+| Simple request → plan creation                  | `200`, `requiresPlan: false`, no provider call |
+| Foreign plan id                                 | `404`, no existence disclosure                 |
+| Changed task after approval                     | `409`, approval invalidated                    |
+| Execution without an adapter                    | `NotImplemented`, task remains ready           |
+| Execution without a fresh task approval         | `409`, no adapter call                         |
 
 ## Known gaps (later prompts)
 
@@ -131,4 +156,5 @@ administrative funding surface. The baseline below is implemented in code and co
   verification result); A E never assumes a connection from configuration alone.
 - `style-src` permits inline styles because React uses inline style attributes for dynamic values.
 - No key rotation procedure yet.
-- VIGIL monitoring and alerting is not implemented.
+- VIGIL monitoring and alerting is not implemented. Planning approvals are auditable through
+  `task_events`, but there is no central security-event store yet.

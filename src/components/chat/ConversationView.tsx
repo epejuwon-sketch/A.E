@@ -22,9 +22,11 @@ import type {
   ConversationSummary,
 } from '@/lib/modules/conversation';
 import type { ProviderStatus } from '@/lib/modules/intelligence';
+import type { PlanDetail, PlanningResult } from '@/lib/modules/planning';
 
 import { Composer } from './Composer';
 import { MarkdownMessage } from './MarkdownMessage';
+import { PlanPanel } from './PlanPanel';
 
 function formatTime(value: string): string {
   return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(
@@ -62,9 +64,11 @@ function canRetry(message: ConversationMessage): boolean {
 export function ConversationView({
   conversation,
   provider,
+  initialPlan = null,
 }: {
   conversation: ConversationDetail;
   provider: ProviderStatus;
+  initialPlan?: PlanDetail | null;
 }) {
   const router = useRouter();
   const [messages, setMessages] = useState<ConversationMessage[]>(conversation.messages);
@@ -76,6 +80,8 @@ export function ConversationView({
   const [busy, setBusy] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [planRefresh, setPlanRefresh] = useState(0);
+  const [planNotice, setPlanNotice] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -230,6 +236,34 @@ export function ConversationView({
     // The pending message is consumed exactly once for this conversation mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function planRequest(content: string): Promise<boolean> {
+    setError(null);
+    const result = await api.post<PlanningResult>('/api/plans', {
+      request: content,
+      conversationId: summary.id,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    if (!result.requiresPlan) {
+      setPlanNotice(result.understanding.rationale);
+      return false;
+    }
+    if (result.clarification) {
+      setPlanNotice(result.clarification);
+      return false;
+    }
+    if (result.planningBlocked) {
+      setPlanNotice(result.planningBlocked.detail);
+      return false;
+    }
+    if (!result.plan) {
+      setPlanNotice('The planner did not return a plan. Nothing was created.');
+      return false;
+    }
+    setPlanNotice(null);
+    setPlanRefresh((current) => current + 1);
+    return true;
+  }
 
   async function toggleSaved() {
     if (busy || streaming) return;
@@ -538,6 +572,13 @@ export function ConversationView({
             </ol>
           )}
 
+          <PlanPanel
+            conversationId={summary.id}
+            initialPlan={initialPlan}
+            refreshKey={planRefresh}
+            notice={planNotice}
+          />
+
           {provider.state !== 'connected' ? (
             <p className="ae-notice" role="note">
               Gemini is {providerLabel(provider.state).toLowerCase()}. Assistant replies require a
@@ -554,6 +595,7 @@ export function ConversationView({
         <div className="ae-chat__composer-inner">
           <Composer
             onSubmit={(content) => sendMessage(content)}
+            onPlan={(content) => planRequest(content)}
             onStop={() => abortRef.current?.abort()}
             streaming={streaming}
             status={composerStatus}

@@ -13,6 +13,7 @@ import { listCapabilities } from '@/lib/modules/capabilities';
 import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
+import { getPlanningService, type PlanningStatus } from '@/lib/modules/planning';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
@@ -58,6 +59,23 @@ export default async function SettingsPage() {
   let memories: MemoryRecord[] = [];
   let memoryTotal = 0;
   let documents: DocumentRecord[] = [];
+  let planning: PlanningStatus = {
+    storage: {
+      state: 'unavailable',
+      detail: 'Planning storage has not been inspected.',
+      planCount: 0,
+      taskCount: 0,
+    },
+    providerState: provider.state,
+    providerUsable: provider.usable,
+    registeredCapabilities: 0,
+    pendingApprovals: 0,
+    activePlans: 0,
+    blockedTasks: 0,
+    recentFailures: 0,
+    executionSupport: 'none',
+    detail: 'Planning status is unavailable.',
+  };
   let drive: DriveStatus = {
     state: 'unconfigured',
     configured: false,
@@ -73,15 +91,17 @@ export default async function SettingsPage() {
   };
   if (auth.session) {
     try {
-      const [memoryList, driveStatus, documentList] = await Promise.all([
+      const [memoryList, driveStatus, documentList, planningStatus] = await Promise.all([
         getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
         getDriveService().status(auth.session.subject),
         getDocumentRepository().list(auth.session.subject, 100),
+        getPlanningService().status(auth.session.subject),
       ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
       drive = driveStatus;
       documents = documentList.items;
+      planning = planningStatus;
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -141,6 +161,46 @@ export default async function SettingsPage() {
               ))}
             </div>
           </div>
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-planning">
+          <h2 className="ae-section__title" id="settings-planning">
+            Planning and orchestration
+          </h2>
+          <div className="ae-card ae-card--flush">
+            <div className="ae-rows">
+              <Row label="AI-assisted planning">
+                <span className="ae-inline">
+                  <StatusPill
+                    tone={
+                      planning.providerUsable && planning.storage.state === 'ready'
+                        ? 'positive'
+                        : planning.providerState === 'configured_unverified'
+                          ? 'warning'
+                          : 'neutral'
+                    }
+                  >
+                    {planning.providerUsable
+                      ? 'available'
+                      : planning.providerState.replaceAll('_', ' ')}
+                  </StatusPill>
+                  <span className="ae-fineprint">{planning.detail}</span>
+                </span>
+              </Row>
+              <Row label="Planning store">{planning.storage.state}</Row>
+              <Row label="Registered capabilities">{planning.registeredCapabilities}</Row>
+              <Row label="Active plans">{planning.activePlans}</Row>
+              <Row label="Pending approvals">{planning.pendingApprovals}</Row>
+              <Row label="Blocked tasks">{planning.blockedTasks}</Row>
+              <Row label="Execution adapters">
+                {planning.executionSupport === 'none' ? 'not installed' : 'installed'}
+              </Row>
+            </div>
+          </div>
+          <p className="ae-fineprint" style={{ marginTop: 'var(--ae-space-3)' }}>
+            Plans are proposals. A plan approval never executes a task, and consequential actions
+            require their own fresh approval. Use the Plan action in a conversation to create one.
+          </p>
         </section>
 
         <section className="ae-section" aria-labelledby="settings-memory">

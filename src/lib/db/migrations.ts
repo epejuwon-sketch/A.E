@@ -257,6 +257,150 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX document_chunks_owner_idx ON document_chunks (owner_id, document_id);
     `,
   },
+  {
+    version: 4,
+    name: 'planning_tasks_and_approvals',
+    sql: `
+      CREATE TABLE task_plans (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        conversation_id TEXT REFERENCES conversations (id) ON DELETE SET NULL,
+        source_message_id TEXT,
+        original_request TEXT NOT NULL,
+        intended_outcome TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        understanding_json TEXT NOT NULL,
+        context_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL CHECK (status IN (
+          'draft', 'validating', 'awaiting_approval', 'approved', 'ready',
+          'running', 'blocked', 'completed', 'failed', 'cancelled', 'rejected', 'expired'
+        )),
+        risk TEXT NOT NULL CHECK (risk IN ('low', 'medium', 'high', 'critical')),
+        requires_approval INTEGER NOT NULL DEFAULT 0 CHECK (requires_approval IN (0, 1)),
+        provider TEXT,
+        model TEXT,
+        planner_version TEXT NOT NULL,
+        execution_support TEXT NOT NULL DEFAULT 'none' CHECK (execution_support IN ('none', 'adapter')),
+        correlation_id TEXT NOT NULL,
+        idempotency_key TEXT,
+        approved_at TEXT,
+        cancelled_at TEXT,
+        completed_at TEXT,
+        expires_at TEXT,
+        last_error_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, idempotency_key)
+      );
+
+      CREATE INDEX task_plans_owner_updated_idx
+        ON task_plans (owner_id, updated_at DESC);
+
+      CREATE INDEX task_plans_owner_status_idx
+        ON task_plans (owner_id, status, updated_at DESC);
+
+      CREATE INDEX task_plans_conversation_idx
+        ON task_plans (owner_id, conversation_id, updated_at DESC)
+        WHERE conversation_id IS NOT NULL;
+
+      CREATE TABLE task_steps (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL REFERENCES task_plans (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        task_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN (
+          'analysis', 'research', 'draft', 'review', 'action', 'approval', 'verification', 'other'
+        )),
+        status TEXT NOT NULL CHECK (status IN (
+          'pending', 'ready', 'awaiting_approval', 'running', 'blocked',
+          'completed', 'failed', 'cancelled', 'skipped'
+        )),
+        capabilities_json TEXT NOT NULL DEFAULT '[]',
+        inputs_json TEXT NOT NULL DEFAULT '[]',
+        expected_outputs_json TEXT NOT NULL DEFAULT '[]',
+        preconditions_json TEXT NOT NULL DEFAULT '[]',
+        risk TEXT NOT NULL CHECK (risk IN ('low', 'medium', 'high', 'critical')),
+        approval_required INTEGER NOT NULL DEFAULT 0 CHECK (approval_required IN (0, 1)),
+        optional INTEGER NOT NULL DEFAULT 0 CHECK (optional IN (0, 1)),
+        conditional_note TEXT,
+        estimated_complexity TEXT NOT NULL CHECK (estimated_complexity IN ('small', 'medium', 'large')),
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 1,
+        started_at TEXT,
+        completed_at TEXT,
+        failed_at TEXT,
+        blocker_code TEXT,
+        blocker_detail TEXT,
+        failure_code TEXT,
+        failure_detail TEXT,
+        result_json TEXT,
+        idempotency_key TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (plan_id, sequence),
+        UNIQUE (plan_id, task_key)
+      );
+
+      CREATE INDEX task_steps_owner_status_idx
+        ON task_steps (owner_id, status, updated_at DESC);
+
+      CREATE INDEX task_steps_plan_idx ON task_steps (owner_id, plan_id, sequence);
+
+      CREATE TABLE task_dependencies (
+        plan_id TEXT NOT NULL REFERENCES task_plans (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        task_id TEXT NOT NULL REFERENCES task_steps (id) ON DELETE CASCADE,
+        depends_on_task_id TEXT NOT NULL REFERENCES task_steps (id) ON DELETE CASCADE,
+        PRIMARY KEY (task_id, depends_on_task_id),
+        CHECK (task_id <> depends_on_task_id)
+      );
+
+      CREATE INDEX task_dependencies_plan_idx ON task_dependencies (owner_id, plan_id);
+
+      CREATE TABLE task_approvals (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        plan_id TEXT NOT NULL REFERENCES task_plans (id) ON DELETE CASCADE,
+        task_id TEXT REFERENCES task_steps (id) ON DELETE CASCADE,
+        scope TEXT NOT NULL CHECK (scope IN ('plan', 'task')),
+        action TEXT NOT NULL,
+        payload_hash TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'pending', 'approved', 'rejected', 'expired', 'consumed', 'invalidated'
+        )),
+        requested_at TEXT NOT NULL,
+        decided_at TEXT,
+        expires_at TEXT,
+        consumed_at TEXT,
+        reason TEXT,
+        CHECK ((scope = 'plan' AND task_id IS NULL) OR (scope = 'task' AND task_id IS NOT NULL))
+      );
+
+      CREATE INDEX task_approvals_owner_status_idx
+        ON task_approvals (owner_id, status, requested_at DESC);
+
+      CREATE INDEX task_approvals_plan_idx ON task_approvals (owner_id, plan_id);
+
+      CREATE TABLE task_events (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        plan_id TEXT NOT NULL REFERENCES task_plans (id) ON DELETE CASCADE,
+        task_id TEXT,
+        topic TEXT NOT NULL,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        correlation_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX task_events_owner_created_idx
+        ON task_events (owner_id, created_at DESC);
+
+      CREATE INDEX task_events_plan_idx ON task_events (owner_id, plan_id, created_at);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

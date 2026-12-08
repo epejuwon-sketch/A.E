@@ -6,6 +6,7 @@ import { ConversationView } from '@/components/chat/ConversationView';
 import { getPageAuth } from '@/lib/identity/page-auth';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getPlanningService } from '@/lib/modules/planning';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,5 +35,19 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
 
   if (!conversation) notFound();
 
-  return <ConversationView conversation={conversation} provider={provider} />;
+  let initialPlan = null;
+  try {
+    const plans = await getPlanningService().listPlans(auth.session.subject, {
+      conversationId: id,
+      limit: 1,
+    });
+    const latest = plans.items[0];
+    if (latest) initialPlan = await getPlanningService().getPlan(auth.session.subject, latest.id);
+  } catch {
+    // Planning is optional; the conversation must still open if its store is unavailable.
+  }
+
+  return (
+    <ConversationView conversation={conversation} provider={provider} initialPlan={initialPlan} />
+  );
 }
