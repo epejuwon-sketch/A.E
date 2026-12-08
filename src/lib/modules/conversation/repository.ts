@@ -1,21 +1,17 @@
-import type { ConversationRepository, ConversationSummary, RepositoryStatus } from './types';
+import { getDatabase } from '@/lib/db';
 
-const STATUS: RepositoryStatus = {
-  state: 'unconfigured',
-  detail:
-    'Durable conversation storage is not connected yet. Chat history arrives in a later prompt.',
-};
+import { createSqliteConversationRepository } from './sqlite-repository';
+import type { ConversationRepository } from './types';
 
-/**
- * Honest empty implementation for the foundation prompt. It reports that
- * persistence is unconfigured rather than pretending history exists.
- */
-export function createUnconfiguredConversationRepository(): ConversationRepository {
-  return {
-    describe: (): Promise<RepositoryStatus> => Promise.resolve(STATUS),
-    list: (): Promise<ConversationSummary[]> => Promise.resolve([]),
-    get: (): Promise<ConversationSummary | null> => Promise.resolve(null),
-  };
+let instance: ConversationRepository | null = null;
+
+/** Lazily bound to the database so importing this module never opens a file. */
+export function getConversationRepository(): ConversationRepository {
+  instance ??= createSqliteConversationRepository({ db: getDatabase() });
+  return instance;
 }
 
-export const conversationRepository = createUnconfiguredConversationRepository();
+/** Resets the singleton after a database close; used by tests and scripts. */
+export function resetConversationRepository(): void {
+  instance = null;
+}

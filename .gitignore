@@ -7,6 +7,9 @@ node_modules/
 next-env.d.ts
 *.tsbuildinfo
 
+# local durable data
+/.data/
+
 # testing
 /coverage/
 /playwright-report/

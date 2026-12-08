@@ -749,21 +749,22 @@
 
 .ae-suggestions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-direction: column;
   gap: var(--ae-space-2);
-  margin-top: var(--ae-space-4);
-  max-width: 34rem;
+  width: 100%;
+  max-width: 26rem;
+  margin-top: var(--ae-space-6);
 }
 
 .ae-suggestion {
-  padding: 9px 14px;
+  width: 100%;
+  padding: 12px var(--ae-space-4);
   border: 1px solid var(--ae-line);
-  border-radius: var(--ae-radius-full);
+  border-radius: var(--ae-radius-md);
   background: rgba(255, 255, 255, 0.018);
   color: var(--ae-text-secondary);
   font-family: inherit;
-  font-size: var(--ae-text-xs);
+  font-size: var(--ae-text-sm);
   line-height: var(--ae-leading-snug);
   text-align: left;
   cursor: pointer;
@@ -1097,12 +1098,413 @@ html[data-motion='reduced'] *::after {
 
 /* ── Selected segmented control ─────────────────────────────────────────── */
 .ae-button[aria-pressed='true'] {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.22);
-  color: var(--ae-text);
+  background: linear-gradient(180deg, #f4f5f7, #d6dae1);
+  border-color: rgba(255, 255, 255, 0.5);
+  color: var(--ae-text-inverse);
   box-shadow: var(--ae-shadow-hairline);
 }
 
 .ae-button[aria-pressed='true']:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, #ffffff, #e2e5ea);
+}
+
+/* ── Typography roles ───────────────────────────────────────────────────── */
+.ae-wordmark {
+  font-family: var(--ae-font-display);
+  font-weight: 600;
+}
+
+.ae-title,
+.ae-section__title,
+.ae-card__title,
+.ae-chat__title,
+.ae-empty__title,
+.ae-eyebrow,
+.ae-topbar__page,
+.ae-field__label,
+.ae-row__label,
+.ae-pill__label {
+  font-family: var(--ae-font-interface);
+}
+
+.ae-title,
+.ae-section__title,
+.ae-card__title,
+.ae-chat__title,
+.ae-empty__title {
+  font-weight: 500;
+}
+
+.ae-numeric {
+  font-family: var(--ae-font-interface);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Forms ──────────────────────────────────────────────────────────────── */
+.ae-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-2);
+}
+
+.ae-field__label {
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+}
+
+.ae-input {
+  width: 100%;
+  min-height: var(--ae-tap-target);
+  padding: 0 var(--ae-space-3);
+  border: 1px solid var(--ae-line-strong);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-sunken);
+  color: var(--ae-text);
+  font-family: var(--ae-font-sans);
+  font-size: var(--ae-text-base);
+  transition:
+    border-color var(--ae-duration-base) var(--ae-ease-out),
+    box-shadow var(--ae-duration-base) var(--ae-ease-out);
+}
+
+.ae-input:focus-visible {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+}
+
+.ae-input--compact {
+  min-height: 2.25rem;
+  font-size: var(--ae-text-sm);
+}
+
+.ae-form-error {
+  margin: 0;
+  color: var(--ae-danger, #ff8f8f);
+  font-size: var(--ae-text-sm);
+  line-height: var(--ae-leading-snug);
+}
+
+.ae-code {
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--ae-line);
+  border-radius: var(--ae-radius-xs);
+  background: var(--ae-surface-sunken);
+  font-family: var(--ae-font-mono);
+  font-size: 0.92em;
+}
+
+.ae-button--danger {
+  border-color: rgba(255, 120, 120, 0.4);
+  color: #ffb3b3;
+}
+
+.ae-button--danger:hover:not(:disabled) {
+  background: rgba(255, 90, 90, 0.12);
+  border-color: rgba(255, 120, 120, 0.55);
+}
+
+/* ── Icon buttons ───────────────────────────────────────────────────────── */
+.ae-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ae-tap-target);
+  height: var(--ae-tap-target);
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: var(--ae-radius-full);
+  background: transparent;
+  color: var(--ae-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--ae-duration-base) var(--ae-ease-out),
+    border-color var(--ae-duration-base) var(--ae-ease-out),
+    color var(--ae-duration-base) var(--ae-ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ae-icon-button:hover:not(:disabled) {
+  background: var(--ae-surface-hover);
+  border-color: var(--ae-line);
+  color: var(--ae-text);
+}
+
+.ae-icon-button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 2px;
+}
+
+.ae-icon-button--danger:hover:not(:disabled) {
+  color: #ffb3b3;
+  border-color: rgba(255, 120, 120, 0.35);
+}
+
+.ae-icon-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ── Confirmation and notices ───────────────────────────────────────────── */
+.ae-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+  padding: var(--ae-space-4);
+  border: 1px solid rgba(255, 120, 120, 0.28);
+  border-radius: var(--ae-radius-md);
+  background: rgba(255, 80, 80, 0.05);
+}
+
+.ae-confirm__text {
+  margin: 0;
+  color: var(--ae-text);
+  font-size: var(--ae-text-sm);
+  line-height: var(--ae-leading-normal);
+}
+
+.ae-notice {
+  margin: var(--ae-space-5) 0 0;
+  padding: var(--ae-space-3) var(--ae-space-4);
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-md);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-xs);
+  line-height: var(--ae-leading-normal);
+}
+
+/* ── Conversation layout ────────────────────────────────────────────────── */
+.ae-chat__header--conversation {
+  gap: var(--ae-space-2);
+}
+
+.ae-chat__header--conversation .ae-chat__heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.ae-chat__header--conversation .ae-chat__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ae-chat__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.ae-messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ae-messages .ae-message {
+  margin-bottom: 0;
+}
+
+.ae-message {
+  align-items: flex-start;
+}
+
+.ae-message--user {
+  align-items: flex-end;
+}
+
+.ae-message__bubble {
+  max-width: min(88%, 40rem);
+  padding: var(--ae-space-3) var(--ae-space-4);
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-lg);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.ae-message--user .ae-message__bubble {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.ae-message[data-status='pending'] .ae-message__bubble {
+  opacity: 0.65;
+}
+
+.ae-message__meta {
+  display: block;
+  margin-top: var(--ae-space-2);
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+}
+
+/* ── History ────────────────────────────────────────────────────────────── */
+.ae-history {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-lg);
+  overflow: hidden;
+}
+
+.ae-history__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ae-space-3);
+  padding: var(--ae-space-4) var(--ae-space-5);
+  border-bottom: 1px solid var(--ae-line-faint);
+  background: rgba(255, 255, 255, 0.012);
+}
+
+.ae-history__item:last-child {
+  border-bottom: 0;
+}
+
+.ae-history__item:hover {
+  background: rgba(255, 255, 255, 0.028);
+}
+
+.ae-history__main {
+  min-width: 0;
+  flex: 1;
+}
+
+.ae-history__title {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ae-text);
+  font-family: var(--ae-font-interface);
+  font-size: var(--ae-text-lg);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ae-history__title:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.ae-history__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  margin-top: var(--ae-space-1);
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+}
+
+.ae-history__preview {
+  display: -webkit-box;
+  margin: var(--ae-space-2) 0 0;
+  overflow: hidden;
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-sm);
+  line-height: var(--ae-leading-snug);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ae-history__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.ae-history__toolbar {
+  justify-content: space-between;
+}
+
+.ae-segmented {
+  display: inline-flex;
+  gap: var(--ae-space-1);
+}
+
+.ae-segmented .ae-button {
+  min-height: 2.25rem;
+  padding: 0 var(--ae-space-3);
+}
+
+/* ── Authentication ─────────────────────────────────────────────────────── */
+.ae-auth {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-4);
+  max-width: 34rem;
+  margin: var(--ae-space-8) auto;
+}
+
+.ae-auth__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+}
+
+/* ── Typography specimen ────────────────────────────────────────────────── */
+.ae-specimen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-6);
+}
+
+.ae-specimen__sample {
+  margin: 0;
+  color: var(--ae-text);
+  overflow-wrap: anywhere;
+}
+
+.ae-specimen__display {
+  font-family: var(--ae-font-display);
+  font-size: clamp(2rem, 1.2rem + 5vw, 4rem);
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  line-height: 1.05;
+}
+
+.ae-specimen__interface {
+  font-family: var(--ae-font-interface);
+  font-size: var(--ae-text-title);
+  font-weight: 500;
+}
+
+.ae-specimen__body {
+  font-family: var(--ae-font-sans);
+  font-size: var(--ae-text-base);
+  line-height: var(--ae-leading-relaxed);
+}
+
+.ae-specimen__meta {
+  margin: 0;
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-xs);
+  line-height: var(--ae-leading-normal);
+}
+
+@media (max-width: 479px) {
+  .ae-history__item {
+    padding: var(--ae-space-3) var(--ae-space-4);
+  }
+
+  .ae-message__bubble {
+    max-width: 92%;
+  }
 }

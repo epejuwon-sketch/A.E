@@ -20,11 +20,13 @@ const sourceText = sourceFiles
   .map((file) => `\n/* ${path.relative(ROOT, file)} */\n${readFileSync(file, 'utf8')}`)
   .join('\n');
 
+// node:sqlite is the built-in driver A E uses for its own data; this guard rejects third-party
+// drivers and anything that could reach CARAVAN's database.
 const DATABASE_MODULES =
   /from\s+['"](pg|postgres|prisma|@prisma\/client|drizzle-orm|mysql2?|mongodb|mongoose|better-sqlite3|sqlite3|knex)['"]/;
 
 describe('architecture guardrails', () => {
-  it('contains no direct database driver imports', () => {
+  it('imports no third-party database driver', () => {
     const offenders = sourceFiles.filter((file) =>
       DATABASE_MODULES.test(readFileSync(file, 'utf8')),
     );

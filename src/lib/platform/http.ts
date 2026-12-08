@@ -43,7 +43,7 @@ export function assertSameOrigin(request: Request): void {
   }
 }
 
-export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+async function readBoundedText(request: Request): Promise<string> {
   const declaredLength = Number(request.headers.get('content-length') ?? '0');
   if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
     throw new ValidationError('Request body too large.');
@@ -51,8 +51,10 @@ export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): P
 
   const text = await request.text();
   if (text.length > MAX_BODY_BYTES) throw new ValidationError('Request body too large.');
-  if (text.trim() === '') throw new ValidationError('Request body must be JSON.');
+  return text;
+}
 
+function parseJson<T>(text: string, schema: z.ZodType<T>): T {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -70,6 +72,22 @@ export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): P
     });
   }
   return result.data;
+}
+
+export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+  const text = await readBoundedText(request);
+  if (text.trim() === '') throw new ValidationError('Request body must be JSON.');
+  return parseJson(text, schema);
+}
+
+/** Returns null when the body is empty; validation still applies when present. */
+export async function readOptionalJsonBody<T>(
+  request: Request,
+  schema: z.ZodType<T>,
+): Promise<T | null> {
+  const text = await readBoundedText(request);
+  if (text.trim() === '') return null;
+  return parseJson(text, schema);
 }
 
 export function noStoreJson(body: unknown, init: ResponseInit = {}): Response {

@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 
-import { providerDescription, providerLabel, providerTone } from '@/components/ui/provider';
-import { StatusPill } from '@/components/ui/StatusPill';
-import type { RepositoryStatus } from '@/lib/modules/conversation';
+import { api } from '@/lib/client/api';
 import type { ProviderStatus } from '@/lib/modules/intelligence';
+
+import { Composer } from './Composer';
 
 const DRAFT_KEY = 'ae.chat.draft';
 
@@ -14,19 +15,6 @@ const SUGGESTIONS = [
   'Help me think through a difficult decision.',
   'Draft a message in my voice.',
 ];
-
-function composerStatus(provider: ProviderStatus): string {
-  switch (provider.state) {
-    case 'connected':
-      return 'Ready.';
-    case 'configured_unverified':
-      return 'Gemini key detected. Sending stays off until the connection is verified.';
-    case 'error':
-      return 'Gemini reported an error. Sending is unavailable.';
-    default:
-      return 'Sending is off until Gemini is configured and verified.';
-  }
-}
 
 function MarkGlyph() {
   return (
@@ -49,81 +37,45 @@ function MarkGlyph() {
   );
 }
 
-function SendGlyph() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M12 19V5" />
-      <path d="m6 11 6-6 6 6" />
-    </svg>
-  );
-}
-
 export function ChatSurface({
   provider,
-  history,
+  storageReady,
 }: {
   provider: ProviderStatus;
-  history: RepositoryStatus;
+  storageReady: boolean;
 }) {
+  const router = useRouter();
   const [draft, setDraft] = useState('');
-  const [hydrated, setHydrated] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
+  async function startConversation(content: string) {
+    const created = await api.post<{ conversation: { id: string } }>('/api/conversations');
+    const conversationId = created.conversation.id;
+
     try {
-      const stored = window.localStorage.getItem(DRAFT_KEY);
-      // Hydrating from device storage is the external-system sync this effect exists for.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (stored) setDraft(stored);
-    } catch {
-      // Storage can be unavailable in private modes; drafting still works in memory.
+      await api.post(`/api/conversations/${conversationId}/messages`, { content });
+    } catch (error) {
+      await api.delete(`/api/conversations/${conversationId}`).catch(() => undefined);
+      throw error;
     }
-    setHydrated(true);
-  }, []);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      if (draft) window.localStorage.setItem(DRAFT_KEY, draft);
-      else window.localStorage.removeItem(DRAFT_KEY);
-    } catch {
-      // Ignore storage failures; the draft remains in component state.
-    }
-  }, [draft, hydrated]);
+    router.push(`/chat/${conversationId}`);
+    router.refresh();
+  }
 
-  useEffect(() => {
-    const element = textareaRef.current;
-    if (!element) return;
-    element.style.height = 'auto';
-    element.style.height = `${Math.min(element.scrollHeight, window.innerHeight * 0.4)}px`;
-  }, [draft]);
-
-  const canSend = provider.state === 'connected' && draft.trim().length > 0;
-  const status = composerStatus(provider);
+  const composerStatus =
+    provider.state === 'connected'
+      ? 'Ready.'
+      : 'Saved privately. Gemini is not verified, so no assistant reply is generated.';
 
   return (
-    <section className="ae-chat" aria-label="Conversation">
+    <section className="ae-chat" aria-label="New conversation">
       <header className="ae-chat__header">
         <div className="ae-chat__heading">
           <h1 className="ae-chat__title">Conversation</h1>
           <span className="ae-chat__subtitle">
-            {history.state === 'ready' ? 'History connected' : 'Draft on this device'}
+            {storageReady ? 'Durable history' : 'Storage unavailable'}
           </span>
         </div>
-        <StatusPill tone={providerTone(provider.state)} title={providerDescription(provider.state)}>
-          {provider.displayName} · {providerLabel(provider.state)}
-        </StatusPill>
       </header>
 
       <div className="ae-chat__scroll">
@@ -134,8 +86,8 @@ export function ChatSurface({
             </span>
             <h2 className="ae-empty__title">Good to see you.</h2>
             <p className="ae-empty__body">
-              A E is quiet until its intelligence provider is verified. You can draft here; nothing
-              is sent yet.
+              Start with a thought. Messages are saved to your private conversation store. Gemini is
+              not verified yet, so no assistant reply is generated.
             </p>
             <div className="ae-suggestions" role="group" aria-label="Starting points">
               {SUGGESTIONS.map((suggestion) => (
@@ -145,7 +97,7 @@ export function ChatSurface({
                   className="ae-suggestion"
                   onClick={() => {
                     setDraft(suggestion);
-                    textareaRef.current?.focus();
+                    document.getElementById('ae-composer')?.focus();
                   }}
                 >
                   {suggestion}
@@ -158,48 +110,14 @@ export function ChatSurface({
 
       <div className="ae-chat__composer">
         <div className="ae-chat__composer-inner">
-          <form
-            className="ae-composer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!canSend) return;
-            }}
-          >
-            <label className="ae-visually-hidden" htmlFor="ae-composer">
-              Message A E
-            </label>
-            <textarea
-              id="ae-composer"
-              ref={textareaRef}
-              className="ae-composer__input"
-              rows={1}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder="Message A E…"
-              aria-describedby="ae-composer-status"
-              enterKeyHint="send"
-              autoComplete="off"
-              autoCapitalize="sentences"
-              spellCheck
-            />
-            <button
-              type="submit"
-              className="ae-composer__send"
-              disabled={!canSend}
-              aria-label="Send message"
-              aria-describedby="ae-composer-status"
-            >
-              <SendGlyph />
-            </button>
-          </form>
-          <div className="ae-composer__meta">
-            <span className="ae-composer__notice" id="ae-composer-status" aria-live="polite">
-              {status}
-            </span>
-            <span className="ae-composer__hint">
-              <span className="ae-kbd">Enter</span> to send
-            </span>
-          </div>
+          <Composer
+            onSubmit={startConversation}
+            status={composerStatus}
+            storageKey={DRAFT_KEY}
+            focusOnMount
+            value={draft}
+            onValueChange={setDraft}
+          />
         </div>
       </div>
     </section>

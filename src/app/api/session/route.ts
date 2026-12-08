@@ -53,7 +53,10 @@ export async function POST(request: Request) {
       throw new AuthorizationError('Administrative development sessions are disabled.');
     }
 
-    const session = await establishSession(payload.role);
+    const session = await establishSession(payload.role, {
+      authMethod: 'development',
+      userAgent: request.headers.get('user-agent'),
+    });
     logger.info('session.created', {
       requestId: id,
       role: session.role,

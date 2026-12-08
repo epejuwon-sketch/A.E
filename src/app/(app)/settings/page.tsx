@@ -1,17 +1,20 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
+import { SessionControls } from '@/components/auth/SessionControls';
 import { MotionPreference } from '@/components/settings/MotionPreference';
-import { SessionControls } from '@/components/settings/SessionControls';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { providerLabel, providerTone } from '@/components/ui/provider';
-import { readSession } from '@/lib/identity/cookies';
-import { getEnvStatus } from '@/lib/platform/env';
+import { getPageAuth } from '@/lib/identity/page-auth';
+import { getConversationRepository } from '@/lib/modules/conversation';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getEnvStatus } from '@/lib/platform/env';
 import { APP_VERSION } from '@/lib/version';
 
 export const metadata: Metadata = { title: 'Settings' };
+export const dynamic = 'force-dynamic';
 
 function Row({
   label,
@@ -32,8 +35,18 @@ function Row({
   );
 }
 
+function providerStateTone(state: string): 'positive' | 'neutral' | 'warning' {
+  if (state === 'available') return 'positive';
+  if (state === 'configured_unverified') return 'warning';
+  return 'neutral';
+}
+
 export default async function SettingsPage() {
-  const [provider, session] = await Promise.all([getDefaultProvider().status(), readSession()]);
+  const auth = await getPageAuth();
+  const [provider, storage] = await Promise.all([
+    getDefaultProvider().status(),
+    getConversationRepository().describe(),
+  ]);
   const env = getEnvStatus();
   const caravan = readCaravanLinkStatus();
 
@@ -64,6 +77,26 @@ export default async function SettingsPage() {
           </div>
         </section>
 
+        <section className="ae-section" aria-labelledby="settings-conversations">
+          <h2 className="ae-section__title" id="settings-conversations">
+            Conversations
+          </h2>
+          <div className="ae-card">
+            <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
+              <h3 className="ae-card__title">Durable storage</h3>
+              <StatusPill tone={storage.state === 'ready' ? 'positive' : 'warning'}>
+                {storage.state}
+              </StatusPill>
+            </div>
+            <p className="ae-card__body">{storage.detail}</p>
+            <div className="ae-card__footer">
+              <Link href="/history" className="ae-button ae-button--sm">
+                Open history
+              </Link>
+            </div>
+          </div>
+        </section>
+
         <section className="ae-section" aria-labelledby="settings-appearance">
           <h2 className="ae-section__title" id="settings-appearance">
             Appearance
@@ -74,6 +107,18 @@ export default async function SettingsPage() {
               <MotionPreference />
             </div>
           </div>
+          <div className="ae-card">
+            <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
+              <h3 className="ae-card__title">Typography</h3>
+              <Link href="/settings/typography" className="ae-button ae-button--sm">
+                Open specimen
+              </Link>
+            </div>
+            <p className="ae-card__body">
+              Orbitron for the A E wordmark and display numerals, Oxanium for interface labels and
+              titles, Inter for message text. All three are self-hosted with their OFL licences.
+            </p>
+          </div>
         </section>
 
         <section className="ae-section" aria-labelledby="settings-access">
@@ -83,28 +128,32 @@ export default async function SettingsPage() {
           <div className="ae-card">
             <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
               <h3 className="ae-card__title">Session</h3>
-              <StatusPill tone={session ? 'positive' : 'neutral'}>
-                {session ? session.role : 'none'}
+              <StatusPill tone={auth.session ? 'positive' : 'neutral'}>
+                {auth.session ? auth.session.role : 'none'}
               </StatusPill>
             </div>
             <div className="ae-card__body">
               <SessionControls
-                authenticated={Boolean(session)}
-                devSessionEnabled={env.capabilities.devSession}
-                adminAllowed={
-                  env.capabilities.devSession && env.capabilities.sessionSigning !== 'missing'
-                }
+                authenticated={Boolean(auth.session)}
+                sessionRole={auth.session?.role ?? null}
+                expiresAt={auth.session ? new Date(auth.session.expiresAt).toISOString() : null}
+                providers={auth.providers}
+                devSessionEnabled={auth.devSessionEnabled}
+                devAdminEnabled={auth.devAdminEnabled}
               />
             </div>
-            <div className="ae-card__footer">
-              <span className="ae-fineprint">
-                {session
-                  ? `Signed in as ${session.subject}. Expires ${new Date(session.expiresAt)
-                      .toISOString()
-                      .slice(0, 16)
-                      .replace('T', ' ')} UTC.`
-                  : 'No session cookie is present.'}
-              </span>
+          </div>
+
+          <div className="ae-card ae-card--flush">
+            <div className="ae-rows">
+              {auth.providers.map((entry) => (
+                <Row key={entry.id} label={entry.displayName}>
+                  <span className="ae-inline">
+                    <StatusPill tone={providerStateTone(entry.state)}>{entry.state}</StatusPill>
+                    <span className="ae-fineprint">{entry.detail}</span>
+                  </span>
+                </Row>
+              ))}
             </div>
           </div>
         </section>
@@ -120,6 +169,7 @@ export default async function SettingsPage() {
                 {APP_VERSION}
               </Row>
               <Row label="Session signing">{env.capabilities.sessionSigning}</Row>
+              <Row label="Conversation database">{env.capabilities.conversationDatabase}</Row>
               <Row label="Intelligence configuration">{env.capabilities.intelligenceProvider}</Row>
               <Row label="CARAVAN link">{caravan.state.replaceAll('_', ' ')}</Row>
             </div>
@@ -162,9 +212,10 @@ export default async function SettingsPage() {
                 Secrets live only in the server environment and are excluded from source control.
               </li>
               <li>
-                Sessions are HMAC-signed, HttpOnly, SameSite cookies; administrative access is a
-                separate role.
+                Sessions are HMAC-signed, HttpOnly, SameSite cookies backed by a server-side
+                registry, so logout and revocation take effect immediately.
               </li>
+              <li>Conversation reads and writes are scoped to the session subject.</li>
               <li>
                 Responses carry a nonce-based Content Security Policy and strict transport headers.
               </li>

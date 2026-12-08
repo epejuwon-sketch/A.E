@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from 'next';
 import { ViewportSync } from '@/components/shell/ViewportSync';
 import { APP_NAME } from '@/lib/version';
 
+import { bodyFont, displayFont, interfaceFont } from './fonts';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -37,7 +38,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      className={`${bodyFont.variable} ${interfaceFont.variable} ${displayFont.variable}`}
+    >
       <body>
         <div className="ae-ambient" aria-hidden="true" />
         <a className="ae-skip-link" href="#main">

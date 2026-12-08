@@ -1,5 +1,5 @@
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
-import { conversationRepository } from '@/lib/modules/conversation';
+import { getConversationRepository } from '@/lib/modules/conversation';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { memoryStore } from '@/lib/modules/memory';
 import { getEnvStatus } from '@/lib/platform/env';
@@ -13,12 +13,12 @@ export async function GET(request: Request) {
   const env = getEnvStatus();
   const [provider, conversations, memory] = await Promise.all([
     getDefaultProvider().status(),
-    conversationRepository.describe(),
+    getConversationRepository().describe(),
     memoryStore.describe(),
   ]);
   const caravan = readCaravanLinkStatus();
 
-  const healthy = env.ok;
+  const healthy = env.ok && conversations.state === 'ready';
 
   return noStoreJson(
     {

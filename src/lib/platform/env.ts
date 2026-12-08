@@ -26,6 +26,10 @@ const envSchema = z.object({
   CARAVAN_API_TOKEN: optionalString(8),
   A_E_ALLOW_DEV_SESSION: flag,
   A_E_DEV_SESSION_ADMIN: flag,
+  A_E_DATABASE_PATH: optionalString(1),
+  A_E_OWNER_PASSPHRASE_HASH: optionalString(16),
+  A_E_ADMIN_PASSPHRASE_HASH: optionalString(16),
+  A_E_AUTH_OIDC_ISSUER: optionalString(1),
 });
 
 export type Env = z.infer<typeof envSchema> & {
@@ -52,6 +56,10 @@ export interface EnvStatus {
     caravanLink: LinkConfiguration;
     sessionSigning: SessionSigning;
     devSession: boolean;
+    conversationDatabase: 'configured';
+    ownerAuthentication: boolean;
+    adminAuthentication: boolean;
+    oidcBoundary: boolean;
   };
 }
 
@@ -121,6 +129,10 @@ export function getEnvStatus(): EnvStatus {
         caravanLink: 'unconfigured',
         sessionSigning: 'missing',
         devSession: false,
+        conversationDatabase: 'configured',
+        ownerAuthentication: false,
+        adminAuthentication: false,
+        oidcBoundary: false,
       },
     };
     return cachedStatus;
@@ -179,6 +191,10 @@ export function getEnvStatus(): EnvStatus {
           : 'unconfigured',
       sessionSigning,
       devSession: env.A_E_ALLOW_DEV_SESSION && !isProduction,
+      conversationDatabase: 'configured',
+      ownerAuthentication: Boolean(env.A_E_OWNER_PASSPHRASE_HASH),
+      adminAuthentication: Boolean(env.A_E_ADMIN_PASSPHRASE_HASH),
+      oidcBoundary: Boolean(env.A_E_AUTH_OIDC_ISSUER),
     },
   };
 
