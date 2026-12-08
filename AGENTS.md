@@ -43,21 +43,27 @@ npm run check:env
   caravan status.
 - `src/app/(app)/chat/[id]` — conversation transcript.
 - `src/lib/db/*` — SQLite connection, migrations, checksums.
-- `src/lib/modules/*` — intelligence, conversation, memory, tools, integrations, caravan, waterflow.
+- `src/lib/modules/*` — intelligence, conversation, memory, documents, google-drive, tools,
+  integrations, caravan, waterflow.
 - `src/lib/identity/*` — passphrase credentials, session registry, cookies, page auth.
 - `src/lib/client/*` — typed browser API client, SSE stream parser, pending-message handoff.
 - `src/assets/fonts/*` — self-hosted Orbitron, Oxanium, Inter with OFL licences.
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 03)
+## Known state (Prompt 04)
 
 - Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
   `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
 - Verified Gemini streams Markdown replies over SSE. Stop, retry, partial recovery and idempotency
   are implemented. Unconfigured/unverified chat returns `409` and stores nothing.
-- Conversations, messages and sessions are durable in SQLite (schema v2). Memory store remains a
-  contract.
+- Conversations, messages and sessions are durable in SQLite (schema v3), together with personal
+  memory, revisions, audit, document chunks, OAuth state and encrypted Drive connections.
+- Memory is owner-scoped and approval-gated. Only approved, unexpired, non-superseded records enter
+  Gemini context. Pending candidates are stored and shown in Settings until approved or rejected.
+- Google Drive is an OAuth foundation only: least-privilege `drive.file`, encrypted tokens, honest
+  status, metadata sync. No binary/Google-native content indexing and no background sync yet.
+- Document indexing is local UTF-8 text only. Deleting a local index never deletes the source file.
 - Passphrase auth is production-capable; dev-only sessions remain behind `A_E_ALLOW_DEV_SESSION`.
   CARAVAN requires the `admin` role.
 - Capability registry (`src/lib/modules/capabilities`) is the only place to claim operational state.
@@ -68,7 +74,7 @@ npm run check:env
 - Unit tests for every platform/module contract (`tests/unit`).
 - Component tests for interactive surfaces (`tests/component`).
 - Playwright covers routes, horizontal overflow, safe areas, tap targets, security headers, auth,
-  conversations, intelligence status and the API (`tests/e2e`). Keep all four viewport projects
-  green. Streaming is covered by unit and component tests with deterministic fake clients/SSE.
+  conversations, intelligence status, memory CRUD/Drive honesty and the API (`tests/e2e`). Keep all
+  four viewport projects green. Streaming is covered by unit and component tests with deterministic fake clients/SSE.
 - E2E uses an in-memory database and test-only passphrases from `playwright.config.ts`. Never put a
   real passphrase hash there.

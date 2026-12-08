@@ -54,6 +54,24 @@ administrative funding surface. The baseline below is implemented in code and co
   return a generic 500 with a request id. Stack traces never cross the boundary.
 - API responses are `no-store`; the API carries `Cache-Control: no-store, max-age=0`.
 
+### Memory and Google Drive
+
+- Memory rows are owner-scoped on every query. Retrieval selects only approved, non-deleted,
+  non-superseded and unexpired records; pending candidates never reach Gemini.
+- Memory and document text is stripped of control characters and capped before it enters the system
+  instruction. It is labelled as untrusted contextual data, and the system prompt forbids obeying
+  commands embedded in it.
+- Correction and supersession keep revision history; deletion is soft and audited. A local document
+  index deletion never deletes the original source.
+- Google Drive uses the least-privilege `drive.file` scope. OAuth state is 32 random bytes stored only
+  as a SHA-256 hash, bound to the owner/provider, expiring after ten minutes and consumable once.
+- Drive tokens are encrypted with AES-256-GCM using a key derived from `A_E_TOKEN_ENCRYPTION_KEY`.
+  Token ciphertext, client secrets and raw OAuth errors never reach the browser or logs.
+- Disconnect clears local ciphertext and attempts remote revocation. A Google failure is reported as
+  `revokedRemotely: false`; it does not leave the token locally.
+- Drive status distinguishes `unconfigured`, `configured`, `connected_unverified`, `connected`,
+  `expired` and `revoked`. `connected` requires a successful live metadata request.
+
 ### Transport and browser policy
 
 - Nonce-based Content Security Policy per document: `default-src 'self'`, nonce + `strict-dynamic`
@@ -95,12 +113,19 @@ administrative funding surface. The baseline below is implemented in code and co
 | Unconfigured Gemini → message write             | `409`, nothing persisted                    |
 | Unconfigured Gemini → verify                    | `200`, `unconfigured`, no false `connected` |
 | Assistant Markdown containing `<script>`        | Rendered inert, no script element           |
+| Pending memory in chat retrieval                | Excluded until approved                     |
+| Unapproved/expired/superseded memory            | Excluded from Gemini context                |
+| Drive unconfigured → Settings                   | Honest `unconfigured`, no connect control   |
+| Drive token at rest                             | AES-256-GCM ciphertext, not plaintext       |
+| Foreign memory/document id                      | `404`, no existence disclosure              |
+| Document index delete                           | Local only; source untouched                |
 
 ## Known gaps (later prompts)
 
 - No external identity provider, MFA or account recovery. Passphrases are the only production
   sign-in method; OIDC is a reserved boundary only.
-- No persistent audit log; structured logs are the current record.
+- Memory and Drive changes have a persistent `memory_audit` table. Other security events remain
+  structured logs until VIGIL and a general audit store arrive.
 - Rate limiting and the verified-provider state are per-process memory, not shared across instances.
   A multi-instance deployment must verify on each instance (or a later prompt must persist the
   verification result); A E never assumes a connection from configuration alone.

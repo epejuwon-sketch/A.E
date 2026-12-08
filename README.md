@@ -8,23 +8,25 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–03 of 30: the engineering foundation, durable conversations
-and the live Gemini intelligence path**. The interface, authentication, owner-scoped conversation
+This repository contains **Prompts 01–04 of 30: the engineering foundation, durable conversations,
+the live Gemini intelligence path, and the personal memory / Google Drive foundation**. The interface, authentication, owner-scoped conversation
 storage, streaming replies and the test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
 
-| Area                                                                 | State                                                                        |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Five-page interface (Chat, Integrations, History, Settings, CARAVAN) | Implemented, responsive, tested across four viewports                        |
-| Gemini provider                                                      | Only provider; honest status, explicit verification, no silent fallback      |
-| Chat sending                                                         | Verified Gemini streams Markdown replies; stop, retry and partial recovery   |
-| Conversation history                                                 | SQLite storage, owner-scoped; create, rename, save, delete, paginate         |
-| Authentication                                                       | Owner/admin passphrases, scrypt hashes, revocable signed sessions            |
-| Capability registry                                                  | Every claimed capability carries status, requirements and test evidence      |
-| Memory engine                                                        | Contract implemented; reports `unconfigured`                                 |
-| Google Drive, voice, research, execution, image generation           | Catalogued as planned, not implemented                                       |
-| CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase |
-| VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                     |
+| Area                                                                 | State                                                                              |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Five-page interface (Chat, Integrations, History, Settings, CARAVAN) | Implemented, responsive, tested across four viewports                              |
+| Gemini provider                                                      | Only provider; honest status, explicit verification, no silent fallback            |
+| Chat sending                                                         | Verified Gemini streams Markdown replies; stop, retry and partial recovery         |
+| Conversation history                                                 | SQLite storage, owner-scoped; create, rename, save, delete, paginate               |
+| Authentication                                                       | Owner/admin passphrases, scrypt hashes, revocable signed sessions                  |
+| Capability registry                                                  | Every claimed capability carries status, requirements and test evidence            |
+| Personal memory                                                      | Durable, owner-scoped, approval workflow, revisions, audit, bounded retrieval      |
+| Google Drive                                                         | OAuth foundation, encrypted tokens, honest unconfigured state; no content sync yet |
+| Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                        |
+| Voice, research, execution, image generation                         | Catalogued as planned, not implemented                                             |
+| CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase       |
+| VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                           |
 
 Nothing in the interface claims a capability that is not present. Where something is not connected,
 the interface says so. Without `GEMINI_API_KEY`, chat explains the missing configuration and refuses
@@ -86,7 +88,8 @@ src/
 ├─ app/                    Routes, layouts, API handlers, global styles
 │  ├─ (app)/               Shell: chat, chat/[id], integrations, history, settings, caravan
 │  └─ api/                 health, session, auth/*, conversations/*, intelligence/*,
-│                          capabilities, caravan/status
+│                          memory/*, documents/*, google-drive/*, capabilities,
+│                          caravan/status
 ├─ components/             Shell navigation, chat surface, settings controls, UI primitives
 ├─ design/                 Design tokens and component styles
 ├─ lib/
@@ -98,7 +101,9 @@ src/
 │  │  │                     context builder, concurrency and rate limits
 │  │  ├─ capabilities/     Honest capability registry with test evidence
 │  │  ├─ conversation/     Repository contract plus SQLite implementation
-│  │  ├─ memory/           Memory store contract
+│  │  ├─ memory/           Durable memory, extraction, retrieval and revisions
+│  │  ├─ documents/        Local text extraction, chunking and document index
+│  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ tools/            Tool contract, registry, system.status tool
 │  │  ├─ integrations/     Integration catalog
 │  │  ├─ caravan/          CARAVAN HTTP client (the only channel)
@@ -110,6 +115,7 @@ src/
 
 Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
 Data, authentication and the conversation API: [`docs/data-and-auth.md`](docs/data-and-auth.md).
+Memory, retrieval and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
 Security posture: [`docs/security.md`](docs/security.md).
 Configuration: [`docs/environment.md`](docs/environment.md).
 Responsive behaviour and tested viewports: [`docs/responsive.md`](docs/responsive.md).
@@ -124,6 +130,8 @@ are generated with `node scripts/hash-passphrase.mjs`. `A_E_DATABASE_PATH` defau
 Set `GEMINI_API_KEY`, then use Settings → Intelligence → Verify connection. The verification is a
 bounded live request; until it succeeds, status stays `configured_unverified` and chat is disabled.
 Model, timeouts, context budget, concurrency and request rate are configurable in `.env.example`.
+Memory retrieval and document limits are configurable there too. Google Drive is optional and
+remains honestly `unconfigured` until OAuth credentials and an encryption key are supplied.
 
 ## Design
 

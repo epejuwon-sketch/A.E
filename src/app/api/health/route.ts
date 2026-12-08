@@ -1,7 +1,7 @@
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
-import { memoryStore } from '@/lib/modules/memory';
+import { getMemoryRepository } from '@/lib/modules/memory';
 import { getEnvStatus } from '@/lib/platform/env';
 import { noStoreJson, requestId } from '@/lib/platform/http';
 import { APP_VERSION } from '@/lib/version';
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const [provider, conversations, memory] = await Promise.all([
     getDefaultProvider().status(),
     getConversationRepository().describe(),
-    memoryStore.describe(),
+    getMemoryRepository().describe(),
   ]);
   const caravan = readCaravanLinkStatus();
 

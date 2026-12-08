@@ -10,6 +10,21 @@ import { getServerEnv } from '@/lib/platform/env';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/platform/errors';
 import { logger } from '@/lib/platform/logger';
 
+import {
+  buildDocumentContext,
+  getDocumentRepository,
+  type DocumentRepository,
+} from '@/lib/modules/documents';
+import {
+  applyMemoryCommand,
+  buildMemoryContext,
+  createMemoryService,
+  detectMemoryCandidates,
+  getMemoryRepository,
+  type MemoryRepository,
+  type MemoryService,
+} from '@/lib/modules/memory';
+
 import { buildConversationContext } from './context';
 import { IntelligenceProviderError, isProviderError } from './errors';
 import { acquireGenerationSlot } from './limits';
@@ -27,6 +42,12 @@ export type ChatEvent =
       assistantMessage: ConversationMessage;
       conversation: ConversationSummary;
       model: string;
+      memory?: {
+        count: number;
+        conflictCount: number;
+        failed: boolean;
+        documents: number;
+      };
     }
   | { type: 'delta'; text: string }
   | {
@@ -65,6 +86,9 @@ export interface StreamAssistantOptions {
   repository?: ConversationRepository;
   provider?: IntelligenceProvider;
   bus?: WaterflowBus;
+  memoryRepository?: MemoryRepository | null;
+  memoryService?: MemoryService | null;
+  documentRepository?: DocumentRepository | null;
 }
 
 function publish(
@@ -91,6 +115,13 @@ export async function* streamAssistantReply(
   const repository = options.repository ?? getConversationRepository();
   const provider = options.provider ?? getDefaultProvider();
   const bus = options.bus ?? waterflow;
+  const memoryRepository =
+    options.memoryRepository === undefined ? getMemoryRepository() : options.memoryRepository;
+  const memoryService =
+    options.memoryService ??
+    (memoryRepository ? createMemoryService({ repository: memoryRepository, bus }) : null);
+  const documentRepository =
+    options.documentRepository === undefined ? getDocumentRepository() : options.documentRepository;
 
   const initial = await repository.get(options.ownerId, options.conversationId);
   if (!initial) throw new NotFoundError('Conversation not found.');
@@ -156,6 +187,96 @@ export async function* streamAssistantReply(
     throw caught;
   }
 
+  let memoryContext = '';
+  let documentContext = '';
+  const memoryInfo = { count: 0, conflictCount: 0, failed: false, documents: 0 };
+
+  if (!options.retryOf && userMessage && memoryRepository) {
+    try {
+      const command = await applyMemoryCommand(options.ownerId, promptContent, memoryRepository, {
+        conversationId: options.conversationId,
+        messageId: userMessage.id,
+      });
+      if (command.createdIds.length > 0) {
+        publish(bus, WATERFLOW_TOPICS.memoryCreated, {
+          count: command.createdIds.length,
+          ids: command.createdIds,
+          source: 'explicit_command',
+        });
+      }
+      if (command.updatedIds.length > 0) {
+        publish(bus, WATERFLOW_TOPICS.memoryUpdated, {
+          count: command.updatedIds.length,
+          ids: command.updatedIds,
+          source: 'explicit_command',
+        });
+      }
+      if (command.removedIds.length > 0) {
+        publish(bus, WATERFLOW_TOPICS.memoryDeleted, {
+          count: command.removedIds.length,
+          ids: command.removedIds,
+          source: 'explicit_command',
+        });
+      }
+      const pending = detectMemoryCandidates(promptContent).filter(
+        (candidate) => candidate.approvalState === 'pending',
+      );
+      if (pending.length > 0) {
+        publish(bus, WATERFLOW_TOPICS.memoryCandidateDetected, {
+          count: pending.length,
+          categories: pending.map((candidate) => candidate.category),
+        });
+        let proposed = 0;
+        for (const candidate of pending) {
+          const result = await memoryRepository.create(options.ownerId, {
+            category: candidate.category,
+            content: candidate.content,
+            attributes: candidate.attributes,
+            sourceType: 'conversation',
+            sourceConversationId: options.conversationId,
+            sourceMessageId: userMessage.id,
+            provenance: 'Suggested from conversation; awaiting owner approval',
+            confidence: candidate.confidence,
+            verificationState: 'inferred',
+            approvalState: 'pending',
+            retention: 'durable',
+          });
+          if (!result.deduplicated) proposed += 1;
+        }
+        if (proposed > 0) {
+          publish(bus, WATERFLOW_TOPICS.memoryApprovalRequested, { count: proposed });
+        }
+      }
+    } catch (error) {
+      logger.warn('memory.command_failed', { requestId: options.requestId, error });
+    }
+  }
+
+  try {
+    if (memoryService) {
+      const retrieved = await memoryService.retrieve(options.ownerId, promptContent, {
+        limit: getServerEnv().MEMORY_RETRIEVAL_LIMIT,
+        maxChars: getServerEnv().MEMORY_CONTEXT_CHARS,
+      });
+      memoryContext = buildMemoryContext(retrieved);
+      memoryInfo.count = retrieved.records.length;
+      memoryInfo.conflictCount = retrieved.conflicts.length;
+    }
+  } catch (error) {
+    memoryInfo.failed = true;
+    logger.warn('memory.retrieval_failed', { requestId: options.requestId, error });
+  }
+
+  try {
+    if (documentRepository) {
+      const hits = await documentRepository.search(options.ownerId, promptContent, 3);
+      documentContext = buildDocumentContext(hits);
+      memoryInfo.documents = hits.length;
+    }
+  } catch (error) {
+    logger.warn('documents.retrieval_failed', { requestId: options.requestId, error });
+  }
+
   let assistant: ConversationMessage | null = null;
   let partial = '';
   let usage: GenerationUsage | null = null;
@@ -201,12 +322,16 @@ export async function* streamAssistantReply(
       assistantMessage: assistant,
       conversation: placeholder.conversation,
       model: status.model,
+      memory: memoryInfo,
     };
 
     let finishReason = 'completed';
     for await (const event of provider.stream({
       messages: context,
-      systemInstruction: buildSystemInstruction(),
+      systemInstruction: buildSystemInstruction({
+        memoryContext,
+        documentContext,
+      }),
       signal: options.signal,
       maxOutputTokens: getServerEnv().GEMINI_MAX_OUTPUT_TOKENS,
     })) {

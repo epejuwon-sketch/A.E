@@ -11,6 +11,12 @@ export type ChatStreamEvent =
       assistantMessage: ConversationMessage;
       conversation: ConversationSummary;
       model: string;
+      memory?: {
+        count: number;
+        conflictCount: number;
+        failed: boolean;
+        documents: number;
+      };
     }
   | { type: 'delta'; text: string }
   | {

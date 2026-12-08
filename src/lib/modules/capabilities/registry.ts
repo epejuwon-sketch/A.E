@@ -5,6 +5,10 @@ import type { CapabilityRecord, CapabilityStatus } from './types';
 export interface CapabilityContext {
   provider: ProviderStatus;
   storageReady: boolean;
+  memoryReady?: boolean;
+  documentsReady?: boolean;
+  driveConfigured?: boolean;
+  driveState?: string;
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -21,8 +25,147 @@ function providerStatus(context: CapabilityContext): CapabilityStatus {
 export function listCapabilities(context: CapabilityContext): CapabilityRecord[] {
   const provider = providerStatus(context);
   const providerRunnable = provider === 'operational';
+  const memoryReady = context.memoryReady ?? context.storageReady;
+  const documentsReady = context.documentsReady ?? context.storageReady;
+  const driveConfigured = context.driveConfigured === true;
+  const driveConnected = context.driveState === 'connected';
+  const memoryStatus: CapabilityStatus = memoryReady ? 'operational' : 'unavailable';
 
   return [
+    {
+      id: 'memory.create',
+      name: 'Personal memory creation',
+      description:
+        'Owner-approved memories are stored with category, provenance and audit history.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts', 'tests/unit/memory-extraction.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'memory.retrieve',
+      name: 'Relevant memory retrieval',
+      description: 'Approved, unexpired memories are ranked and bounded before Gemini requests.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts', 'tests/unit/chat-memory.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'memory.update',
+      name: 'Memory correction and supersession',
+      description: 'Corrections keep revision history; superseded decisions remain recorded.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'memory.delete',
+      name: 'Memory deletion',
+      description: 'Owner deletion is soft, audited and removes the record from retrieval.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts', 'tests/e2e/memory.spec.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'memory.search',
+      name: 'Memory search',
+      description: 'Keyword and recency ranking across owner-scoped memory categories.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'memory.project_context',
+      name: 'Project memory context',
+      description:
+        'Project decisions and constraints are retained separately from conversation history.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts', 'tests/unit/chat-memory.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'memory.provenance',
+      name: 'Memory provenance',
+      description: 'Source references, revisions and audit records accompany retained memories.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'drive.oauth',
+      name: 'Google Drive OAuth foundation',
+      description: 'Least-privilege OAuth start, callback, encrypted token storage and revocation.',
+      status: driveConfigured ? 'configured_unverified' : 'unavailable',
+      runnable: driveConfigured,
+      provider: 'internal',
+      requirements: [
+        'GOOGLE_OAUTH_CLIENT_ID',
+        'GOOGLE_OAUTH_CLIENT_SECRET',
+        'A_E_TOKEN_ENCRYPTION_KEY',
+      ],
+      evidence: ['tests/unit/drive-oauth.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'drive.file_metadata',
+      name: 'Google Drive file metadata',
+      description:
+        'Metadata is read only after a verified owner connection; no tokens reach the browser.',
+      status: driveConnected
+        ? 'operational'
+        : driveConfigured
+          ? 'configured_unverified'
+          : 'unavailable',
+      runnable: driveConnected,
+      provider: 'internal',
+      requirements: ['Verified Google Drive connection'],
+      evidence: ['tests/unit/drive-oauth.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'documents.local_index',
+      name: 'Local document index',
+      description:
+        'Owner-uploaded UTF-8 text is chunked and searched locally; unsupported formats stay metadata-only.',
+      status: documentsReady ? 'operational' : 'unavailable',
+      runnable: documentsReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite document store'],
+      evidence: ['tests/unit/documents.test.ts', 'tests/unit/chat-memory.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'drive.document_indexing',
+      name: 'Drive content indexing',
+      description:
+        'Downloading and indexing Drive files is not implemented yet. Metadata sync is the current boundary.',
+      status: 'unavailable',
+      runnable: false,
+      provider: 'internal',
+      requirements: ['Drive content download pipeline (not implemented)'],
+      evidence: ['tests/unit/drive-oauth.test.ts'],
+      permission: 'member',
+    },
     {
       id: 'gemini_verification',
       name: 'Gemini connection verification',
@@ -37,7 +180,8 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     {
       id: 'streaming_replies',
       name: 'Streaming assistant replies',
-      description: 'Gemini text deltas stream into the conversation and are persisted as one reply.',
+      description:
+        'Gemini text deltas stream into the conversation and are persisted as one reply.',
       status: provider,
       runnable: providerRunnable,
       provider: 'gemini',
@@ -74,7 +218,8 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     {
       id: 'reply_retry',
       name: 'Failed reply retry',
-      description: 'A failed, stopped or interrupted reply can be retried without duplicating the prompt.',
+      description:
+        'A failed, stopped or interrupted reply can be retried without duplicating the prompt.',
       status: provider,
       runnable: providerRunnable,
       provider: 'gemini',

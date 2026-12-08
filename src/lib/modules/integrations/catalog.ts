@@ -5,10 +5,11 @@ export const integrationCatalog: readonly IntegrationEntry[] = [
     id: 'google-drive',
     name: 'Google Drive',
     category: 'workspace',
-    description: 'Read, organise and create documents in your Drive.',
-    status: 'planned',
+    description: 'Connect Drive with least-privilege file access and index small text documents.',
+    status: 'unconfigured',
     auth: 'oauth2',
-    availabilityNote: 'OAuth connection arrives in a later prompt.',
+    availabilityNote:
+      'OAuth, encrypted tokens, verification and metadata sync are implemented. Binary and Google-native content indexing is not yet available.',
   },
   {
     id: 'google-calendar',

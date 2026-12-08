@@ -2,33 +2,40 @@
 
 Copy `.env.example` to `.env.local` for development. Never commit real values.
 
-| Variable                    | Required    | Default                 | Notes                                                                                                                  |
-| --------------------------- | ----------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                  | No          | `development`           | Set by Next.js in `build`/`start`. Production enforces secret requirements.                                            |
-| `APP_URL`                   | Recommended | `http://localhost:3000` | Absolute origin for links and callbacks. Must be HTTPS in production.                                                  |
-| `LOG_LEVEL`                 | No          | `info`                  | `debug`, `info`, `warn`, `error`.                                                                                      |
-| `SESSION_SECRET`            | Production  | —                       | HMAC signing key, at least 32 characters. `openssl rand -base64 48`. Development generates an ephemeral key and warns. |
-| `GEMINI_API_KEY`            | No          | —                       | Presence marks Gemini `configured_unverified`. A live verification is still required.                                  |
-| `GEMINI_MODEL`              | No          | `gemini-3.8-flash`      | Model used for verification and generation.                                                                             |
-| `GEMINI_API_BASE_URL`       | No          | Google endpoint         | Optional proxy origin for the Gemini SDK.                                                                               |
-| `GEMINI_TIMEOUT_MS`         | No          | `90000`                 | Total generation request budget (5s–300s).                                                                              |
-| `GEMINI_VERIFY_TIMEOUT_MS`  | No          | `15000`                 | Bound on the live verification request.                                                                                 |
-| `GEMINI_MAX_OUTPUT_TOKENS`  | No          | `2048`                  | Generation output cap.                                                                                                  |
-| `GEMINI_THINKING_LEVEL`     | No          | `low`                   | `minimal`, `low`, `medium`, `high`.                                                                                     |
-| `GEMINI_CONTEXT_MESSAGES`   | No          | `20`                    | Maximum recent completed turns sent to Gemini.                                                                          |
-| `GEMINI_MAX_INPUT_CHARS`    | No          | `24000`                 | Context character budget.                                                                                               |
-| `GEMINI_MAX_CONCURRENCY`    | No          | `2`                     | Global concurrent generation cap.                                                                                       |
-| `GEMINI_REQUESTS_PER_MINUTE`| No          | `20`                    | Per-subject chat request limit.                                                                                         |
-| `CARAVAN_API_BASE_URL`      | No          | —                       | CARAVAN's authorised API origin. Never a database URL.                                                                 |
-| `CARAVAN_API_TOKEN`         | No          | —                       | Bearer token for that API.                                                                                             |
-| `A_E_ALLOW_DEV_SESSION`     | No          | `false`                 | Enables `POST /api/session` outside production only.                                                                   |
-| `A_E_DEV_SESSION_ADMIN`     | No          | `false`                 | Allows the development session to request the `admin` role.                                                            |
-| `A_E_DATABASE_PATH`         | No          | `.data/a-e.db`          | SQLite file for conversations, messages and sessions. `:memory:` is supported for tests.                               |
-| `A_E_OWNER_PASSPHRASE_HASH` | No          | —                       | scrypt hash enabling member sign-in. Generate with `node scripts/hash-passphrase.mjs`.                                 |
-| `A_E_ADMIN_PASSPHRASE_HASH` | No          | —                       | scrypt hash enabling administrative sign-in and CARAVAN access.                                                        |
-| `A_E_AUTH_OIDC_ISSUER`      | No          | —                       | Reserved OIDC boundary. Presence is reported; no OIDC flow is implemented.                                             |
-| `A_E_LOGIN_RATE_LIMIT`      | No          | `5`                     | Attempts per five minutes per address. Test-only override; leave unset in production.                                  |
-| `A_E_CHAT_RATE_LIMIT`       | No          | provider limit          | Test-only chat requests-per-minute override; leave unset in production.                                                |
+| Variable                     | Required    | Default                 | Notes                                                                                                                  |
+| ---------------------------- | ----------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                   | No          | `development`           | Set by Next.js in `build`/`start`. Production enforces secret requirements.                                            |
+| `APP_URL`                    | Recommended | `http://localhost:3000` | Absolute origin for links and callbacks. Must be HTTPS in production.                                                  |
+| `LOG_LEVEL`                  | No          | `info`                  | `debug`, `info`, `warn`, `error`.                                                                                      |
+| `SESSION_SECRET`             | Production  | —                       | HMAC signing key, at least 32 characters. `openssl rand -base64 48`. Development generates an ephemeral key and warns. |
+| `GEMINI_API_KEY`             | No          | —                       | Presence marks Gemini `configured_unverified`. A live verification is still required.                                  |
+| `GEMINI_MODEL`               | No          | `gemini-3.8-flash`      | Model used for verification and generation.                                                                            |
+| `GEMINI_API_BASE_URL`        | No          | Google endpoint         | Optional proxy origin for the Gemini SDK.                                                                              |
+| `GEMINI_TIMEOUT_MS`          | No          | `90000`                 | Total generation request budget (5s–300s).                                                                             |
+| `GEMINI_VERIFY_TIMEOUT_MS`   | No          | `15000`                 | Bound on the live verification request.                                                                                |
+| `GEMINI_MAX_OUTPUT_TOKENS`   | No          | `2048`                  | Generation output cap.                                                                                                 |
+| `GEMINI_THINKING_LEVEL`      | No          | `low`                   | `minimal`, `low`, `medium`, `high`.                                                                                    |
+| `GEMINI_CONTEXT_MESSAGES`    | No          | `20`                    | Maximum recent completed turns sent to Gemini.                                                                         |
+| `GEMINI_MAX_INPUT_CHARS`     | No          | `24000`                 | Context character budget.                                                                                              |
+| `GEMINI_MAX_CONCURRENCY`     | No          | `2`                     | Global concurrent generation cap.                                                                                      |
+| `GEMINI_REQUESTS_PER_MINUTE` | No          | `20`                    | Per-subject chat request limit.                                                                                        |
+| `MEMORY_RETRIEVAL_LIMIT`     | No          | `6`                     | Maximum approved memories injected per chat request.                                                                   |
+| `MEMORY_CONTEXT_CHARS`       | No          | `6000`                  | Character budget for retrieved memory context.                                                                         |
+| `DOCUMENT_MAX_BYTES`         | No          | `5242880`               | Maximum document size accepted for local indexing.                                                                     |
+| `GOOGLE_OAUTH_CLIENT_ID`     | No          | —                       | Google OAuth client id. Absence keeps Drive `unconfigured`.                                                            |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | No          | —                       | Google OAuth client secret. Server-only.                                                                               |
+| `GOOGLE_OAUTH_REDIRECT_URI`  | No          | `APP_URL` + callback    | Optional callback override; must match the Google console exactly.                                                     |
+| `A_E_TOKEN_ENCRYPTION_KEY`   | For Drive   | —                       | At least 32 characters; encrypts stored Drive tokens with AES-256-GCM. Generate with `openssl rand -base64 48`.        |
+| `CARAVAN_API_BASE_URL`       | No          | —                       | CARAVAN's authorised API origin. Never a database URL.                                                                 |
+| `CARAVAN_API_TOKEN`          | No          | —                       | Bearer token for that API.                                                                                             |
+| `A_E_ALLOW_DEV_SESSION`      | No          | `false`                 | Enables `POST /api/session` outside production only.                                                                   |
+| `A_E_DEV_SESSION_ADMIN`      | No          | `false`                 | Allows the development session to request the `admin` role.                                                            |
+| `A_E_DATABASE_PATH`          | No          | `.data/a-e.db`          | SQLite file for conversations, messages and sessions. `:memory:` is supported for tests.                               |
+| `A_E_OWNER_PASSPHRASE_HASH`  | No          | —                       | scrypt hash enabling member sign-in. Generate with `node scripts/hash-passphrase.mjs`.                                 |
+| `A_E_ADMIN_PASSPHRASE_HASH`  | No          | —                       | scrypt hash enabling administrative sign-in and CARAVAN access.                                                        |
+| `A_E_AUTH_OIDC_ISSUER`       | No          | —                       | Reserved OIDC boundary. Presence is reported; no OIDC flow is implemented.                                             |
+| `A_E_LOGIN_RATE_LIMIT`       | No          | `5`                     | Attempts per five minutes per address. Test-only override; leave unset in production.                                  |
+| `A_E_CHAT_RATE_LIMIT`        | No          | provider limit          | Test-only chat requests-per-minute override; leave unset in production.                                                |
 
 ## Rules
 
@@ -37,6 +44,8 @@ Copy `.env.example` to `.env.local` for development. Never commit real values.
   verification succeeds. There is no other provider to fall back to.
 - Verification is a bounded live request from Settings or `POST /api/intelligence/verify`. It is
   rate limited and never runs automatically on a page render.
+- Google Drive remains `unconfigured` unless the OAuth client id, client secret and token encryption
+  key are all present. A configured but unconnected Drive is not reported as connected.
 - Empty strings are treated as unset.
 - Secret-looking `NEXT_PUBLIC_*` variables are reported as configuration issues.
 

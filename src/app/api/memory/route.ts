@@ -1,0 +1,76 @@
+import { z } from 'zod';
+
+import { requireSession } from '@/lib/identity/request-session';
+import { getMemoryRepository, getMemoryService, MEMORY_CATEGORIES } from '@/lib/modules/memory';
+import { toPublicError } from '@/lib/platform/errors';
+import { assertSameOrigin, noStoreJson, readJsonBody, requestId } from '@/lib/platform/http';
+import { logger } from '@/lib/platform/logger';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+const categorySchema = z.enum(MEMORY_CATEGORIES);
+const createSchema = z.object({
+  category: categorySchema,
+  content: z.string().trim().min(1).max(4_000),
+  attributes: z.record(z.string(), z.unknown()).optional(),
+  provenance: z.string().trim().max(500).optional(),
+  confidence: z.number().min(0).max(1).optional(),
+  verificationState: z.enum(['explicit', 'inferred', 'unverified', 'corrected']).optional(),
+  retention: z.enum(['durable', 'until', 'ephemeral']).optional(),
+  expiresAt: z.iso.datetime().nullable().optional(),
+});
+
+function parseCategory(value: string | null) {
+  if (!value) return undefined;
+  const parsed = categorySchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export async function GET(request: Request) {
+  const id = requestId(request);
+  try {
+    const session = await requireSession();
+    const url = new URL(request.url);
+    const category = parseCategory(url.searchParams.get('category'));
+    const query = url.searchParams.get('q')?.trim() ?? '';
+    const includePending = url.searchParams.get('pending') === '1';
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
+    const result = query
+      ? await getMemoryRepository().search(session.subject, query, {
+          categories: category ? [category] : undefined,
+          includePending,
+          limit,
+        })
+      : await getMemoryRepository().list(session.subject, {
+          categories: category ? [category] : undefined,
+          includePending,
+          limit,
+        });
+    return noStoreJson({ ...result, requestId: id });
+  } catch (error) {
+    const { status, body } = toPublicError(error);
+    if (status >= 500) logger.error('memory.list_failed', { requestId: id, error });
+    return noStoreJson({ ...body, requestId: id }, { status });
+  }
+}
+
+export async function POST(request: Request) {
+  const id = requestId(request);
+  try {
+    assertSameOrigin(request);
+    const session = await requireSession();
+    const payload = await readJsonBody(request, createSchema);
+    const result = await getMemoryService().create(session.subject, {
+      ...payload,
+      sourceType: 'manual',
+      provenance: payload.provenance ?? 'Owner-created in Memory settings',
+      approvalState: 'approved',
+    });
+    return noStoreJson({ ...result, requestId: id }, { status: result.deduplicated ? 200 : 201 });
+  } catch (error) {
+    const { status, body } = toPublicError(error);
+    if (status >= 500) logger.error('memory.create_failed', { requestId: id, error });
+    return noStoreJson({ ...body, requestId: id }, { status });
+  }
+}

@@ -5,6 +5,8 @@ import { StatusPill, type StatusTone } from '@/components/ui/StatusPill';
 import { integrationCatalog } from '@/lib/modules/integrations';
 import type { IntegrationCategory, IntegrationStatus } from '@/lib/modules/integrations';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
+import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
+import { getPageAuth } from '@/lib/identity/page-auth';
 
 export const metadata: Metadata = { title: 'Integrations' };
 export const dynamic = 'force-dynamic';
@@ -31,24 +33,49 @@ function statusTone(status: IntegrationStatus): StatusTone {
   return 'neutral';
 }
 
-export default function IntegrationsPage() {
+export default async function IntegrationsPage() {
   const caravanLink = readCaravanLinkStatus();
+  const auth = await getPageAuth();
+  let driveStatus: DriveStatus | null = null;
+  if (auth.session) {
+    try {
+      driveStatus = await getDriveService().status(auth.session.subject);
+    } catch {
+      driveStatus = null;
+    }
+  }
+
   const entries = integrationCatalog.map((entry) =>
-    entry.id === 'caravan'
+    entry.id === 'google-drive'
       ? {
           ...entry,
           status:
-            caravanLink.state === 'unconfigured'
-              ? ('unconfigured' as const)
-              : caravanLink.state === 'error'
-                ? ('unconfigured' as const)
-                : ('configured_unverified' as const),
-          availabilityNote:
-            caravanLink.state === 'unconfigured'
-              ? entry.availabilityNote
-              : `Credentials present at ${caravanLink.endpointHost ?? 'an unset endpoint'}; the link is not yet verified.`,
+            driveStatus?.state === 'connected'
+              ? ('available' as const)
+              : driveStatus && driveStatus.configured
+                ? ('configured_unverified' as const)
+                : ('unconfigured' as const),
+          availabilityNote: driveStatus
+            ? driveStatus.detail
+            : auth.session
+              ? 'Drive status could not be read. Settings → Memory shows the current state.'
+              : 'Sign in to inspect the Drive connection. OAuth and metadata sync exist; content indexing does not yet.',
         }
-      : entry,
+      : entry.id === 'caravan'
+        ? {
+            ...entry,
+            status:
+              caravanLink.state === 'unconfigured'
+                ? ('unconfigured' as const)
+                : caravanLink.state === 'error'
+                  ? ('unconfigured' as const)
+                  : ('configured_unverified' as const),
+            availabilityNote:
+              caravanLink.state === 'unconfigured'
+                ? entry.availabilityNote
+                : `Credentials present at ${caravanLink.endpointHost ?? 'an unset endpoint'}; the link is not yet verified.`,
+          }
+        : entry,
   );
 
   const grouped = new Map<IntegrationCategory, typeof integrationCatalog>();

@@ -20,17 +20,17 @@ work later when load or isolation actually demands it.
 
 ## Boundaries
 
-| Boundary                | Responsibility                                                   | Location                                                    | State                                       |
-| ----------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------- |
-| Frontend                | Rendering, navigation, input capture, local preferences          | `src/app/(app)`, `src/components`, `src/design`             | Implemented                                 |
-| Backend / API           | Request handling, validation, authn/authz checks, JSON contracts | `src/app/api`, `src/middleware.ts`                          | Implemented                                 |
-| Intelligence provider   | Model access, verification, streaming, context, concurrency      | `src/lib/modules/intelligence`                              | Implemented; honest when unconfigured       |
-| Memory and persistence  | Conversations, messages, streaming metadata, sessions, retention | `src/lib/db`, `src/lib/modules/conversation`, `memory`      | Conversations durable; memory contract only |
-| Execution services      | Code execution, testing, previews                                | Planned modules                                             | Not implemented                             |
-| Integrations            | Google Drive, OAuth, APIs, research, image, voice                | `src/lib/modules/integrations` catalog                      | Catalogued                                  |
-| Security and governance | Sessions, roles, headers, audit-friendly logging                 | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts` | Baseline implemented                        |
-| Background jobs         | Scheduled work, notifications                                    | Waterflow events now; worker process later                  | Not implemented                             |
-| Preview infrastructure  | Interactive previews of generated work                           | Future isolated runtime                                     | Not implemented                             |
+| Boundary                | Responsibility                                                                | Location                                                            | State                                           |
+| ----------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------- |
+| Frontend                | Rendering, navigation, input capture, local preferences                       | `src/app/(app)`, `src/components`, `src/design`                     | Implemented                                     |
+| Backend / API           | Request handling, validation, authn/authz checks, JSON contracts              | `src/app/api`, `src/middleware.ts`                                  | Implemented                                     |
+| Intelligence provider   | Model access, verification, streaming, context, concurrency                   | `src/lib/modules/intelligence`                                      | Implemented; honest when unconfigured           |
+| Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, document index | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; Drive content sync pending         |
+| Execution services      | Code execution, testing, previews                                             | Planned modules                                                     | Not implemented                                 |
+| Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                 | `src/lib/modules/google-drive`, `integrations` catalog              | Drive foundation implemented; others catalogued |
+| Security and governance | Sessions, roles, headers, audit-friendly logging                              | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`         | Baseline implemented                            |
+| Background jobs         | Scheduled work, notifications                                                 | Waterflow events now; worker process later                          | Not implemented                                 |
+| Preview infrastructure  | Interactive previews of generated work                                        | Future isolated runtime                                             | Not implemented                                 |
 
 The frontend never imports a module that holds credentials. Provider status is resolved on the
 server and passed down as plain data (`ProviderStatus`).
@@ -42,8 +42,14 @@ intelligence/  IntelligenceProvider { id, displayName, status(), verify(), strea
 conversation/  ConversationRepository { describe(), list(), get(), create(), appendMessage(),
                  updateMessage(), findMessageByRequestId(), reconcilePendingMessages(),
                  rename(), setSaved(), remove() }
-capabilities/  listCapabilities({ provider, storageReady }) → status, runnable, evidence
-memory/        MemoryStore { describe(), recall(), remember() }
+capabilities/  listCapabilities({ provider, storageReady, memoryReady, documentsReady,
+                 driveConfigured, driveState }) → status, runnable, evidence
+memory/        MemoryRepository { create(), update(), supersede(), remove(), list(), search(),
+                 retrieve(), revisions(), audit(), findConflicts(), describe() }
+documents/     DocumentRepository { ingest(), registerMetadata(), list(), search(),
+                 removeLocalIndex(), describe() }
+google-drive/  DriveClient + DriveService { status(), authorizationUrl(), completeConnection(),
+                 verify(), disconnect(), syncMetadata() }
 tools/         ToolDefinition<I,O> { name, risk, input, availability(), execute() } + ToolRegistry
 caravan/       CaravanApiClient { status(), get(path, schema) }
 waterflow/     WaterflowBus { publish(envelope), subscribe(topic, handler) }
@@ -61,6 +67,15 @@ present it reports `configured_unverified`. Only a successful `verify()` round-t
 `connected`. `stream()` and `generate()` reject before verification, and the message route refuses
 to persist an unanswered prompt. `stream()` yields text deltas, usage and a terminal reason; the
 chat service owns persistence, cancellation and partial-reply recovery.
+
+### Memory and retrieval flow
+
+Before a Gemini request, the chat service applies any explicit memory command in the user turn, stores
+heuristic candidates as `pending`, retrieves only approved/unexpired/unsuperseded memory, and adds
+bounded document excerpts. Both blocks are appended to the system instruction as labelled untrusted
+context. A retrieval failure is reported in the `start` event and does not block the reply. The
+complete policy, deletion semantics and Drive state machine are in
+[`memory-and-drive.md`](memory-and-drive.md).
 
 ### Streaming conversation flow
 
@@ -110,8 +125,9 @@ database driver is imported anywhere in `src/`, and A E's own storage layer is c
 `src/lib/db` and the conversation repository. That keeps the separation structural rather than
 aspirational.
 
-## Deliberate non-goals after Prompt 03
+## Deliberate non-goals after Prompt 04
 
-Durable memory, OAuth flows, execution, previews, SKILLFORGE, VIGIL monitoring, a durable Waterflow
-transport, CARAVAN funding data, payments and deployment automation. Their boundaries exist; their
-implementations do not.
+Drive content download for binary or Google-native files, embeddings/vector search, scheduled Drive
+sync, automatic retention cleanup, execution, previews, SKILLFORGE, VIGIL monitoring, a durable
+Waterflow transport, CARAVAN funding data, payments and deployment automation. Their boundaries
+exist; their implementations do not.

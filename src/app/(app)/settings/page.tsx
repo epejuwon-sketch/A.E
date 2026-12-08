@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { SessionControls } from '@/components/auth/SessionControls';
+import { MemoryManager } from '@/components/settings/MemoryManager';
 import { MotionPreference } from '@/components/settings/MotionPreference';
 import { ProviderVerification } from '@/components/settings/ProviderVerification';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -9,6 +10,9 @@ import { StatusPill } from '@/components/ui/StatusPill';
 
 import { getPageAuth } from '@/lib/identity/page-auth';
 import { listCapabilities } from '@/lib/modules/capabilities';
+import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
+import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
+import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
@@ -49,9 +53,48 @@ export default async function SettingsPage() {
     getDefaultProvider().status(),
     getConversationRepository().describe(),
   ]);
-  const capabilities = listCapabilities({ provider, storageReady: storage.state === 'ready' });
   const env = getEnvStatus();
   const caravan = readCaravanLinkStatus();
+  let memories: MemoryRecord[] = [];
+  let memoryTotal = 0;
+  let documents: DocumentRecord[] = [];
+  let drive: DriveStatus = {
+    state: 'unconfigured',
+    configured: false,
+    connected: false,
+    verified: false,
+    detail: 'Sign in to inspect the Google Drive connection.',
+    accountLabel: null,
+    scopes: [],
+    connectedAt: null,
+    lastVerifiedAt: null,
+    missing: [],
+    indexedDocuments: 0,
+  };
+  if (auth.session) {
+    try {
+      const [memoryList, driveStatus, documentList] = await Promise.all([
+        getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
+        getDriveService().status(auth.session.subject),
+        getDocumentRepository().list(auth.session.subject, 100),
+      ]);
+      memories = memoryList.items;
+      memoryTotal = memoryList.total;
+      drive = driveStatus;
+      documents = documentList.items;
+    } catch {
+      // Settings must remain readable when an optional store is unavailable.
+    }
+  }
+
+  const capabilities = listCapabilities({
+    provider,
+    storageReady: storage.state === 'ready',
+    memoryReady: storage.state === 'ready',
+    documentsReady: storage.state === 'ready',
+    driveConfigured: drive.configured,
+    driveState: drive.state,
+  });
 
   return (
     <div className="ae-page">
@@ -98,6 +141,23 @@ export default async function SettingsPage() {
               ))}
             </div>
           </div>
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-memory">
+          <h2 className="ae-section__title" id="settings-memory">
+            Memory
+          </h2>
+          <p className="ae-fineprint" style={{ marginBottom: 'var(--ae-space-3)' }}>
+            Personal memory is separate from conversation history. Only owner-approved records enter
+            Gemini context, with provenance and bounded retrieval. Google Drive files are never
+            deleted when a local index is removed.
+          </p>
+          <MemoryManager
+            initialMemories={memories}
+            initialTotal={memoryTotal}
+            initialDrive={drive}
+            initialDocuments={documents}
+          />
         </section>
 
         <section className="ae-section" aria-labelledby="settings-conversations">

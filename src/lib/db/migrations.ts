@@ -118,6 +118,145 @@ export const MIGRATIONS: readonly Migration[] = [
         WHERE role = 'assistant' AND request_id IS NOT NULL;
     `,
   },
+  {
+    version: 3,
+    name: 'memory_drive_and_documents',
+    sql: `
+      CREATE TABLE memories (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN (
+          'preference', 'goal', 'project', 'decision', 'constraint',
+          'workflow', 'reference', 'instruction'
+        )),
+        content TEXT NOT NULL,
+        attributes_json TEXT NOT NULL DEFAULT '{}',
+        source_type TEXT NOT NULL CHECK (source_type IN (
+          'conversation', 'document', 'manual', 'system'
+        )),
+        source_id TEXT,
+        source_conversation_id TEXT,
+        source_message_id TEXT,
+        provenance TEXT NOT NULL,
+        confidence REAL NOT NULL DEFAULT 0.5 CHECK (confidence >= 0 AND confidence <= 1),
+        verification_state TEXT NOT NULL CHECK (verification_state IN (
+          'explicit', 'inferred', 'unverified', 'corrected'
+        )),
+        approval_state TEXT NOT NULL CHECK (approval_state IN (
+          'approved', 'pending', 'rejected'
+        )),
+        retention TEXT NOT NULL CHECK (retention IN ('durable', 'until', 'ephemeral')),
+        expires_at TEXT,
+        superseded_by TEXT REFERENCES memories (id),
+        deleted_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX memories_owner_updated_idx
+        ON memories (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+
+      CREATE INDEX memories_owner_category_idx
+        ON memories (owner_id, category)
+        WHERE deleted_at IS NULL;
+
+      CREATE INDEX memories_owner_approval_idx
+        ON memories (owner_id, approval_state)
+        WHERE deleted_at IS NULL;
+
+      CREATE INDEX memories_source_conversation_idx
+        ON memories (owner_id, source_conversation_id)
+        WHERE source_conversation_id IS NOT NULL;
+
+      CREATE TABLE memory_revisions (
+        id TEXT PRIMARY KEY,
+        memory_id TEXT NOT NULL REFERENCES memories (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        attributes_json TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (memory_id, revision)
+      );
+
+      CREATE INDEX memory_revisions_owner_idx ON memory_revisions (owner_id, memory_id);
+
+      CREATE TABLE memory_audit (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        memory_id TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX memory_audit_owner_idx ON memory_audit (owner_id, created_at DESC);
+
+      CREATE TABLE oauth_states (
+        state_hash TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT
+      );
+
+      CREATE INDEX oauth_states_owner_idx ON oauth_states (owner_id, provider);
+
+      CREATE TABLE drive_connections (
+        owner_id TEXT PRIMARY KEY,
+        account_label TEXT,
+        scopes TEXT NOT NULL,
+        token_ciphertext TEXT NOT NULL,
+        token_expires_at TEXT,
+        connected_at TEXT NOT NULL,
+        last_verified_at TEXT,
+        revoked_at TEXT
+      );
+
+      CREATE TABLE documents (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        source_type TEXT NOT NULL CHECK (source_type IN ('drive', 'upload', 'generated')),
+        source_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER,
+        modified_at TEXT,
+        content_hash TEXT,
+        content_version TEXT,
+        indexing_status TEXT NOT NULL CHECK (indexing_status IN (
+          'pending', 'indexed', 'unsupported', 'failed', 'deleted'
+        )),
+        error_code TEXT,
+        provenance TEXT NOT NULL,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        indexed_at TEXT,
+        deleted_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, source_type, source_id)
+      );
+
+      CREATE INDEX documents_owner_idx ON documents (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE document_chunks (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        document_id TEXT NOT NULL REFERENCES documents (id) ON DELETE CASCADE,
+        sequence INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (document_id, sequence)
+      );
+
+      CREATE INDEX document_chunks_owner_idx ON document_chunks (owner_id, document_id);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {
