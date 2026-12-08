@@ -3,11 +3,39 @@ export const PROVIDER_IDS = ['gemini'] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /**
- * `connected` is only ever returned after a live verification succeeds.
- * Prompt 01 deliberately ships no verification, so nothing reports `connected`.
+ * Connection states are deliberately granular. `connected` and `usable` are
+ * only ever true after a successful live verification round-trip.
  */
 export type ProviderConnectionState =
-  'unconfigured' | 'configured_unverified' | 'connected' | 'error';
+  | 'unconfigured'
+  | 'configured_unverified'
+  | 'connecting'
+  | 'connected'
+  | 'degraded'
+  | 'authentication_failed'
+  | 'unavailable'
+  | 'rate_limited'
+  | 'blocked';
+
+export type ProviderFailureCode =
+  | 'unconfigured'
+  | 'authentication_failed'
+  | 'rate_limited'
+  | 'blocked'
+  | 'unavailable'
+  | 'timeout'
+  | 'invalid_model'
+  | 'invalid_response'
+  | 'cancelled'
+  | 'network';
+
+export interface ProviderFailure {
+  code: ProviderFailureCode;
+  /** Safe to show to the owner; never contains credentials or raw upstream text. */
+  message: string;
+  retryable: boolean;
+  at: string;
+}
 
 export interface ProviderStatus {
   id: ProviderId;
@@ -15,9 +43,13 @@ export interface ProviderStatus {
   state: ProviderConnectionState;
   /** True only when a live round-trip has proved the connection. */
   verified: boolean;
+  /** True only when the provider can currently serve a generation request. */
+  usable: boolean;
   detail: string;
-  model: string | null;
+  model: string;
   checkedAt: string;
+  lastVerifiedAt: string | null;
+  lastFailure: ProviderFailure | null;
 }
 
 export interface ProviderMessage {
@@ -25,21 +57,46 @@ export interface ProviderMessage {
   content: string;
 }
 
+export interface GenerationUsage {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  thoughtTokens: number | null;
+}
+
 export interface GenerateRequest {
   messages: ProviderMessage[];
   systemInstruction?: string;
   signal?: AbortSignal;
+  maxOutputTokens?: number;
 }
+
+export type ProviderStreamEvent =
+  | { type: 'text'; text: string }
+  | { type: 'usage'; usage: GenerationUsage }
+  | { type: 'done'; finishReason: string; usage: GenerationUsage | null };
 
 export interface GenerateResult {
   text: string;
   provider: ProviderId;
   model: string;
+  usage: GenerationUsage | null;
+  finishReason: string;
+}
+
+export interface VerifyResult {
+  status: ProviderStatus;
+  latencyMs: number;
 }
 
 export interface IntelligenceProvider {
   readonly id: ProviderId;
   readonly displayName: string;
   status(): Promise<ProviderStatus>;
+  /** Performs one bounded live request and records the honest result. */
+  verify(): Promise<VerifyResult>;
+  /** Streams text deltas. The caller owns persistence and cancellation. */
+  stream(request: GenerateRequest): AsyncIterable<ProviderStreamEvent>;
+  /** Convenience non-streaming path built on the same adapter. */
   generate(request: GenerateRequest): Promise<GenerateResult>;
 }

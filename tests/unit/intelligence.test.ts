@@ -5,11 +5,11 @@ import {
   DEFAULT_PROVIDER_ID,
   getDefaultProvider,
   getProvider,
+  IntelligenceProviderError,
   listProviders,
+  resetProviderForTests,
 } from '@/lib/modules/intelligence';
-import { getDefaultProvider as providerForTest } from '@/lib/modules/intelligence';
 import { resetEnvCache } from '@/lib/platform/env';
-import { ProviderUnavailableError } from '@/lib/platform/errors';
 
 const originalKey = process.env.GEMINI_API_KEY;
 const originalModel = process.env.GEMINI_MODEL;
@@ -18,6 +18,7 @@ beforeEach(() => {
   delete process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_MODEL;
   resetEnvCache();
+  resetProviderForTests();
 });
 
 afterEach(() => {
@@ -26,6 +27,7 @@ afterEach(() => {
   if (originalModel === undefined) delete process.env.GEMINI_MODEL;
   else process.env.GEMINI_MODEL = originalModel;
   resetEnvCache();
+  resetProviderForTests();
 });
 
 describe('intelligence provider abstraction', () => {
@@ -37,10 +39,11 @@ describe('intelligence provider abstraction', () => {
   });
 
   it('reports an unconfigured provider honestly', async () => {
-    const status = await providerForTest().status();
+    const status = await getDefaultProvider().status();
     expect(status.state).toBe('unconfigured');
     expect(status.verified).toBe(false);
-    expect(status.model).toBeNull();
+    expect(status.usable).toBe(false);
+    expect(status.model).toBe('gemini-3.8-flash');
     expect(status.detail).toContain('GEMINI_API_KEY');
   });
 
@@ -48,16 +51,16 @@ describe('intelligence provider abstraction', () => {
     process.env.GEMINI_API_KEY = 'placeholder-key';
     resetEnvCache();
 
-    const status = await providerForTest().status();
+    const status = await getDefaultProvider().status();
     expect(status.state).toBe('configured_unverified');
     expect(status.verified).toBe(false);
-    expect(status.state).not.toBe('connected');
+    expect(status.usable).toBe(false);
     expect(status.detail).toContain('not been verified');
   });
 
   it('refuses generation instead of silently falling back', async () => {
     await expect(
-      providerForTest().generate({ messages: [{ role: 'user', content: 'hello' }] }),
-    ).rejects.toBeInstanceOf(ProviderUnavailableError);
+      getDefaultProvider().generate({ messages: [{ role: 'user', content: 'hello' }] }),
+    ).rejects.toBeInstanceOf(IntelligenceProviderError);
   });
 });

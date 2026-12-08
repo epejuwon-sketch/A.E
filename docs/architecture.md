@@ -6,8 +6,9 @@ work later when load or isolation actually demands it.
 
 ## Principles
 
-1. **Honest state.** Every boundary reports `unconfigured`, `configured_unverified`, `connected` or
-   `error`. `connected` requires a live verification; Prompt 01 ships none.
+1. **Honest state.** Every boundary reports `unconfigured`, `configured_unverified`, `connected`,
+   `degraded`, `authentication_failed`, `unavailable`, `rate_limited` or `blocked`. `connected`
+   requires a successful live verification; no key or fixture produces it in production.
 2. **Contracts before implementations.** Storage, providers, tools and integrations are interfaces.
    Placeholders implement the interface and return empty results with an explanatory status.
 3. **One channel per external system.** CARAVAN is reachable only through its HTTP client. A E owns
@@ -23,8 +24,8 @@ work later when load or isolation actually demands it.
 | ----------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------- |
 | Frontend                | Rendering, navigation, input capture, local preferences          | `src/app/(app)`, `src/components`, `src/design`             | Implemented                                 |
 | Backend / API           | Request handling, validation, authn/authz checks, JSON contracts | `src/app/api`, `src/middleware.ts`                          | Implemented                                 |
-| Intelligence provider   | Model access behind a single interface                           | `src/lib/modules/intelligence`                              | Adapter only; unverified                    |
-| Memory and persistence  | Conversations, messages, sessions, retention                     | `src/lib/db`, `src/lib/modules/conversation`, `memory`      | Conversations durable; memory contract only |
+| Intelligence provider   | Model access, verification, streaming, context, concurrency      | `src/lib/modules/intelligence`                              | Implemented; honest when unconfigured       |
+| Memory and persistence  | Conversations, messages, streaming metadata, sessions, retention | `src/lib/db`, `src/lib/modules/conversation`, `memory`      | Conversations durable; memory contract only |
 | Execution services      | Code execution, testing, previews                                | Planned modules                                             | Not implemented                             |
 | Integrations            | Google Drive, OAuth, APIs, research, image, voice                | `src/lib/modules/integrations` catalog                      | Catalogued                                  |
 | Security and governance | Sessions, roles, headers, audit-friendly logging                 | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts` | Baseline implemented                        |
@@ -37,8 +38,11 @@ server and passed down as plain data (`ProviderStatus`).
 ## Module contracts
 
 ```
-intelligence/  IntelligenceProvider { id, displayName, status(), generate() }
-conversation/  ConversationRepository { describe(), list(), get(), create(), appendMessage(), rename(), setSaved(), remove() }
+intelligence/  IntelligenceProvider { id, displayName, status(), verify(), stream(), generate() }
+conversation/  ConversationRepository { describe(), list(), get(), create(), appendMessage(),
+                 updateMessage(), findMessageByRequestId(), reconcilePendingMessages(),
+                 rename(), setSaved(), remove() }
+capabilities/  listCapabilities({ provider, storageReady }) → status, runnable, evidence
 memory/        MemoryStore { describe(), recall(), remember() }
 tools/         ToolDefinition<I,O> { name, risk, input, availability(), execute() } + ToolRegistry
 caravan/       CaravanApiClient { status(), get(path, schema) }
@@ -53,9 +57,21 @@ waterflow/     WaterflowBus { publish(envelope), subscribe(topic, handler) }
 
 `getDefaultProvider()` returns the single configured provider (`gemini`). There is no list of
 fallbacks to walk. When `GEMINI_API_KEY` is absent the adapter reports `unconfigured`; when it is
-present it reports `configured_unverified`. `generate()` rejects until Prompt 03 proves a live
-round-trip. The composer lets the owner save a message, then states that no assistant reply is
-generated until the connection is verified.
+present it reports `configured_unverified`. Only a successful `verify()` round-trip moves it to
+`connected`. `stream()` and `generate()` reject before verification, and the message route refuses
+to persist an unanswered prompt. `stream()` yields text deltas, usage and a terminal reason; the
+chat service owns persistence, cancellation and partial-reply recovery.
+
+### Streaming conversation flow
+
+`POST /api/conversations/:id/messages` validates the body, checks the session and provider, then
+returns `text/event-stream`. The service appends the user turn, creates an empty `pending` assistant
+turn, builds bounded context, and forwards Gemini deltas as `delta` events. A successful terminal
+state becomes `complete`; a stop becomes `cancelled`; provider or validation failure becomes `failed`
+with a safe `error_code`; a stale `pending` turn older than five minutes is reconciled to
+`interrupted` on the next read. The client renders Markdown with raw HTML disabled, exposes Stop and
+Retry, and reconciles from the server after a dropped connection. Idempotency keys prevent a retry
+from duplicating the assistant turn.
 
 ### Waterflow
 
@@ -76,9 +92,9 @@ cookie. Logout and revoke-all delete or mark registry rows, so the next request 
 cookie is replayed.
 
 **Conversation write.** `POST /api/conversations/:id/messages` → same-origin check → session
-verification (signature plus registry) → Zod validation → owner-scoped append in a transaction →
-`no-store` JSON with the stored message and updated summary. Assistant generation is absent by
-design.
+verification (signature plus registry) → Zod validation → provider usability check → rate limit →
+owner-scoped append and pending assistant turn → SSE stream from Gemini → persisted terminal state.
+If Gemini is unconfigured or unverified the route returns `409` JSON and stores nothing.
 
 **Conversation read.** `GET /api/conversations/:id` → session → repository lookup scoped to the
 session subject → `404` when absent or foreign.
@@ -94,8 +110,8 @@ database driver is imported anywhere in `src/`, and A E's own storage layer is c
 `src/lib/db` and the conversation repository. That keeps the separation structural rather than
 aspirational.
 
-## Deliberate non-goals for Prompts 01–02
+## Deliberate non-goals after Prompt 03
 
-Live Gemini calls, durable memory, OAuth flows, execution, previews, SKILLFORGE, VIGIL monitoring,
-a durable Waterflow transport, CARAVAN funding data, payments and deployment automation. Their
-boundaries exist; their implementations do not.
+Durable memory, OAuth flows, execution, previews, SKILLFORGE, VIGIL monitoring, a durable Waterflow
+transport, CARAVAN funding data, payments and deployment automation. Their boundaries exist; their
+implementations do not.

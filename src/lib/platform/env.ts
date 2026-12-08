@@ -12,6 +12,12 @@ const flag = z
   .preprocess(emptyToUndefined, z.enum(['true', 'false']).default('false'))
   .transform((value) => value === 'true');
 
+const integer = (minimum: number, maximum: number, fallback: number) =>
+  z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(minimum).max(maximum).default(fallback),
+  );
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_URL: z.preprocess(emptyToUndefined, z.url().default('http://localhost:3000')),
@@ -21,7 +27,19 @@ const envSchema = z.object({
   ),
   SESSION_SECRET: optionalString(32),
   GEMINI_API_KEY: optionalString(8),
-  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-2.5-flash')),
+  GEMINI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default('gemini-3.8-flash')),
+  GEMINI_API_BASE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
+  GEMINI_TIMEOUT_MS: integer(5_000, 300_000, 90_000),
+  GEMINI_VERIFY_TIMEOUT_MS: integer(2_000, 60_000, 15_000),
+  GEMINI_MAX_OUTPUT_TOKENS: integer(64, 8_192, 2_048),
+  GEMINI_THINKING_LEVEL: z.preprocess(
+    emptyToUndefined,
+    z.enum(['minimal', 'low', 'medium', 'high']).default('low'),
+  ),
+  GEMINI_CONTEXT_MESSAGES: integer(2, 100, 20),
+  GEMINI_MAX_INPUT_CHARS: integer(2_000, 200_000, 24_000),
+  GEMINI_MAX_CONCURRENCY: integer(1, 8, 2),
+  GEMINI_REQUESTS_PER_MINUTE: integer(1, 120, 20),
   CARAVAN_API_BASE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CARAVAN_API_TOKEN: optionalString(8),
   A_E_ALLOW_DEV_SESSION: flag,
@@ -30,6 +48,7 @@ const envSchema = z.object({
   A_E_OWNER_PASSPHRASE_HASH: optionalString(16),
   A_E_ADMIN_PASSPHRASE_HASH: optionalString(16),
   A_E_AUTH_OIDC_ISSUER: optionalString(1),
+  A_E_CHAT_RATE_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).optional()),
 });
 
 export type Env = z.infer<typeof envSchema> & {

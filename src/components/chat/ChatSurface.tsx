@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { api } from '@/lib/client/api';
+import { stashPendingMessage } from '@/lib/client/pending-message';
 import type { ProviderStatus } from '@/lib/modules/intelligence';
 
 import { Composer } from './Composer';
@@ -46,26 +48,25 @@ export function ChatSurface({
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState('');
+  const ready = provider.usable && storageReady;
 
   async function startConversation(content: string) {
     const created = await api.post<{ conversation: { id: string } }>('/api/conversations');
     const conversationId = created.conversation.id;
-
-    try {
-      await api.post(`/api/conversations/${conversationId}/messages`, { content });
-    } catch (error) {
-      await api.delete(`/api/conversations/${conversationId}`).catch(() => undefined);
-      throw error;
-    }
-
+    stashPendingMessage({ conversationId, content });
     router.push(`/chat/${conversationId}`);
     router.refresh();
   }
 
-  const composerStatus =
-    provider.state === 'connected'
-      ? 'Ready.'
-      : 'Saved privately. Gemini is not verified, so no assistant reply is generated.';
+  const composerStatus = !storageReady
+    ? 'Storage is unavailable, so messages cannot be sent.'
+    : provider.usable
+      ? 'Replies stream from Gemini. Your conversation stays private.'
+      : provider.state === 'configured_unverified'
+        ? 'Verify Gemini in Settings to enable replies.'
+        : provider.state === 'unconfigured'
+          ? 'Gemini is not configured. Add the server key in Settings.'
+          : 'Gemini is not usable. Check Settings for the current status.';
 
   return (
     <section className="ae-chat" aria-label="New conversation">
@@ -86,24 +87,31 @@ export function ChatSurface({
             </span>
             <h2 className="ae-empty__title">Good to see you.</h2>
             <p className="ae-empty__body">
-              Start with a thought. Messages are saved to your private conversation store. Gemini is
-              not verified yet, so no assistant reply is generated.
+              {ready
+                ? 'Start with a thought. A E replies with Gemini and keeps the conversation in your private store.'
+                : 'Conversations are private. Connect and verify Gemini in Settings to enable live replies.'}
             </p>
-            <div className="ae-suggestions" role="group" aria-label="Starting points">
-              {SUGGESTIONS.map((suggestion) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  className="ae-suggestion"
-                  onClick={() => {
-                    setDraft(suggestion);
-                    document.getElementById('ae-composer')?.focus();
-                  }}
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
+            {ready ? (
+              <div className="ae-suggestions" role="group" aria-label="Starting points">
+                {SUGGESTIONS.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    className="ae-suggestion"
+                    onClick={() => {
+                      setDraft(suggestion);
+                      document.getElementById('ae-composer')?.focus();
+                    }}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <Link href="/settings#settings-intelligence" className="ae-button ae-button--sm">
+                Open intelligence settings
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -117,6 +125,7 @@ export function ChatSurface({
             focusOnMount
             value={draft}
             onValueChange={setDraft}
+            disabled={!ready}
           />
         </div>
       </div>

@@ -72,6 +72,52 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX sessions_expiry_idx ON sessions (expires_at);
     `,
   },
+  {
+    version: 2,
+    name: 'streaming_message_metadata',
+    sql: `
+      ALTER TABLE messages RENAME TO messages_v1;
+
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+        content TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'complete', 'failed', 'cancelled', 'interrupted')),
+        provider TEXT,
+        model TEXT,
+        request_id TEXT,
+        input_tokens INTEGER,
+        output_tokens INTEGER,
+        finish_reason TEXT,
+        error_code TEXT,
+        sequence INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (conversation_id, sequence)
+      );
+
+      INSERT INTO messages (
+        id, conversation_id, owner_id, role, content, status, provider, model, request_id,
+        input_tokens, output_tokens, finish_reason, error_code, sequence, created_at
+      )
+      SELECT
+        id, conversation_id, owner_id, role, content, status, provider, model, request_id,
+        NULL, NULL, NULL, NULL, sequence, created_at
+      FROM messages_v1;
+
+      DROP TABLE messages_v1;
+
+      CREATE INDEX messages_conversation_sequence_idx
+        ON messages (conversation_id, sequence);
+
+      CREATE INDEX messages_owner_idx ON messages (owner_id);
+
+      CREATE UNIQUE INDEX messages_assistant_request_idx
+        ON messages (owner_id, conversation_id, request_id)
+        WHERE role = 'assistant' AND request_id IS NOT NULL;
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

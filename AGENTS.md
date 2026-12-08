@@ -39,30 +39,36 @@ npm run check:env
 ## Layout
 
 - `src/app/(app)/*` — five destinations: chat, integrations, history, settings, caravan.
-- `src/app/api/*` — health, session, auth, conversations, caravan status.
+- `src/app/api/*` — health, session, auth, conversations, intelligence, capabilities,
+  caravan status.
 - `src/app/(app)/chat/[id]` — conversation transcript.
 - `src/lib/db/*` — SQLite connection, migrations, checksums.
 - `src/lib/modules/*` — intelligence, conversation, memory, tools, integrations, caravan, waterflow.
 - `src/lib/identity/*` — passphrase credentials, session registry, cookies, page auth.
-- `src/lib/client/*` — typed browser API client.
+- `src/lib/client/*` — typed browser API client, SSE stream parser, pending-message handoff.
 - `src/assets/fonts/*` — self-hosted Orbitron, Oxanium, Inter with OFL licences.
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 02)
+## Known state (Prompt 03)
 
-- Gemini generation is intentionally unavailable; verification is Prompt 03.
-- Conversations, messages and sessions are durable in SQLite. Memory store remains a contract.
+- Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
+  `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
+- Verified Gemini streams Markdown replies over SSE. Stop, retry, partial recovery and idempotency
+  are implemented. Unconfigured/unverified chat returns `409` and stores nothing.
+- Conversations, messages and sessions are durable in SQLite (schema v2). Memory store remains a
+  contract.
 - Passphrase auth is production-capable; dev-only sessions remain behind `A_E_ALLOW_DEV_SESSION`.
   CARAVAN requires the `admin` role.
-- Assistant replies are not generated; the UI says so after saving a message.
-- Waterflow bus is in-process only.
+- Capability registry (`src/lib/modules/capabilities`) is the only place to claim operational state.
+- Waterflow bus is in-process only. No live Gemini key is committed or used by E2E.
 
 ## Testing expectations
 
 - Unit tests for every platform/module contract (`tests/unit`).
 - Component tests for interactive surfaces (`tests/component`).
 - Playwright covers routes, horizontal overflow, safe areas, tap targets, security headers, auth,
-  conversations and the API (`tests/e2e`). Keep all four viewport projects green.
+  conversations, intelligence status and the API (`tests/e2e`). Keep all four viewport projects
+  green. Streaming is covered by unit and component tests with deterministic fake clients/SSE.
 - E2E uses an in-memory database and test-only passphrases from `playwright.config.ts`. Never put a
   real passphrase hash there.

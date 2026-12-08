@@ -59,20 +59,15 @@ test('landscape phones keep the interface usable', async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test('the composer saves messages while stating that no reply is generated', async ({ page }) => {
+test('the composer explains the Gemini verification requirement', async ({ page }) => {
   await signIn(page);
   const send = page.getByRole('button', { name: 'Send message' });
   await expect(send).toBeDisabled();
-  await expect(page.locator('#ae-composer-status')).toContainText(/Gemini/);
-  await expect(page.locator('#ae-composer-status')).toContainText(/no assistant reply/i);
-
-  await page.getByRole('button', { name: 'Plan my week around three priorities.' }).click();
-  await expect(page.locator('#ae-composer')).toHaveValue('Plan my week around three priorities.');
-  await expect(send).toBeEnabled();
-
-  await send.click();
-  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
-  await expect(page.getByText(/Messages are saved/)).toBeVisible();
+  await expect(page.locator('#ae-composer-status')).toContainText(
+    /Gemini is not configured|Verify Gemini/i,
+  );
+  await expect(page.getByRole('link', { name: 'Open intelligence settings' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Starting points' })).toHaveCount(0);
 });
 
 test('CARAVAN is restricted without an administrative session', async ({ page }) => {

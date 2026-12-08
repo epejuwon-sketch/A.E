@@ -1,6 +1,6 @@
 export type MessageRole = 'user' | 'assistant' | 'system';
 
-export type MessageStatus = 'pending' | 'complete' | 'failed' | 'cancelled';
+export type MessageStatus = 'pending' | 'complete' | 'failed' | 'cancelled' | 'interrupted';
 
 export interface ConversationSummary {
   id: string;
@@ -22,6 +22,10 @@ export interface ConversationMessage {
   provider: string | null;
   model: string | null;
   requestId: string | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  finishReason?: string | null;
+  errorCode?: string | null;
   sequence: number;
   createdAt: string;
 }
@@ -52,6 +56,19 @@ export interface AppendMessageInput {
   provider?: string | null;
   model?: string | null;
   requestId?: string | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  finishReason?: string | null;
+  errorCode?: string | null;
+}
+
+export interface UpdateMessageInput {
+  content?: string;
+  status?: MessageStatus;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  finishReason?: string | null;
+  errorCode?: string | null;
 }
 
 export interface RepositoryStatus {
@@ -74,6 +91,22 @@ export interface ConversationRepository {
     conversationId: string,
     input: AppendMessageInput,
   ): Promise<{ message: ConversationMessage; conversation: ConversationSummary } | null>;
+  updateMessage(
+    ownerId: string,
+    conversationId: string,
+    messageId: string,
+    input: UpdateMessageInput,
+  ): Promise<{ message: ConversationMessage; conversation: ConversationSummary } | null>;
+  findMessageByRequestId(
+    ownerId: string,
+    conversationId: string,
+    requestId: string,
+  ): Promise<ConversationMessage | null>;
+  reconcilePendingMessages(
+    ownerId: string,
+    conversationId: string,
+    olderThan: string,
+  ): Promise<number>;
   rename(
     ownerId: string,
     conversationId: string,

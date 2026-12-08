@@ -127,6 +127,13 @@ export class ProviderUnavailableError extends AppError {
   }
 }
 
+export class ConflictError extends AppError {
+  constructor(message = 'The request conflicts with an operation in progress.') {
+    super({ code: 'conflict', status: 409, message, publicMessage: message });
+    this.name = 'ConflictError';
+  }
+}
+
 export class NotImplementedError extends AppError {
   constructor(message: string) {
     super({

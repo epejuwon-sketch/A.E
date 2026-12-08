@@ -1,9 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConversationView } from '@/components/chat/ConversationView';
-import type { ConversationDetail, ConversationSummary } from '@/lib/modules/conversation';
+import type {
+  ConversationDetail,
+  ConversationMessage,
+  ConversationSummary,
+} from '@/lib/modules/conversation';
 import type { ProviderStatus } from '@/lib/modules/intelligence';
 
 const pushMock = vi.fn();
@@ -13,26 +17,50 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock, refresh: refreshMock }),
 }));
 
-const provider: ProviderStatus = {
-  id: 'gemini',
-  displayName: 'Gemini',
-  state: 'configured_unverified',
-  verified: false,
-  detail: 'A key is present but the connection has not been verified.',
-  model: 'gemini-2.5-flash',
-  checkedAt: '2026-03-01T09:00:00.000Z',
-};
+function providerStatus(overrides: Partial<ProviderStatus> = {}): ProviderStatus {
+  return {
+    id: 'gemini',
+    displayName: 'Gemini',
+    state: 'connected',
+    verified: true,
+    usable: true,
+    detail: 'Gemini gemini-test is verified and usable.',
+    model: 'gemini-test',
+    checkedAt: '2026-12-08T12:00:00.000Z',
+    lastVerifiedAt: '2026-12-08T12:00:00.000Z',
+    lastFailure: null,
+    ...overrides,
+  };
+}
+
+const connected = providerStatus();
 
 function summary(overrides: Partial<ConversationSummary> = {}): ConversationSummary {
   return {
     id: 'conversation-1',
     title: 'Weekly planning',
-    createdAt: '2026-03-01T09:00:00.000Z',
-    updatedAt: '2026-03-01T09:05:00.000Z',
-    lastMessageAt: '2026-03-01T09:05:00.000Z',
+    createdAt: '2026-12-08T12:00:00.000Z',
+    updatedAt: '2026-12-08T12:05:00.000Z',
+    lastMessageAt: '2026-12-08T12:05:00.000Z',
     saved: false,
     messageCount: 2,
     preview: 'Second message',
+    ...overrides,
+  };
+}
+
+function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+  return {
+    id: 'message-1',
+    conversationId: 'conversation-1',
+    role: 'user',
+    content: 'First message',
+    status: 'complete',
+    provider: null,
+    model: null,
+    requestId: null,
+    sequence: 1,
+    createdAt: '2026-12-08T12:00:00.000Z',
     ...overrides,
   };
 }
@@ -42,30 +70,14 @@ function detail(overrides: Partial<ConversationDetail> = {}): ConversationDetail
   return {
     ...base,
     messages: [
-      {
-        id: 'message-1',
-        conversationId: base.id,
-        role: 'user',
-        content: 'First message',
-        status: 'complete',
-        provider: null,
-        model: null,
-        requestId: null,
-        sequence: 1,
-        createdAt: '2026-03-01T09:00:00.000Z',
-      },
-      {
+      message(),
+      message({
         id: 'message-2',
-        conversationId: base.id,
         role: 'user',
         content: 'Second message',
-        status: 'complete',
-        provider: null,
-        model: null,
-        requestId: null,
         sequence: 2,
-        createdAt: '2026-03-01T09:05:00.000Z',
-      },
+        createdAt: '2026-12-08T12:05:00.000Z',
+      }),
     ],
     ...overrides,
   };
@@ -78,57 +90,217 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function sseResponse(events: Array<{ type: string; data: unknown }>): Response {
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const event of events) {
+          controller.enqueue(
+            encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`),
+          );
+        }
+        controller.close();
+      },
+    }),
+    { status: 200, headers: { 'content-type': 'text/event-stream' } },
+  );
+}
+
 beforeEach(() => {
   pushMock.mockReset();
   refreshMock.mockReset();
+  window.sessionStorage.clear();
+  if (!crypto.randomUUID) {
+    Object.defineProperty(crypto, 'randomUUID', { value: () => 'request-1' });
+  }
 });
 
 describe('conversation view', () => {
-  it('renders stored messages and the provider notice', () => {
-    render(<ConversationView conversation={detail()} provider={provider} />);
+  it('renders stored messages and assistant Markdown', () => {
+    render(
+      <ConversationView
+        conversation={detail({
+          messages: [
+            message(),
+            message({
+              id: 'message-2',
+              role: 'assistant',
+              content: '**Verified** reply with `code`',
+              status: 'complete',
+              provider: 'gemini',
+              model: 'gemini-test',
+              sequence: 2,
+            }),
+          ],
+        })}
+        provider={connected}
+      />,
+    );
 
     expect(screen.getByRole('heading', { name: 'Weekly planning' })).toBeInTheDocument();
     expect(screen.getByText('First message')).toBeInTheDocument();
-    expect(screen.getByText('Second message')).toBeInTheDocument();
-    expect(screen.getByText(/messages are saved; assistant replies arrive/i)).toBeInTheDocument();
+    expect(screen.getByText('Verified')).toBeInTheDocument();
+    expect(screen.getByText('code')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy reply' })).toBeInTheDocument();
+    expect(screen.queryByText(/Gemini is .*\. Assistant replies require/i)).not.toBeInTheDocument();
   });
 
-  it('appends a message through the API', async () => {
+  it('streams an assistant reply and persists the rendered result', async () => {
+    const userMessage = message({
+      id: 'message-3',
+      content: 'Third message',
+      sequence: 3,
+      requestId: 'request-1',
+    });
+    const pendingAssistant = message({
+      id: 'assistant-3',
+      role: 'assistant',
+      content: '',
+      status: 'pending',
+      provider: 'gemini',
+      model: 'gemini-test',
+      requestId: 'request-1',
+      sequence: 4,
+    });
+    const completeAssistant = {
+      ...pendingAssistant,
+      content: '**Hello** from Gemini',
+      status: 'complete' as const,
+      finishReason: 'completed',
+    };
     const fetchMock = vi
       .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
       .mockResolvedValueOnce(
-        jsonResponse(
+        sseResponse([
           {
-            message: {
-              id: 'message-3',
-              conversationId: 'conversation-1',
-              role: 'user',
-              content: 'Third message',
-              status: 'complete',
-              provider: null,
-              model: null,
+            type: 'start',
+            data: {
               requestId: 'request-1',
-              sequence: 3,
-              createdAt: '2026-03-01T09:10:00.000Z',
+              userMessage,
+              assistantMessage: pendingAssistant,
+              conversation: summary({ messageCount: 4, preview: 'Third message' }),
+              model: 'gemini-test',
             },
-            conversation: summary({ messageCount: 3, preview: 'Third message' }),
           },
-          201,
-        ),
+          { type: 'delta', data: { text: '**Hello**' } },
+          { type: 'delta', data: { text: ' from Gemini' } },
+          {
+            type: 'done',
+            data: {
+              requestId: 'request-1',
+              assistantMessage: completeAssistant,
+              conversation: summary({ messageCount: 4, preview: '**Hello** from Gemini' }),
+              usage: { inputTokens: 5, outputTokens: 3, totalTokens: 8, thoughtTokens: null },
+              finishReason: 'completed',
+            },
+          },
+        ]),
       );
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<ConversationView conversation={detail()} provider={provider} />);
+    render(<ConversationView conversation={detail()} provider={connected} />);
 
     await userEvent.type(screen.getByLabelText('Message A E'), 'Third message');
     await userEvent.click(screen.getByRole('button', { name: 'Send message' }));
 
-    await waitFor(() => expect(screen.getByText('Third message')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Hello')).toBeInTheDocument());
+    expect(
+      within(screen.getByRole('list', { name: 'Messages' })).getByText(/from Gemini/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('4 messages')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/conversations/conversation-1/messages');
-    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as unknown as string)).toEqual({
-      content: 'Third message',
+    const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as Record<string, string>;
+    expect(body.content).toBe('Third message');
+    expect(body.clientRequestId).toMatch(/[0-9a-f-]{36}/);
+  });
+
+  it('retries a failed reply without duplicating the prompt', async () => {
+    const failed = message({
+      id: 'assistant-failed',
+      role: 'assistant',
+      content: 'Partial failure',
+      status: 'failed',
+      provider: 'gemini',
+      model: 'gemini-test',
+      sequence: 2,
+      finishReason: 'rate_limited',
+      errorCode: 'rate_limited',
     });
-    expect(screen.getByText('3 messages')).toBeInTheDocument();
+    const recovered = {
+      ...failed,
+      id: 'assistant-recovered',
+      content: 'Recovered answer',
+      status: 'complete' as const,
+      finishReason: 'completed',
+      errorCode: null,
+    };
+    const fetchMock = vi
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(
+        sseResponse([
+          {
+            type: 'start',
+            data: {
+              requestId: 'request-2',
+              userMessage: null,
+              assistantMessage: { ...recovered, content: '', status: 'pending' },
+              conversation: summary({ messageCount: 3 }),
+              model: 'gemini-test',
+            },
+          },
+          { type: 'delta', data: { text: 'Recovered answer' } },
+          {
+            type: 'done',
+            data: {
+              requestId: 'request-2',
+              assistantMessage: recovered,
+              conversation: summary({ messageCount: 3, preview: 'Recovered answer' }),
+              usage: null,
+              finishReason: 'completed',
+            },
+          },
+        ]),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <ConversationView
+        conversation={detail({ messages: [message({ content: 'Original prompt' }), failed] })}
+        provider={connected}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(screen.getByText('Recovered answer')).toBeInTheDocument());
+    expect(screen.getAllByText('Original prompt')).toHaveLength(1);
+    const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string) as Record<string, string>;
+    expect(body.retryOf).toBe('assistant-failed');
+    expect(body.content).toBeUndefined();
+  });
+
+  it('disables the composer and links to settings when Gemini is unverified', () => {
+    render(
+      <ConversationView
+        conversation={detail()}
+        provider={providerStatus({
+          state: 'configured_unverified',
+          verified: false,
+          usable: false,
+        })}
+      />,
+    );
+
+    expect(screen.getByLabelText('Message A E')).toBeDisabled();
+    expect(
+      screen.getByText(/Assistant replies require a verified connection/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Settings' })).toHaveAttribute(
+      'href',
+      '/settings#settings-intelligence',
+    );
   });
 
   it('renames a conversation', async () => {
@@ -137,7 +309,7 @@ describe('conversation view', () => {
       .mockResolvedValueOnce(jsonResponse({ conversation: summary({ title: 'Renamed' }) }));
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<ConversationView conversation={detail()} provider={provider} />);
+    render(<ConversationView conversation={detail()} provider={connected} />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Rename conversation' }));
     const input = screen.getByLabelText('Conversation title');
@@ -159,7 +331,7 @@ describe('conversation view', () => {
       .mockResolvedValueOnce(jsonResponse({ conversation: summary({ saved: true }) }));
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<ConversationView conversation={detail()} provider={provider} />);
+    render(<ConversationView conversation={detail()} provider={connected} />);
 
     const saveButton = screen.getByRole('button', { name: 'Save conversation' });
     expect(saveButton).toHaveAttribute('aria-pressed', 'false');
@@ -180,7 +352,7 @@ describe('conversation view', () => {
       .mockResolvedValueOnce(jsonResponse({ deleted: true }));
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<ConversationView conversation={detail()} provider={provider} />);
+    render(<ConversationView conversation={detail()} provider={connected} />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete conversation' }));
     expect(screen.getByRole('alertdialog', { name: 'Delete conversation' })).toBeInTheDocument();

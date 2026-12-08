@@ -8,28 +8,31 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–02 of 30: the engineering foundation and the durable
-conversation core**. The interface, authentication, owner-scoped conversation storage and the test
-infrastructure are real. The intelligence connection is not.
+This repository contains **Prompts 01–03 of 30: the engineering foundation, durable conversations
+and the live Gemini intelligence path**. The interface, authentication, owner-scoped conversation
+storage, streaming replies and the test infrastructure are real. No Gemini credential is committed,
+and the interface never claims a connection until a live verification succeeds.
 
-| Area                                                                 | State                                                                             |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Five-page interface (Chat, Integrations, History, Settings, CARAVAN) | Implemented, responsive, tested across four viewports                             |
-| Gemini provider abstraction                                          | Implemented; reports `unconfigured` or `configured_unverified`, never `connected` |
-| Chat sending                                                         | Messages are saved durably; assistant replies wait for Gemini verification        |
-| Conversation history                                                 | SQLite storage, owner-scoped; create, rename, save, delete, paginate              |
-| Authentication                                                       | Owner/admin passphrases, scrypt hashes, revocable signed sessions                 |
-| Memory engine                                                        | Contract implemented; reports `unconfigured`                                      |
-| Google Drive, voice, research, execution, image generation           | Catalogued as planned, not implemented                                            |
-| CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase      |
-| VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                          |
+| Area                                                                 | State                                                                        |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Five-page interface (Chat, Integrations, History, Settings, CARAVAN) | Implemented, responsive, tested across four viewports                        |
+| Gemini provider                                                      | Only provider; honest status, explicit verification, no silent fallback      |
+| Chat sending                                                         | Verified Gemini streams Markdown replies; stop, retry and partial recovery   |
+| Conversation history                                                 | SQLite storage, owner-scoped; create, rename, save, delete, paginate         |
+| Authentication                                                       | Owner/admin passphrases, scrypt hashes, revocable signed sessions            |
+| Capability registry                                                  | Every claimed capability carries status, requirements and test evidence      |
+| Memory engine                                                        | Contract implemented; reports `unconfigured`                                 |
+| Google Drive, voice, research, execution, image generation           | Catalogued as planned, not implemented                                       |
+| CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase |
+| VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                     |
 
 Nothing in the interface claims a capability that is not present. Where something is not connected,
-the interface says so.
+the interface says so. Without `GEMINI_API_KEY`, chat explains the missing configuration and refuses
+to store an unanswered prompt; it does not fabricate a reply or a connection.
 
 ## Requirements
 
-- Node.js 24 (see `.node-version`); Node 20.9 or newer works.
+- Node.js 24 (see `.node-version`); Node 22.5 or newer is required for `node:sqlite`.
 - npm 10 or newer.
 
 ## Quick start
@@ -82,22 +85,26 @@ Rationale is recorded in [`docs/adr/0001-technology-stack.md`](docs/adr/0001-tec
 src/
 ├─ app/                    Routes, layouts, API handlers, global styles
 │  ├─ (app)/               Shell: chat, chat/[id], integrations, history, settings, caravan
-│  └─ api/                 health, session, auth/*, conversations/*, caravan/status
+│  └─ api/                 health, session, auth/*, conversations/*, intelligence/*,
+│                          capabilities, caravan/status
 ├─ components/             Shell navigation, chat surface, settings controls, UI primitives
 ├─ design/                 Design tokens and component styles
 ├─ lib/
 │  ├─ db/                  SQLite connection, immutable migrations, checksums
 │  ├─ identity/            Passphrase credentials, session registry, cookies, page auth
-│  ├─ client/              Typed browser API client
+│  ├─ client/              Typed API client, SSE consumer, pending-message handoff
 │  ├─ modules/             Capability modules with explicit contracts
-│  │  ├─ intelligence/     Provider interface, registry, Gemini adapter
+│  │  ├─ intelligence/     Provider contract, Gemini adapter, chat orchestration,
+│  │  │                     context builder, concurrency and rate limits
+│  │  ├─ capabilities/     Honest capability registry with test evidence
 │  │  ├─ conversation/     Repository contract plus SQLite implementation
 │  │  ├─ memory/           Memory store contract
 │  │  ├─ tools/            Tool contract, registry, system.status tool
 │  │  ├─ integrations/     Integration catalog
 │  │  ├─ caravan/          CARAVAN HTTP client (the only channel)
 │  │  └─ waterflow/        Typed inter-module event bus
-│  └─ platform/            Environment, logging, errors, results, HTTP, rate limiting
+│  └─ platform/            Environment, logging, errors, results, HTTP, SSE,
+│                          rate limiting
 └─ middleware.ts           Nonce-based CSP and request correlation
 ```
 
@@ -114,6 +121,9 @@ required in production; development falls back to an ephemeral key and logs a wa
 `A_E_OWNER_PASSPHRASE_HASH` (and optionally `A_E_ADMIN_PASSPHRASE_HASH`) to enable sign-in; hashes
 are generated with `node scripts/hash-passphrase.mjs`. `A_E_DATABASE_PATH` defaults to
 `.data/a-e.db`. Gemini is the only configured provider and no fallback provider exists by design.
+Set `GEMINI_API_KEY`, then use Settings → Intelligence → Verify connection. The verification is a
+bounded live request; until it succeeds, status stays `configured_unverified` and chat is disabled.
+Model, timeouts, context budget, concurrency and request rate are configurable in `.env.example`.
 
 ## Design
 

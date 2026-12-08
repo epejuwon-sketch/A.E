@@ -14,6 +14,10 @@ administrative funding surface. The baseline below is implemented in code and co
 - The structured logger redacts keys matching password, secret, token, API key, authorization,
   cookie, credential or session, recursively.
 - No secret is required to build. Production refuses to sign sessions without `SESSION_SECRET`.
+- The Gemini key is read only on the server, fingerprinted (not logged) to detect rotation, and
+  never included in provider status, errors or browser payloads.
+- Provider errors are mapped to a fixed public message per code; raw upstream text is retained only
+  as a server-side `cause` and never crosses the HTTP or SSE boundary.
 
 ### Sessions
 
@@ -39,6 +43,13 @@ administrative funding surface. The baseline below is implemented in code and co
   returns `404`, so the API does not disclose whether another owner's conversation exists.
 - Development session creation is rate limited (10 per minute per address) and is structurally
   impossible when `NODE_ENV=production`, regardless of the environment flag.
+- Live Gemini verification is rate limited (10 per minute per subject), uses a bounded timeout and
+  is never triggered by a page render. Chat has a per-subject request limit and a global concurrency
+  cap; only one generation per subject may run at a time.
+- SSE events carry only persisted, owner-scoped message data. The route aborts the provider when the
+  client disconnects, preserves partial text, and reconciles stale `pending` turns to `interrupted`.
+- Assistant Markdown is rendered with raw HTML skipped and `script`/`style` blocks stripped; links
+  are restricted to safe protocols and open with `noopener noreferrer nofollow`.
 - Error responses use `toPublicError`: known errors return a safe public message; unexpected errors
   return a generic 500 with a request id. Stack traces never cross the boundary.
 - API responses are `no-store`; the API carries `Cache-Control: no-store, max-age=0`.
@@ -61,32 +72,38 @@ administrative funding surface. The baseline below is implemented in code and co
 
 ### Supply chain
 
-- `npm audit --omit=dev --audit-level=high` is part of CI and currently reports **0 vulnerabilities**.
+- `npm audit --audit-level=high` covers production and development dependencies in CI and currently
+  reports **0 vulnerabilities**.
 - An npm override pins the transitive PostCSS used by Next.js to the patched 8.5.x line.
 - Dependabot watches npm and GitHub Actions.
 
 ## Verified behaviour
 
-| Check                                           | Result                       |
-| ----------------------------------------------- | ---------------------------- |
-| Tampered session cookie → CARAVAN status        | `403 forbidden`              |
-| Member session → CARAVAN status                 | `403 forbidden`              |
-| Admin session → CARAVAN status                  | `200`, `state: unconfigured` |
-| Cross-origin `POST /api/session`                | `403 forbidden`              |
-| Dev session creation with default configuration | `403 forbidden`              |
-| Health payload contains no secret values        | Verified by test             |
-| CSP contains a per-request nonce                | Verified by Playwright       |
-| Wrong passphrase → no session                   | `401`, cookie absent         |
-| Logout → replayed cookie → conversations        | `401`                        |
-| Anonymous or cross-origin conversation write    | `401` / `403`                |
-| Conversation reload and history listing         | Verified by Playwright       |
+| Check                                           | Result                                      |
+| ----------------------------------------------- | ------------------------------------------- |
+| Tampered session cookie → CARAVAN status        | `403 forbidden`                             |
+| Member session → CARAVAN status                 | `403 forbidden`                             |
+| Admin session → CARAVAN status                  | `200`, `state: unconfigured`                |
+| Cross-origin `POST /api/session`                | `403 forbidden`                             |
+| Dev session creation with default configuration | `403 forbidden`                             |
+| Health payload contains no secret values        | Verified by test                            |
+| CSP contains a per-request nonce                | Verified by Playwright                      |
+| Wrong passphrase → no session                   | `401`, cookie absent                        |
+| Logout → replayed cookie → conversations        | `401`                                       |
+| Anonymous or cross-origin conversation write    | `401` / `403`                               |
+| Conversation reload and history listing         | Verified by Playwright                      |
+| Unconfigured Gemini → message write             | `409`, nothing persisted                    |
+| Unconfigured Gemini → verify                    | `200`, `unconfigured`, no false `connected` |
+| Assistant Markdown containing `<script>`        | Rendered inert, no script element           |
 
 ## Known gaps (later prompts)
 
 - No external identity provider, MFA or account recovery. Passphrases are the only production
   sign-in method; OIDC is a reserved boundary only.
 - No persistent audit log; structured logs are the current record.
-- Rate limiting is per-process memory, not shared across instances.
+- Rate limiting and the verified-provider state are per-process memory, not shared across instances.
+  A multi-instance deployment must verify on each instance (or a later prompt must persist the
+  verification result); A E never assumes a connection from configuration alone.
 - `style-src` permits inline styles because React uses inline style attributes for dynamic values.
 - No key rotation procedure yet.
 - VIGIL monitoring and alerting is not implemented.

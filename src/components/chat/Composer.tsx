@@ -22,8 +22,18 @@ function SendGlyph() {
   );
 }
 
+function StopGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+      <rect x="2.5" y="2.5" width="9" height="9" rx="1.6" fill="currentColor" />
+    </svg>
+  );
+}
+
 export interface ComposerProps {
   onSubmit: (content: string) => Promise<void>;
+  onStop?: () => void;
+  streaming?: boolean;
   status: string;
   placeholder?: string;
   storageKey?: string;
@@ -40,6 +50,8 @@ export function Composer({
   storageKey,
   focusOnMount = false,
   disabled = false,
+  streaming = false,
+  onStop,
   value,
   onValueChange,
 }: ComposerProps) {
@@ -92,7 +104,7 @@ export function Composer({
     if (focusOnMount) textareaRef.current?.focus();
   }, [focusOnMount]);
 
-  const canSend = !disabled && !pending && draft.trim().length > 0;
+  const canSend = !disabled && !pending && !streaming && draft.trim().length > 0;
 
   async function submit() {
     if (!canSend) return;
@@ -140,24 +152,42 @@ export function Composer({
           autoComplete="off"
           autoCapitalize="sentences"
           spellCheck
-          disabled={disabled || pending}
+          disabled={disabled || pending || streaming}
         />
-        <button
-          type="submit"
-          className="ae-composer__send"
-          disabled={!canSend}
-          aria-label="Send message"
-          aria-describedby="ae-composer-status"
-        >
-          <SendGlyph />
-        </button>
+        {streaming ? (
+          <button
+            type="button"
+            className="ae-composer__send ae-composer__send--stop"
+            onClick={onStop}
+            aria-label="Stop generating"
+            aria-describedby="ae-composer-status"
+          >
+            <StopGlyph />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            className="ae-composer__send"
+            disabled={!canSend}
+            aria-label="Send message"
+            aria-describedby="ae-composer-status"
+          >
+            <SendGlyph />
+          </button>
+        )}
       </form>
       <div className="ae-composer__meta">
         <span className="ae-composer__notice" id="ae-composer-status" aria-live="polite">
-          {pending ? 'Saving…' : (error ?? status)}
+          {streaming ? 'Gemini is replying…' : pending ? 'Sending…' : (error ?? status)}
         </span>
         <span className="ae-composer__hint">
-          <span className="ae-kbd">Enter</span> to send
+          {streaming ? (
+            'Stop to cancel'
+          ) : (
+            <>
+              <span className="ae-kbd">Enter</span> to send
+            </>
+          )}
         </span>
       </div>
     </div>

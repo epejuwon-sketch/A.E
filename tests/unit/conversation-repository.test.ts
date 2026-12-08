@@ -142,7 +142,10 @@ describe('messages', () => {
       repository.appendMessage(OWNER, conversation.id, { role: 'user', content: '   ' }),
     ).rejects.toBeInstanceOf(ValidationError);
     await expect(
-      repository.appendMessage(OWNER, conversation.id, { role: 'user', content: 'x'.repeat(8001) }),
+      repository.appendMessage(OWNER, conversation.id, {
+        role: 'user',
+        content: 'x'.repeat(32001),
+      }),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 });
@@ -233,5 +236,100 @@ describe('durability', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe('streaming message lifecycle', () => {
+  it('creates and finalizes a pending assistant reply with usage metadata', async () => {
+    const conversation = await repository.create(OWNER);
+    const pending = await repository.appendMessage(OWNER, conversation.id, {
+      role: 'assistant',
+      content: '',
+      status: 'pending',
+      provider: 'gemini',
+      model: 'gemini-3.8-flash',
+      requestId: 'request-1',
+    });
+
+    expect(pending?.message.status).toBe('pending');
+    expect(pending?.message.content).toBe('');
+    expect(pending?.conversation.preview).toBeNull();
+
+    const updated = await repository.updateMessage(OWNER, conversation.id, pending!.message.id, {
+      content: 'Hello from Gemini.',
+      status: 'complete',
+      inputTokens: 12,
+      outputTokens: 4,
+      finishReason: 'completed',
+    });
+
+    expect(updated?.message).toMatchObject({
+      content: 'Hello from Gemini.',
+      status: 'complete',
+      inputTokens: 12,
+      outputTokens: 4,
+      finishReason: 'completed',
+      errorCode: null,
+    });
+    expect(updated?.conversation.preview).toBe('Hello from Gemini.');
+  });
+
+  it('finds a reply by idempotency key within the owner boundary', async () => {
+    const conversation = await repository.create(OWNER);
+    await repository.appendMessage(OWNER, conversation.id, {
+      role: 'assistant',
+      content: '',
+      status: 'pending',
+      requestId: 'stable-key',
+    });
+
+    const found = await repository.findMessageByRequestId(OWNER, conversation.id, 'stable-key');
+    expect(found?.requestId).toBe('stable-key');
+    expect(
+      await repository.findMessageByRequestId(OTHER, conversation.id, 'stable-key'),
+    ).toBeNull();
+    expect(await repository.findMessageByRequestId(OWNER, conversation.id, 'other-key')).toBeNull();
+  });
+
+  it('marks stale pending assistant messages interrupted', async () => {
+    const conversation = await repository.create(OWNER);
+    await repository.appendMessage(OWNER, conversation.id, {
+      role: 'assistant',
+      content: '',
+      status: 'pending',
+      requestId: 'stale-key',
+    });
+
+    const changed = await repository.reconcilePendingMessages(
+      OWNER,
+      conversation.id,
+      new Date(Date.UTC(2027, 0, 1)).toISOString(),
+    );
+    expect(changed).toBe(1);
+
+    const detail = await repository.get(OWNER, conversation.id);
+    expect(detail?.messages[0]).toMatchObject({
+      status: 'interrupted',
+      finishReason: 'interrupted',
+      errorCode: 'interrupted',
+    });
+  });
+
+  it('rejects empty changes and protects ownership on updates', async () => {
+    const conversation = await repository.create(OWNER);
+    const appended = await repository.appendMessage(OWNER, conversation.id, {
+      role: 'assistant',
+      content: 'Partial',
+      status: 'failed',
+    });
+
+    await expect(
+      repository.updateMessage(OWNER, conversation.id, appended!.message.id, {}),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(
+      await repository.updateMessage(OTHER, conversation.id, appended!.message.id, {
+        status: 'complete',
+      }),
+    ).toBeNull();
   });
 });

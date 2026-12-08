@@ -17,7 +17,7 @@ describe('migrations', () => {
     const db = open();
     const result = runMigrations(db);
 
-    expect(result.applied).toEqual([1]);
+    expect(result.applied).toEqual(MIGRATIONS.map((migration) => migration.version));
     expect(result.skipped).toEqual([]);
 
     const tables = db
@@ -36,6 +36,19 @@ describe('migrations', () => {
     expect(record.name).toBe('conversations_messages_sessions');
     expect(record.checksum).toBe(migrationChecksum(MIGRATIONS[0]!.sql));
 
+    const latest = db
+      .prepare('SELECT name, checksum FROM schema_migrations WHERE version = 2')
+      .get() as { name: string; checksum: string };
+    expect(latest.name).toBe('streaming_message_metadata');
+    expect(latest.checksum).toBe(migrationChecksum(MIGRATIONS[1]!.sql));
+
+    const messageColumns = (
+      db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>
+    ).map((column) => column.name);
+    expect(messageColumns).toEqual(
+      expect.arrayContaining(['input_tokens', 'output_tokens', 'finish_reason', 'error_code']),
+    );
+
     db.close();
   });
 
@@ -45,7 +58,7 @@ describe('migrations', () => {
     const second = runMigrations(db);
 
     expect(second.applied).toEqual([]);
-    expect(second.skipped).toEqual([1]);
+    expect(second.skipped).toEqual(MIGRATIONS.map((migration) => migration.version));
     db.close();
   });
 

@@ -14,12 +14,13 @@ import type {
   CreateConversationInput,
   ListConversationsOptions,
   RepositoryStatus,
+  UpdateMessageInput,
 } from './types';
 
 const DEFAULT_TITLE = 'New conversation';
 const TITLE_MAX_LENGTH = 120;
 const PREVIEW_MAX_LENGTH = 140;
-const MESSAGE_MAX_LENGTH = 8000;
+const MESSAGE_MAX_LENGTH = 32_000;
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 20;
 
@@ -43,6 +44,10 @@ interface MessageRow {
   provider: string | null;
   model: string | null;
   request_id: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  finish_reason: string | null;
+  error_code: string | null;
   sequence: number;
   created_at: string;
 }
@@ -79,7 +84,10 @@ function toSummary(row: ConversationRow): ConversationSummary {
     lastMessageAt: row.last_message_at,
     saved: row.saved_at !== null,
     messageCount: Number(row.message_count),
-    preview: row.preview === null ? null : truncate(row.preview, PREVIEW_MAX_LENGTH),
+    preview:
+      row.preview === null || row.preview.trim() === ''
+        ? null
+        : truncate(row.preview, PREVIEW_MAX_LENGTH),
   };
 }
 
@@ -93,6 +101,10 @@ function toMessage(row: MessageRow): ConversationMessage {
     provider: row.provider,
     model: row.model,
     requestId: row.request_id,
+    inputTokens: row.input_tokens === null ? null : Number(row.input_tokens),
+    outputTokens: row.output_tokens === null ? null : Number(row.output_tokens),
+    finishReason: row.finish_reason,
+    errorCode: row.error_code,
     sequence: Number(row.sequence),
     createdAt: row.created_at,
   };
@@ -208,9 +220,18 @@ export function createSqliteConversationRepository(
       const summary = findSummary(ownerId, conversationId);
       if (!summary) return null;
 
+      const cutoff = new Date(Date.parse(now()) - 5 * 60_000).toISOString();
+      db.prepare(
+        `UPDATE messages
+         SET status = 'interrupted', finish_reason = 'interrupted', error_code = 'interrupted'
+         WHERE conversation_id = ? AND owner_id = ? AND role = 'assistant'
+           AND status = 'pending' AND created_at < ?`,
+      ).run(conversationId, ownerId, cutoff);
+
       const messages = db
         .prepare(
-          `SELECT id, conversation_id, role, content, status, provider, model, request_id, sequence, created_at
+          `SELECT id, conversation_id, role, content, status, provider, model, request_id,
+                  input_tokens, output_tokens, finish_reason, error_code, sequence, created_at
            FROM messages
            WHERE conversation_id = ? AND owner_id = ?
            ORDER BY sequence ASC`,
@@ -257,7 +278,9 @@ export function createSqliteConversationRepository(
     ): Promise<{ message: ConversationMessage; conversation: ConversationSummary } | null> {
       requireConversationId(conversationId);
       const content = input.content.trim();
-      if (content.length === 0) throw new ValidationError('A message cannot be empty.');
+      if (content.length === 0 && (input.status ?? 'complete') !== 'pending') {
+        throw new ValidationError('A message cannot be empty.');
+      }
       if (content.length > MESSAGE_MAX_LENGTH) {
         throw new ValidationError(`Messages are limited to ${MESSAGE_MAX_LENGTH} characters.`);
       }
@@ -283,8 +306,9 @@ export function createSqliteConversationRepository(
 
         db.prepare(
           `INSERT INTO messages
-             (id, conversation_id, owner_id, role, content, status, provider, model, request_id, sequence, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (id, conversation_id, owner_id, role, content, status, provider, model, request_id,
+              input_tokens, output_tokens, finish_reason, error_code, sequence, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           messageId,
           conversationId,
@@ -295,6 +319,10 @@ export function createSqliteConversationRepository(
           input.provider ?? null,
           input.model ?? null,
           input.requestId ?? null,
+          input.inputTokens ?? null,
+          input.outputTokens ?? null,
+          input.finishReason ?? null,
+          input.errorCode ?? null,
           sequenceRow.next,
           timestamp,
         );
@@ -332,6 +360,10 @@ export function createSqliteConversationRepository(
             provider: input.provider ?? null,
             model: input.model ?? null,
             requestId: input.requestId ?? null,
+            inputTokens: input.inputTokens ?? null,
+            outputTokens: input.outputTokens ?? null,
+            finishReason: input.finishReason ?? null,
+            errorCode: input.errorCode ?? null,
             sequence: Number(sequenceRow.next),
             createdAt: timestamp,
           },
@@ -341,6 +373,120 @@ export function createSqliteConversationRepository(
         db.exec('ROLLBACK');
         throw error;
       }
+    },
+
+    async updateMessage(
+      ownerId: string,
+      conversationId: string,
+      messageId: string,
+      input: UpdateMessageInput,
+    ): Promise<{ message: ConversationMessage; conversation: ConversationSummary } | null> {
+      requireConversationId(conversationId);
+      const assignments: string[] = [];
+      const parameters: Array<string | number | null> = [];
+
+      if (input.content !== undefined) {
+        const content = input.content.trim();
+        if (content.length > MESSAGE_MAX_LENGTH) {
+          throw new ValidationError(`Messages are limited to ${MESSAGE_MAX_LENGTH} characters.`);
+        }
+        assignments.push('content = ?');
+        parameters.push(content);
+      }
+      if (input.status !== undefined) {
+        assignments.push('status = ?');
+        parameters.push(input.status);
+      }
+      if (input.inputTokens !== undefined) {
+        assignments.push('input_tokens = ?');
+        parameters.push(input.inputTokens);
+      }
+      if (input.outputTokens !== undefined) {
+        assignments.push('output_tokens = ?');
+        parameters.push(input.outputTokens);
+      }
+      if (input.finishReason !== undefined) {
+        assignments.push('finish_reason = ?');
+        parameters.push(input.finishReason);
+      }
+      if (input.errorCode !== undefined) {
+        assignments.push('error_code = ?');
+        parameters.push(input.errorCode);
+      }
+      if (assignments.length === 0) {
+        throw new ValidationError('No message changes were supplied.');
+      }
+
+      const timestamp = now();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const result = db
+          .prepare(
+            `UPDATE messages SET ${assignments.join(', ')}
+             WHERE id = ? AND conversation_id = ? AND owner_id = ?`,
+          )
+          .run(...parameters, messageId, conversationId, ownerId);
+        if (Number(result.changes) === 0) {
+          db.exec('ROLLBACK');
+          return null;
+        }
+
+        db.prepare(
+          `UPDATE conversations SET updated_at = ?, last_message_at = ?
+           WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`,
+        ).run(timestamp, timestamp, conversationId, ownerId);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+
+      const row = db
+        .prepare(
+          `SELECT id, conversation_id, role, content, status, provider, model, request_id,
+                  input_tokens, output_tokens, finish_reason, error_code, sequence, created_at
+           FROM messages
+           WHERE id = ? AND conversation_id = ? AND owner_id = ?`,
+        )
+        .get(messageId, conversationId, ownerId) as MessageRow | undefined;
+      const conversation = findSummary(ownerId, conversationId);
+      if (!row || !conversation) return null;
+      return { message: toMessage(row), conversation };
+    },
+
+    async findMessageByRequestId(
+      ownerId: string,
+      conversationId: string,
+      requestId: string,
+    ): Promise<ConversationMessage | null> {
+      requireConversationId(conversationId);
+      const row = db
+        .prepare(
+          `SELECT id, conversation_id, role, content, status, provider, model, request_id,
+                  input_tokens, output_tokens, finish_reason, error_code, sequence, created_at
+           FROM messages
+           WHERE owner_id = ? AND conversation_id = ? AND request_id = ? AND role = 'assistant'
+           LIMIT 1`,
+        )
+        .get(ownerId, conversationId, requestId) as MessageRow | undefined;
+      return row ? toMessage(row) : null;
+    },
+
+    async reconcilePendingMessages(
+      ownerId: string,
+      conversationId: string,
+      olderThan: string,
+    ): Promise<number> {
+      requireConversationId(conversationId);
+      const result = db
+        .prepare(
+          `UPDATE messages
+           SET status = 'interrupted', finish_reason = 'interrupted', error_code = 'interrupted'
+           WHERE conversation_id = ? AND owner_id = ? AND role = 'assistant'
+             AND status = 'pending' AND created_at < ?`,
+        )
+        .run(conversationId, ownerId, olderThan);
+      return Number(result.changes);
     },
 
     async rename(

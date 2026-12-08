@@ -3,10 +3,12 @@ import Link from 'next/link';
 
 import { SessionControls } from '@/components/auth/SessionControls';
 import { MotionPreference } from '@/components/settings/MotionPreference';
+import { ProviderVerification } from '@/components/settings/ProviderVerification';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusPill } from '@/components/ui/StatusPill';
-import { providerLabel, providerTone } from '@/components/ui/provider';
+
 import { getPageAuth } from '@/lib/identity/page-auth';
+import { listCapabilities } from '@/lib/modules/capabilities';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
@@ -47,6 +49,7 @@ export default async function SettingsPage() {
     getDefaultProvider().status(),
     getConversationRepository().describe(),
   ]);
+  const capabilities = listCapabilities({ provider, storageReady: storage.state === 'ready' });
   const env = getEnvStatus();
   const caravan = readCaravanLinkStatus();
 
@@ -62,17 +65,37 @@ export default async function SettingsPage() {
             Intelligence
           </h2>
           <div className="ae-card">
-            <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
-              <h3 className="ae-card__title">{provider.displayName}</h3>
-              <StatusPill tone={providerTone(provider.state)}>
-                {providerLabel(provider.state)}
-              </StatusPill>
-            </div>
-            <p className="ae-card__body">{provider.detail}</p>
-            <div className="ae-card__footer">
-              <span className="ae-fineprint">
-                Model: {provider.model ?? 'not selected'} · Only provider configured
-              </span>
+            <ProviderVerification initialStatus={provider} />
+          </div>
+          <p className="ae-fineprint" style={{ marginTop: 'var(--ae-space-3)' }}>
+            Only provider configured. There is no silent fallback to another provider.
+          </p>
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-capabilities">
+          <h2 className="ae-section__title" id="settings-capabilities">
+            Capabilities
+          </h2>
+          <div className="ae-card ae-card--flush">
+            <div className="ae-rows">
+              {capabilities.map((capability) => (
+                <Row key={capability.id} label={capability.name}>
+                  <span className="ae-inline">
+                    <StatusPill
+                      tone={
+                        capability.status === 'operational'
+                          ? 'positive'
+                          : capability.status === 'configured_unverified'
+                            ? 'warning'
+                            : 'neutral'
+                      }
+                    >
+                      {capability.status.replaceAll('_', ' ')}
+                    </StatusPill>
+                    <span className="ae-fineprint">{capability.description}</span>
+                  </span>
+                </Row>
+              ))}
             </div>
           </div>
         </section>

@@ -1,7 +1,7 @@
 # Data, authentication and conversation API
 
-Prompt 02 adds the first durable application data: conversations, messages and server-side
-sessions. Everything here is implemented and covered by unit, component and browser tests.
+Prompts 02–03 add durable conversations, streamed assistant replies and server-side sessions.
+Everything here is implemented and covered by unit, component and browser tests.
 
 ## Storage
 
@@ -13,12 +13,13 @@ Migrations live in `src/lib/db/migrations.ts`. They are immutable, ordered and c
 runner records each version in `schema_migrations` and refuses to continue if a previously applied
 migration changed. A failed migration rolls back.
 
-### Schema (version 1)
+### Schema (version 2)
 
 | Table               | Purpose                                                                 |
 | ------------------- | ----------------------------------------------------------------------- |
 | `conversations`     | Owner, title, timestamps, `saved` flag, denormalised message count      |
 | `messages`          | Owner, conversation, role, content, status, sequence, provider metadata |
+|                     | plus input/output tokens, finish reason and safe error code             |
 | `sessions`          | Signed session id, subject, role, auth method, expiry and revocation    |
 | `schema_migrations` | Applied version, name and checksum                                      |
 
@@ -28,9 +29,15 @@ returns another owner's row.
 
 ### Repository contract
 
-`ConversationRepository` exposes `describe`, `list`, `get`, `create`, `appendMessage`, `rename`,
-`setSaved` and `remove`. It is asynchronous so a remote store can replace SQLite without changing
-callers. SQLite itself is synchronous; the implementation says so with a file-level lint rationale.
+`ConversationRepository` exposes `describe`, `list`, `get`, `create`, `appendMessage`,
+`updateMessage`, `findMessageByRequestId`, `reconcilePendingMessages`, `rename`, `setSaved` and
+`remove`. It is asynchronous so a remote store can replace SQLite without changing callers. SQLite
+itself is synchronous; the implementation says so with a file-level lint rationale.
+
+Assistant messages move through `pending`, `complete`, `failed`, `cancelled` or `interrupted`. A
+partial unique index on `(owner_id, conversation_id, request_id)` for assistant rows makes retries
+idempotent. A `pending` turn older than five minutes is marked `interrupted` when the conversation
+is next read, so a process restart cannot leave a reply apparently in flight forever.
 
 ## Authentication
 
@@ -72,19 +79,28 @@ only to keep isolated test environments from throttling themselves; production l
 | `GET /api/conversations/:id`            | Conversation with ordered messages                |
 | `PATCH /api/conversations/:id`          | Rename and/or set the saved flag                  |
 | `DELETE /api/conversations/:id`         | Delete the conversation and its messages          |
-| `POST /api/conversations/:id/messages`  | Append a user message                             |
+| `POST /api/conversations/:id/messages`  | Stream a Gemini reply as SSE; body `{content}` or `{retryOf}` |
+| `GET /api/conversations/:id/messages?after=` | Messages after a sequence, for reconnect reconciliation |
+| `GET /api/intelligence/status`          | Current honest provider status                    |
+| `POST /api/intelligence/verify`         | Bounded live verification; rate limited           |
+| `GET /api/capabilities`                 | Capability registry with requirements and evidence |
 
 All state-changing routes reject cross-origin requests and validate JSON with Zod. Responses are
 `no-store`. Anonymous requests receive `401`; unknown or foreign conversation ids receive `404`, so
-existence is not disclosed.
+existence is not disclosed. The message route returns `409` JSON before opening a stream when Gemini
+is unconfigured or unverified, so an unanswered prompt is never stored.
 
-Assistant replies are not generated yet. `POST /api/conversations/:id/messages` stores the user
-message and returns `assistant: null`; the UI states this plainly.
+The SSE contract uses named events: `start`, `delta`, `done`, `cancelled` and `error`. Every
+terminal event carries the persisted assistant message and updated conversation summary. A 15-second
+comment heartbeat keeps intermediaries from closing an idle stream.
 
 ## Browser client
 
 `src/lib/client/api.ts` is a small typed wrapper over `fetch` with same-origin credentials and a
-consistent `ApiError`. It is the only path client components use to reach the API.
+consistent `ApiError`. `src/lib/client/chat-stream.ts` parses SSE incrementally, including events
+split across transport chunks, and rejects malformed JSON rather than inventing output.
+`src/lib/client/pending-message.ts` hands the first message from `/chat` to `/chat/[id]` without
+putting content in the URL.
 
 ## Operational notes
 

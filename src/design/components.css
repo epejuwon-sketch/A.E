@@ -1508,3 +1508,228 @@ html[data-motion='reduced'] *::after {
     max-width: 92%;
   }
 }
+
+/* ── Streaming assistant content ────────────────────────────────────────── */
+.ae-message__body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ae-message__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  margin-top: var(--ae-space-2);
+}
+
+.ae-message__action {
+  padding: 2px 8px;
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-full);
+  background: transparent;
+  color: var(--ae-text-tertiary);
+  font-family: var(--ae-font-mono);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    color var(--ae-duration-fast) var(--ae-ease-out),
+    border-color var(--ae-duration-fast) var(--ae-ease-out);
+}
+
+.ae-message__action:hover {
+  color: var(--ae-text);
+  border-color: var(--ae-line-strong);
+}
+
+.ae-message[data-status='failed'] .ae-message__bubble,
+.ae-message[data-status='interrupted'] .ae-message__bubble {
+  border-color: rgba(255, 120, 120, 0.24);
+}
+
+.ae-message[data-status='cancelled'] .ae-message__bubble {
+  border-color: rgba(226, 190, 120, 0.22);
+}
+
+.ae-markdown {
+  color: var(--ae-text);
+  font-size: var(--ae-text-base);
+  line-height: var(--ae-leading-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.ae-markdown > :first-child {
+  margin-top: 0;
+}
+
+.ae-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.ae-markdown p,
+.ae-markdown ul,
+.ae-markdown ol,
+.ae-markdown blockquote,
+.ae-markdown pre,
+.ae-markdown table {
+  margin: 0 0 var(--ae-space-3);
+}
+
+.ae-markdown h1,
+.ae-markdown h2,
+.ae-markdown h3,
+.ae-markdown h4 {
+  margin: var(--ae-space-4) 0 var(--ae-space-2);
+  color: var(--ae-text);
+  font-family: var(--ae-font-display);
+  font-weight: 500;
+  letter-spacing: var(--ae-tracking-tight);
+  line-height: var(--ae-leading-tight);
+}
+
+.ae-markdown h1 {
+  font-size: var(--ae-text-title);
+}
+
+.ae-markdown h2 {
+  font-size: var(--ae-text-lg);
+}
+
+.ae-markdown h3,
+.ae-markdown h4 {
+  font-size: var(--ae-text-base);
+}
+
+.ae-markdown ul,
+.ae-markdown ol {
+  padding-left: 1.35em;
+}
+
+.ae-markdown li + li {
+  margin-top: 0.25em;
+}
+
+.ae-markdown a {
+  color: var(--ae-silver-200);
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.28);
+  text-underline-offset: 0.18em;
+}
+
+.ae-markdown a:hover {
+  text-decoration-color: currentColor;
+}
+
+.ae-markdown blockquote {
+  padding-left: var(--ae-space-4);
+  border-left: 1px solid var(--ae-line-strong);
+  color: var(--ae-text-secondary);
+}
+
+.ae-markdown code {
+  padding: 0.12em 0.35em;
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-xs);
+  background: rgba(255, 255, 255, 0.04);
+  font-family: var(--ae-font-mono);
+  font-size: 0.875em;
+}
+
+.ae-markdown pre {
+  max-width: 100%;
+  padding: var(--ae-space-3) var(--ae-space-4);
+  overflow-x: auto;
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-md);
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.ae-markdown pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--ae-text-xs);
+  line-height: var(--ae-leading-relaxed);
+  white-space: pre;
+}
+
+.ae-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--ae-text-sm);
+}
+
+.ae-markdown th,
+.ae-markdown td {
+  padding: 6px 10px;
+  border: 1px solid var(--ae-line-faint);
+  text-align: left;
+}
+
+.ae-markdown th {
+  color: var(--ae-text-secondary);
+  font-weight: 500;
+}
+
+.ae-typing {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 1.5em;
+  padding: 2px 0;
+}
+
+.ae-typing span {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--ae-radius-full);
+  background: var(--ae-silver-400);
+  animation: ae-typing-pulse 1.2s var(--ae-ease-in-out) infinite;
+}
+
+.ae-typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.ae-typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes ae-typing-pulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 0.9;
+    transform: translateY(-2px);
+  }
+}
+
+.ae-composer__send--stop {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--ae-text);
+}
+
+.ae-verification {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+}
+
+.ae-verification__rows {
+  border-top: 1px solid var(--ae-line-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ae-typing span {
+    animation: none;
+    opacity: 0.65;
+  }
+}

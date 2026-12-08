@@ -1,0 +1,414 @@
+import type {
+  ConversationMessage,
+  ConversationRepository,
+  ConversationSummary,
+} from '@/lib/modules/conversation';
+import { getConversationRepository } from '@/lib/modules/conversation';
+import { createEnvelope, WATERFLOW_TOPICS } from '@/lib/modules/waterflow/events';
+import { waterflow, type WaterflowBus } from '@/lib/modules/waterflow/bus';
+import { getServerEnv } from '@/lib/platform/env';
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/platform/errors';
+import { logger } from '@/lib/platform/logger';
+
+import { buildConversationContext } from './context';
+import { IntelligenceProviderError, isProviderError } from './errors';
+import { acquireGenerationSlot } from './limits';
+import { getDefaultProvider } from './registry';
+import { buildSystemInstruction } from './system-instruction';
+import type { GenerationUsage, IntelligenceProvider, ProviderStatus } from './types';
+
+const MAX_ASSISTANT_CHARS = 32_000;
+
+export type ChatEvent =
+  | {
+      type: 'start';
+      requestId: string;
+      userMessage: ConversationMessage | null;
+      assistantMessage: ConversationMessage;
+      conversation: ConversationSummary;
+      model: string;
+    }
+  | { type: 'delta'; text: string }
+  | {
+      type: 'done';
+      requestId: string;
+      assistantMessage: ConversationMessage;
+      conversation: ConversationSummary;
+      usage: GenerationUsage | null;
+      finishReason: string;
+      replayed?: boolean;
+    }
+  | {
+      type: 'cancelled';
+      requestId: string;
+      assistantMessage: ConversationMessage;
+      conversation: ConversationSummary;
+    }
+  | {
+      type: 'error';
+      requestId: string;
+      code: string;
+      message: string;
+      retryable: boolean;
+      assistantMessage: ConversationMessage | null;
+      conversation: ConversationSummary | null;
+    };
+
+export interface StreamAssistantOptions {
+  ownerId: string;
+  conversationId: string;
+  requestId: string;
+  idempotencyKey: string;
+  content?: string;
+  retryOf?: string;
+  signal?: AbortSignal;
+  repository?: ConversationRepository;
+  provider?: IntelligenceProvider;
+  bus?: WaterflowBus;
+}
+
+function publish(
+  bus: WaterflowBus,
+  topic: (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS],
+  payload: Record<string, unknown>,
+): void {
+  void bus.publish(createEnvelope(topic, 'intelligence.chat', payload));
+}
+
+function requireUsable(status: ProviderStatus): void {
+  if (!status.usable) {
+    throw new ConflictError(
+      status.state === 'configured_unverified'
+        ? 'Verify the Gemini connection in Settings before sending a message.'
+        : 'Gemini is not usable right now. Check Settings for the current status.',
+    );
+  }
+}
+
+export async function* streamAssistantReply(
+  options: StreamAssistantOptions,
+): AsyncGenerator<ChatEvent> {
+  const repository = options.repository ?? getConversationRepository();
+  const provider = options.provider ?? getDefaultProvider();
+  const bus = options.bus ?? waterflow;
+
+  const initial = await repository.get(options.ownerId, options.conversationId);
+  if (!initial) throw new NotFoundError('Conversation not found.');
+
+  const existing = await repository.findMessageByRequestId(
+    options.ownerId,
+    options.conversationId,
+    options.idempotencyKey,
+  );
+  if (existing) {
+    yield {
+      type: 'done',
+      requestId: options.requestId,
+      assistantMessage: existing,
+      conversation: initial,
+      usage: null,
+      finishReason: existing.finishReason ?? 'completed',
+      replayed: true,
+    };
+    return;
+  }
+
+  const status = await provider.status();
+  requireUsable(status);
+
+  const release = acquireGenerationSlot(options.ownerId);
+  let userMessage: ConversationMessage | null = null;
+  let promptContent = options.content?.trim() ?? '';
+
+  try {
+    if (options.retryOf) {
+      const failed = initial.messages.find((message) => message.id === options.retryOf);
+      if (!failed || failed.role !== 'assistant') {
+        throw new NotFoundError('The failed reply could not be found.');
+      }
+      if (!['failed', 'cancelled', 'interrupted'].includes(failed.status)) {
+        throw new ConflictError('Only a failed, stopped or interrupted reply can be retried.');
+      }
+      const previousUser = initial.messages
+        .filter((message) => message.role === 'user' && message.sequence < failed.sequence)
+        .at(-1);
+      if (!previousUser) throw new ConflictError('The original message could not be found.');
+      promptContent = previousUser.content;
+    } else {
+      if (promptContent.length === 0) throw new ValidationError('A message cannot be empty.');
+      const appended = await repository.appendMessage(options.ownerId, options.conversationId, {
+        role: 'user',
+        content: promptContent,
+        status: 'complete',
+        requestId: options.requestId,
+      });
+      if (!appended) throw new NotFoundError('Conversation not found.');
+      userMessage = appended.message;
+      publish(bus, WATERFLOW_TOPICS.conversationMessageCreated, {
+        conversationId: options.conversationId,
+        messageId: appended.message.id,
+        role: 'user',
+        requestId: options.requestId,
+      });
+    }
+  } catch (caught) {
+    release();
+    throw caught;
+  }
+
+  let assistant: ConversationMessage | null = null;
+  let partial = '';
+  let usage: GenerationUsage | null = null;
+
+  try {
+    const placeholder = await repository.appendMessage(options.ownerId, options.conversationId, {
+      role: 'assistant',
+      content: '',
+      status: 'pending',
+      provider: 'gemini',
+      model: status.model,
+      requestId: options.idempotencyKey,
+    });
+    if (!placeholder) throw new NotFoundError('Conversation not found.');
+    assistant = placeholder.message;
+
+    const current = await repository.get(options.ownerId, options.conversationId);
+    if (!current) throw new NotFoundError('Conversation not found.');
+    const context = buildConversationContext(current.messages, {
+      maxMessages: getServerEnv().GEMINI_CONTEXT_MESSAGES,
+      maxChars: getServerEnv().GEMINI_MAX_INPUT_CHARS,
+    });
+    if (context.length === 0) throw new ValidationError('There is no context to send.');
+
+    publish(bus, WATERFLOW_TOPICS.intelligenceRequested, {
+      conversationId: options.conversationId,
+      requestId: options.requestId,
+      messageId: assistant.id,
+      model: status.model,
+      contextMessages: context.length,
+    });
+    publish(bus, WATERFLOW_TOPICS.intelligenceStarted, {
+      conversationId: options.conversationId,
+      requestId: options.requestId,
+      messageId: assistant.id,
+      model: status.model,
+    });
+
+    yield {
+      type: 'start',
+      requestId: options.requestId,
+      userMessage,
+      assistantMessage: assistant,
+      conversation: placeholder.conversation,
+      model: status.model,
+    };
+
+    let finishReason = 'completed';
+    for await (const event of provider.stream({
+      messages: context,
+      systemInstruction: buildSystemInstruction(),
+      signal: options.signal,
+      maxOutputTokens: getServerEnv().GEMINI_MAX_OUTPUT_TOKENS,
+    })) {
+      if (event.type === 'text') {
+        partial += event.text;
+        if (partial.length > MAX_ASSISTANT_CHARS) {
+          throw new IntelligenceProviderError('invalid_response', {
+            message: 'Gemini output exceeded the configured message limit.',
+          });
+        }
+        publish(bus, WATERFLOW_TOPICS.intelligenceChunkReceived, {
+          conversationId: options.conversationId,
+          requestId: options.requestId,
+          messageId: assistant.id,
+          chars: event.text.length,
+        });
+        yield { type: 'delta', text: event.text };
+      } else if (event.type === 'usage') {
+        usage = event.usage;
+      } else if (event.type === 'done') {
+        finishReason = event.finishReason;
+        usage = event.usage ?? usage;
+      }
+    }
+
+    if (partial.trim().length === 0) {
+      throw new IntelligenceProviderError('invalid_response', {
+        message: 'Gemini returned an empty response.',
+      });
+    }
+
+    if (finishReason === 'cancelled') {
+      const updated = await repository.updateMessage(
+        options.ownerId,
+        options.conversationId,
+        assistant.id,
+        {
+          content: partial,
+          status: 'cancelled',
+          inputTokens: usage?.inputTokens ?? null,
+          outputTokens: usage?.outputTokens ?? null,
+          finishReason,
+          errorCode: 'cancelled',
+        },
+      );
+      if (!updated) throw new NotFoundError('Conversation not found.');
+      assistant = updated.message;
+      publish(bus, WATERFLOW_TOPICS.intelligenceCancelled, {
+        conversationId: options.conversationId,
+        requestId: options.requestId,
+        messageId: assistant.id,
+      });
+      yield {
+        type: 'cancelled',
+        requestId: options.requestId,
+        assistantMessage: assistant,
+        conversation: updated.conversation,
+      };
+      return;
+    }
+
+    const terminalStatus =
+      finishReason === 'failed'
+        ? 'failed'
+        : finishReason === 'incomplete' || finishReason === 'budget_exceeded'
+          ? 'interrupted'
+          : 'complete';
+
+    const updated = await repository.updateMessage(
+      options.ownerId,
+      options.conversationId,
+      assistant.id,
+      {
+        content: partial,
+        status: terminalStatus,
+        inputTokens: usage?.inputTokens ?? null,
+        outputTokens: usage?.outputTokens ?? null,
+        finishReason,
+        errorCode: terminalStatus === 'complete' ? null : finishReason,
+      },
+    );
+    if (!updated) throw new NotFoundError('Conversation not found.');
+    assistant = updated.message;
+
+    if (terminalStatus !== 'complete') {
+      publish(bus, WATERFLOW_TOPICS.intelligenceFailed, {
+        conversationId: options.conversationId,
+        requestId: options.requestId,
+        messageId: assistant.id,
+        code: finishReason,
+        retryable: true,
+      });
+      yield {
+        type: 'error',
+        requestId: options.requestId,
+        code: finishReason,
+        message:
+          terminalStatus === 'interrupted'
+            ? 'The reply was interrupted before completion.'
+            : 'Gemini could not complete the reply.',
+        retryable: true,
+        assistantMessage: assistant,
+        conversation: updated.conversation,
+      };
+      return;
+    }
+
+    publish(bus, WATERFLOW_TOPICS.intelligenceCompleted, {
+      conversationId: options.conversationId,
+      requestId: options.requestId,
+      messageId: assistant.id,
+      finishReason,
+      inputTokens: usage?.inputTokens ?? null,
+      outputTokens: usage?.outputTokens ?? null,
+    });
+    publish(bus, WATERFLOW_TOPICS.conversationMessageCreated, {
+      conversationId: options.conversationId,
+      messageId: assistant.id,
+      role: 'assistant',
+      requestId: options.requestId,
+    });
+
+    yield {
+      type: 'done',
+      requestId: options.requestId,
+      assistantMessage: assistant,
+      conversation: updated.conversation,
+      usage,
+      finishReason,
+    };
+  } catch (caught) {
+    const error = isProviderError(caught)
+      ? caught
+      : new IntelligenceProviderError('unavailable', { cause: caught });
+    const cancelled = error.code === 'cancelled' || options.signal?.aborted === true;
+
+    if (assistant) {
+      const updated = await repository.updateMessage(
+        options.ownerId,
+        options.conversationId,
+        assistant.id,
+        {
+          content: partial,
+          status: cancelled ? 'cancelled' : 'failed',
+          inputTokens: usage?.inputTokens ?? null,
+          outputTokens: usage?.outputTokens ?? null,
+          finishReason: cancelled ? 'cancelled' : error.code,
+          errorCode: error.code,
+        },
+      );
+      assistant = updated?.message ?? assistant;
+      if (updated) {
+        if (cancelled) {
+          publish(bus, WATERFLOW_TOPICS.intelligenceCancelled, {
+            conversationId: options.conversationId,
+            requestId: options.requestId,
+            messageId: assistant.id,
+          });
+        } else {
+          publish(bus, WATERFLOW_TOPICS.intelligenceFailed, {
+            conversationId: options.conversationId,
+            requestId: options.requestId,
+            messageId: assistant.id,
+            code: error.code,
+            retryable: error.retryable,
+          });
+        }
+        yield cancelled
+          ? {
+              type: 'cancelled',
+              requestId: options.requestId,
+              assistantMessage: assistant,
+              conversation: updated.conversation,
+            }
+          : {
+              type: 'error',
+              requestId: options.requestId,
+              code: error.code,
+              message: error.publicMessage,
+              retryable: error.retryable,
+              assistantMessage: assistant,
+              conversation: updated.conversation,
+            };
+        return;
+      }
+    }
+
+    logger.warn('intelligence.generation_failed', {
+      conversationId: options.conversationId,
+      requestId: options.requestId,
+      code: error.code,
+    });
+    yield {
+      type: 'error',
+      requestId: options.requestId,
+      code: error.code,
+      message: error.publicMessage,
+      retryable: error.retryable,
+      assistantMessage: null,
+      conversation: null,
+    };
+  } finally {
+    release();
+  }
+}
