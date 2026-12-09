@@ -1,0 +1,273 @@
+import { lookup } from 'node:dns/promises';
+
+import { getServerEnv } from '@/lib/platform/env';
+
+import { extractPage, type ExtractedPage } from './extract';
+
+export type ResearchFetcher = (input: string, init?: RequestInit) => Promise<Response>;
+export type ResearchLookup = (hostname: string) => Promise<Array<{ address: string }>>;
+
+export class ResearchFetchError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'ResearchFetchError';
+    this.code = code;
+  }
+}
+
+export interface FetchedPage extends ExtractedPage {
+  requestedUrl: string;
+  finalUrl: string;
+  contentType: string;
+  retrievedAt: string;
+  contentChars: number;
+}
+
+const ALLOWED_CONTENT_TYPES = [
+  'text/html',
+  'application/xhtml+xml',
+  'text/plain',
+  'text/markdown',
+  'application/json',
+  'application/rss+xml',
+  'application/atom+xml',
+  'application/xml',
+];
+
+function isPrivateIpv4(address: string): boolean {
+  const parts = address.split('.').map((part) => Number.parseInt(part, 10));
+  if (
+    parts.length !== 4 ||
+    parts.some((part) => !Number.isFinite(part) || part < 0 || part > 255)
+  ) {
+    return true;
+  }
+  const [a = 0, b = 0] = parts;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+}
+
+export function isPrivateAddress(address: string): boolean {
+  const clean = address.toLowerCase().replace(/%.*$/, '');
+  if (clean === '::1' || clean === '::') return true;
+  if (clean.startsWith('::ffff:')) return isPrivateIpv4(clean.slice(7));
+  if (clean.startsWith('fc') || clean.startsWith('fd')) return true;
+  if (/^fe[89ab]/.test(clean)) return true;
+  if (clean.startsWith('ff')) return true;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(clean)) return isPrivateIpv4(clean);
+  return false;
+}
+
+export function validateHttpUrl(value: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new ResearchFetchError('invalid_url', 'The source URL is not valid.');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new ResearchFetchError(
+      'unsupported_protocol',
+      'Only HTTP and HTTPS sources are allowed.',
+    );
+  }
+  if (url.username || url.password) {
+    throw new ResearchFetchError('credentials_in_url', 'Source URLs must not contain credentials.');
+  }
+  const port = url.port === '' ? (url.protocol === 'https:' ? '443' : '80') : url.port;
+  if (port !== '80' && port !== '443') {
+    throw new ResearchFetchError('unsupported_port', 'Only standard web ports are allowed.');
+  }
+  const host = url.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal' ||
+    host === '169.254.169.254'
+  ) {
+    throw new ResearchFetchError('private_network', 'Private and local addresses are blocked.');
+  }
+  if (isPrivateAddress(host)) {
+    throw new ResearchFetchError('private_network', 'Private and local addresses are blocked.');
+  }
+  return url;
+}
+
+async function assertPublicHost(url: URL, resolver: ResearchLookup): Promise<void> {
+  const addresses = await resolver(url.hostname);
+  if (addresses.length === 0) {
+    throw new ResearchFetchError('dns_failed', 'The source hostname did not resolve.');
+  }
+  if (addresses.some((entry) => isPrivateAddress(entry.address))) {
+    throw new ResearchFetchError('private_network', 'Private and local addresses are blocked.');
+  }
+}
+
+function decodeBody(bytes: Uint8Array, contentType: string): string {
+  const charset = /charset=([^;]+)/i.exec(contentType)?.[1]?.trim().toLowerCase();
+  try {
+    return new TextDecoder(charset && charset !== 'utf-8' ? charset : 'utf-8').decode(bytes);
+  } catch {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+}
+
+async function readBounded(response: Response, maxBytes: number): Promise<Uint8Array> {
+  const declared = Number(response.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new ResearchFetchError(
+      'content_too_large',
+      'The source exceeds the retrieval size limit.',
+    );
+  }
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        throw new ResearchFetchError(
+          'content_too_large',
+          'The source exceeds the retrieval size limit.',
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
+export async function fetchReadablePage(
+  input: string,
+  options: {
+    signal?: AbortSignal;
+    fetcher?: ResearchFetcher;
+    resolver?: ResearchLookup;
+    now?: () => Date;
+  } = {},
+): Promise<FetchedPage> {
+  const env = getServerEnv();
+  const fetcher = options.fetcher ?? fetch;
+  const resolver = options.resolver ?? ((hostname: string) => lookup(hostname, { all: true }));
+  const now = options.now ?? (() => new Date());
+  let current = validateHttpUrl(input);
+  let redirects = 0;
+
+  for (;;) {
+    await assertPublicHost(current, resolver);
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new Error('Source retrieval timed out.')),
+      env.A_E_RESEARCH_TIMEOUT_MS,
+    );
+    timer.unref?.();
+    const abort = () => controller.abort(options.signal?.reason);
+    options.signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const response = await fetcher(current.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          accept: 'text/html,application/xhtml+xml,text/plain,application/json;q=0.8',
+          'user-agent': 'A-E-Research/1.0 (+owner-initiated research; no crawling)',
+        },
+        signal: controller.signal,
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) {
+          throw new ResearchFetchError(
+            'redirect_invalid',
+            'The source returned an invalid redirect.',
+          );
+        }
+        redirects += 1;
+        if (redirects > env.A_E_RESEARCH_MAX_REDIRECTS) {
+          throw new ResearchFetchError('redirect_limit', 'The source redirected too many times.');
+        }
+        current = validateHttpUrl(new URL(location, current).toString());
+        continue;
+      }
+      if (!response.ok) {
+        throw new ResearchFetchError(
+          response.status === 401 || response.status === 403
+            ? 'source_access_denied'
+            : 'source_unavailable',
+          `The source returned HTTP ${response.status}.`,
+        );
+      }
+
+      const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+      if (!ALLOWED_CONTENT_TYPES.some((allowed) => contentType.includes(allowed))) {
+        throw new ResearchFetchError(
+          'unsupported_content',
+          'The source is not readable text, HTML, JSON, RSS or XML.',
+        );
+      }
+      const bytes = await readBounded(response, env.A_E_RESEARCH_MAX_PAGE_BYTES);
+      const body = decodeBody(bytes, contentType);
+      if (body.trim() === '') {
+        throw new ResearchFetchError('empty_source', 'The source contained no readable text.');
+      }
+      const extracted = extractPage({
+        url: current.toString(),
+        contentType,
+        body,
+        maxChars: env.A_E_RESEARCH_MAX_CONTENT_CHARS,
+      });
+      if (extracted.text.trim() === '') {
+        throw new ResearchFetchError('empty_source', 'The source contained no readable text.');
+      }
+      return {
+        ...extracted,
+        requestedUrl: input,
+        finalUrl: current.toString(),
+        contentType,
+        retrievedAt: now().toISOString(),
+        contentChars: extracted.text.length,
+      };
+    } catch (error) {
+      if (options.signal?.aborted) {
+        throw new ResearchFetchError('cancelled', 'Source retrieval was cancelled.', {
+          cause: error,
+        });
+      }
+      if (error instanceof ResearchFetchError) throw error;
+      if (controller.signal.aborted) {
+        throw new ResearchFetchError('timeout', 'Source retrieval timed out.', { cause: error });
+      }
+      throw new ResearchFetchError('fetch_failed', 'The source could not be retrieved.', {
+        cause: error,
+      });
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', abort);
+    }
+  }
+}

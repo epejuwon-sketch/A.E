@@ -120,6 +120,7 @@ src/
 │  │  ├─ documents/        Local text extraction, chunking and document index
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ knowledge/        Unified owner-scoped knowledge search and source registry
+│  ├─ research/         Research planning, safe retrieval, evidence, sources and reports
 │  │  ├─ tools/            Tool contract, registry, system.status tool
 │  │  ├─ integrations/     Integration catalog
 │  │  ├─ caravan/          CARAVAN HTTP client (the only channel)
@@ -132,6 +133,7 @@ src/
 Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
 Data, authentication and the conversation API: [`docs/data-and-auth.md`](docs/data-and-auth.md).
 Memory, knowledge search and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
+Research planning, evidence and reports: [`docs/research.md`](docs/research.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).
 Security posture: [`docs/security.md`](docs/security.md).
@@ -151,7 +153,9 @@ Model, timeouts, context budget, concurrency and request rate are configurable i
 Memory retrieval, document limits, attachment retention and planning bounds are configurable there too. Planning requires
 verified Gemini; without it the API reports a blocked planning state instead of inventing a plan.
 Google Drive is optional and remains honestly `unconfigured` until OAuth credentials and an
-encryption key are supplied.
+encryption key are supplied. Research is internal-only by default. External web research requires
+`A_E_SEARCH_PROVIDER=tavily` and `TAVILY_API_KEY`; until a live provider verification succeeds the
+status stays `configured_unverified` and hybrid runs are blocked rather than silently degraded.
 
 ## Design
 

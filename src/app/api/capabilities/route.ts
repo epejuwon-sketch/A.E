@@ -6,6 +6,7 @@ import { getDependencyInstaller } from '@/lib/modules/development/dependencies/i
 import { getServiceRuntime } from '@/lib/modules/development/services/docker-runtime';
 import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getResearchService } from '@/lib/modules/research';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
@@ -17,17 +18,17 @@ export async function GET(request: Request) {
   const id = requestId(request);
 
   try {
-    await requireSession();
-    const [provider, storage, development, dependency, serviceRuntime, browser] = await Promise.all(
-      [
+    const session = await requireSession();
+    const [provider, storage, development, dependency, serviceRuntime, browser, research] =
+      await Promise.all([
         getDefaultProvider().status(),
         getConversationRepository().describe(),
         getDevelopmentService().status(),
         getDependencyInstaller().status(),
         getServiceRuntime().status(),
         getBrowserService().status(),
-      ],
-    );
+        getResearchService().status(session.subject),
+      ]);
     return noStoreJson({
       capabilities: listCapabilities({
         provider,
@@ -40,6 +41,12 @@ export async function GET(request: Request) {
           serviceReady: serviceRuntime.state === 'ready',
         },
         browser: { runtimeReady: browser.state === 'ready' },
+        research: {
+          storageReady: research.storage.state === 'ready',
+          searchConfigured: research.searchProvider.configured,
+          searchVerified: research.searchProvider.verified,
+          searchAvailable: research.searchProvider.available,
+        },
       }),
       requestId: id,
     });

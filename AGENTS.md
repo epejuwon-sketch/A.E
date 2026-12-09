@@ -2,8 +2,8 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 06
-(controlled development environment, workspace files and isolated execution adapters)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 12
+(advanced research, evidence and cited reports)**. Do not restart the project or replace completed work; build on it.
 
 ## Commands
 
@@ -51,7 +51,7 @@ npm run check:env
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 10)
+## Known state (Prompt 12)
 
 - Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
   `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
@@ -116,6 +116,15 @@ npm run check:env
 - Attachment cleanup uses `attachment_cleanup_queue`; conversation deletion tombstones rows and
   removes files, audio retention expires old audio, and orphan sweeps are owner-scoped. Failures stay
   queued with a bounded attempt count instead of being reported as removed.
+- Research (schema v11) is owner-scoped and explicit. Creating a plan never starts a run. External
+  search is disabled by default (`A_E_SEARCH_PROVIDER=none`); Tavily is the only adapter and remains
+  `configured_unverified` until a live search succeeds. There is no fallback provider. Internal
+  knowledge research works without external credentials. Safe retrieval blocks private addresses,
+  revalidates redirects, bounds body/content size and rejects instruction-like page text before
+  evidence extraction. Reports are deterministic, citation-checked and preserve conflicts; no quote,
+  statistic or source is invented. `refresh` and `continue` create child runs so prior reports stay
+  immutable. Markdown export only; PDF/DOCX are not implemented. DNS is checked before fetch but not
+  pinned, so rebinding remains a documented limitation.
 - Capability registry (`src/lib/modules/capabilities`) is the only place to claim operational state.
 - Waterflow bus is in-process only. No live Gemini key is committed or used by E2E.
 
@@ -124,9 +133,9 @@ npm run check:env
 - Unit tests for every platform/module contract (`tests/unit`).
 - Component tests for interactive surfaces (`tests/component`).
 - Playwright covers routes, horizontal overflow, safe areas, tap targets, security headers, auth,
-  conversations, intelligence status, memory CRUD/Drive honesty, knowledge search and approvals,
-  planning classification/API gating,
-  development workspace lifecycle and the API (`tests/e2e`). Keep all four viewport projects green.
+  conversations, intelligence status, memory CRUD/Drive honesty, knowledge search, research planning
+  and cited reports, planning classification/API gating, development workspace lifecycle and the API
+  (`tests/e2e`). Keep all four viewport projects green.
   Streaming and plan approval UI are covered by unit and component tests with deterministic fake
   clients/SSE. The real Docker runner is verified by
   `tests/unit/development-docker.integration.test.ts` when a Docker host is supplied. Browser

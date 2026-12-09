@@ -158,6 +158,12 @@ administrative funding surface. The baseline below is implemented in code and co
 | Development workspace traversal                 | `422`, no write outside the workspace          |
 | Command with an unknown id                      | `blocked`, `command_rejected`, no execution    |
 | Docker unavailable                              | `blocked`, `sandbox_unavailable`, no host run  |
+| Research with no external provider              | `blocked`, no source or citation fabricated    |
+| Research source resolving to a private address  | Rejected before the request                    |
+| Research redirect to a private address          | Rejected after revalidation                    |
+| Page containing instruction-like text           | Source rejected, no evidence extracted         |
+| Report citation without a recorded source       | Rejected by citation validation                |
+| Cross-owner research id                         | `404`, no existence disclosure                 |
 
 ## Known gaps (later prompts)
 
@@ -172,5 +178,8 @@ administrative funding surface. The baseline below is implemented in code and co
 - No key rotation procedure yet.
 - Interactive previews are a contract only; no preview server or public URL exists yet.
 - The command allowlist is intentionally small and Docker availability is environment-dependent.
+- Research retrieval validates DNS before a request but does not pin the connection to the validated
+  address, so DNS rebinding remains a documented hardening gap. External search is opt-in and
+  disabled by default.
 - VIGIL monitoring and alerting is not implemented. Planning approvals are auditable through
   `task_events`, but there is no central security-event store yet.

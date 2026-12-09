@@ -19,6 +19,12 @@ export interface CapabilityContext {
   browser?: {
     runtimeReady: boolean;
   };
+  research?: {
+    storageReady: boolean;
+    searchConfigured: boolean;
+    searchVerified: boolean;
+    searchAvailable: boolean;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -76,6 +82,14 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const browserPlanStatus: CapabilityStatus = browserReady
     ? provider
     : context.storageReady
+      ? 'configured_unverified'
+      : 'unavailable';
+  const researchReady = context.research?.storageReady === true;
+  const researchStatus: CapabilityStatus = researchReady ? 'operational' : 'unavailable';
+  const researchSearchAvailable = context.research?.searchAvailable === true;
+  const researchSearchStatus: CapabilityStatus = researchSearchAvailable
+    ? 'operational'
+    : context.research?.searchConfigured
       ? 'configured_unverified'
       : 'unavailable';
 
@@ -1165,6 +1179,226 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       requirements: ['Embedding provider and vector store (not configured)'],
       evidence: ['tests/unit/knowledge-service.test.ts'],
       permission: 'member',
+    },
+    {
+      id: 'research.plan',
+      name: 'Research planning',
+      description:
+        'Classifies an objective, detects scope and freshness, and decomposes it into bounded questions with source expectations.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Writable research store'],
+      evidence: ['tests/unit/research-planning.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ objective, scope? }',
+      outputSchema: 'ResearchPlan',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.knowledge.search',
+      name: 'Internal knowledge research',
+      description:
+        'Searches approved memory, project context, indexed documents, Drive text and earlier conversations with provenance.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable memory and document stores'],
+      evidence: ['tests/unit/research-service.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ researchId }',
+      outputSchema: 'ResearchSource[]',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.web.search',
+      name: 'External web search',
+      description:
+        'Searches the web through an explicitly configured search provider. No provider is configured by default and there is no silent substitution.',
+      status: researchSearchStatus,
+      runnable: researchSearchAvailable,
+      provider: 'none',
+      requirements: [
+        'A_E_SEARCH_PROVIDER',
+        'TAVILY_API_KEY',
+        'Successful bounded provider verification',
+      ],
+      evidence: ['tests/unit/research-provider.test.ts', 'tests/unit/research-service.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ query, maxResults }',
+      outputSchema: 'SearchResultItem[]',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.source.retrieve',
+      name: 'Safe source retrieval',
+      description:
+        'Retrieves readable HTTP(S) pages with private-network blocking, redirect revalidation, bounded size and no script execution.',
+      status: researchSearchStatus,
+      runnable: researchSearchAvailable,
+      provider: 'internal',
+      requirements: ['Configured and verified external search provider'],
+      evidence: ['tests/unit/research-fetch.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ url }',
+      outputSchema: 'FetchedPage',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.source.assess',
+      name: 'Source assessment',
+      description:
+        'Classifies publisher type, primary/secondary status, reliability and staleness with a documented rationale. It does not claim absolute truth.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Writable research store'],
+      evidence: ['tests/unit/research-source.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ sourceId }',
+      outputSchema: 'ResearchSourceAssessment',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.evidence.extract',
+      name: 'Evidence extraction',
+      description:
+        'Extracts short exact excerpts with source provenance and never generates quotations or statistics.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Retrieved source text'],
+      evidence: ['tests/unit/research-source.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ sourceId, query }',
+      outputSchema: 'ResearchEvidenceRecord[]',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.evidence.compare',
+      name: 'Cross-source comparison',
+      description:
+        'Compares evidence for corroboration and possible conflicts while preserving both sides of a disagreement.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Evidence records from at least two independent sources'],
+      evidence: ['tests/unit/research-source.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ researchId }',
+      outputSchema: 'ResearchFindingRecord[]',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.citation.generate',
+      name: 'Grounded citations',
+      description:
+        'Builds claim-to-source citations from retrieved evidence and rejects report citations that do not map to a source.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Evidence and source records'],
+      evidence: ['tests/unit/research-report.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ researchId }',
+      outputSchema: 'ResearchCitationRecord[]',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.report.generate',
+      name: 'Research report generation',
+      description:
+        'Generates a deterministic cited report with findings, conflicts, limitations and an evidence appendix.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Writable research store'],
+      evidence: ['tests/unit/research-report.test.ts', 'tests/unit/research-service.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ researchId }',
+      outputSchema: 'ResearchReportRecord',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.report.export',
+      name: 'Research report export',
+      description:
+        'Exports the latest report as Markdown with citations preserved. PDF and DOCX are not implemented.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Generated research report'],
+      evidence: ['tests/unit/research-report.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ researchId, format: markdown }',
+      outputSchema: 'text/markdown',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.refresh',
+      name: 'Research refresh',
+      description:
+        'Creates a linked continuation run so earlier reports and citations remain unchanged.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Writable research store'],
+      evidence: ['tests/unit/research-service.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ researchId }',
+      outputSchema: 'ResearchDetail',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'research.continue',
+      name: 'Research continuation',
+      description:
+        'Creates a child investigation that reuses the prior questions and searches previous reports as internal evidence.',
+      status: researchStatus,
+      runnable: researchReady,
+      provider: 'internal',
+      requirements: ['Writable research store'],
+      evidence: ['tests/unit/research-service.test.ts'],
+      permission: 'member',
+      module: 'research',
+      inputSchema: '{ researchId }',
+      outputSchema: 'ResearchDetail',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
     },
     {
       id: 'attachments.cleanup',

@@ -16,6 +16,7 @@ import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/docume
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
 import { getPlanningService, type PlanningStatus } from '@/lib/modules/planning';
+import { getResearchService, type ResearchStatusSummary } from '@/lib/modules/research';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
 import { getBrowserService } from '@/lib/modules/browser/service';
 import type { DevelopmentStatus } from '@/lib/modules/development/types';
@@ -82,6 +83,7 @@ export default async function SettingsPage() {
     detail: 'Planning status is unavailable.',
   };
   let development: DevelopmentStatus | null = null;
+  let research: ResearchStatusSummary | null = null;
   let browserRuntimeReady = false;
   let drive: DriveStatus = {
     state: 'unconfigured',
@@ -105,6 +107,7 @@ export default async function SettingsPage() {
         planningStatus,
         developmentStatus,
         browserStatus,
+        researchStatus,
       ] = await Promise.all([
         getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
         getDriveService().status(auth.session.subject),
@@ -112,6 +115,7 @@ export default async function SettingsPage() {
         getPlanningService().status(auth.session.subject),
         getDevelopmentService().status(),
         getBrowserService().status(),
+        getResearchService().status(auth.session.subject),
       ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
@@ -120,6 +124,7 @@ export default async function SettingsPage() {
       planning = planningStatus;
       development = developmentStatus;
       browserRuntimeReady = browserStatus.state === 'ready';
+      research = researchStatus;
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -140,6 +145,14 @@ export default async function SettingsPage() {
         }
       : undefined,
     browser: { runtimeReady: browserRuntimeReady },
+    research: research
+      ? {
+          storageReady: research.storage.state === 'ready',
+          searchConfigured: research.searchProvider.configured,
+          searchVerified: research.searchProvider.verified,
+          searchAvailable: research.searchProvider.available,
+        }
+      : undefined,
   });
 
   return (
@@ -159,6 +172,64 @@ export default async function SettingsPage() {
           <p className="ae-fineprint" style={{ marginTop: 'var(--ae-space-3)' }}>
             Only provider configured. There is no silent fallback to another provider.
           </p>
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-research">
+          <h2 className="ae-section__title" id="settings-research">
+            Research
+          </h2>
+          <div className="ae-card ae-card--flush">
+            <div className="ae-rows">
+              <Row label="Research workspace">
+                <span className="ae-inline">
+                  <StatusPill tone={research?.storage.state === 'ready' ? 'positive' : 'neutral'}>
+                    {research?.storage.state === 'ready' ? 'operational' : 'unavailable'}
+                  </StatusPill>
+                  <Link href="/research" className="ae-button ae-button--sm ae-button--quiet">
+                    Open research
+                  </Link>
+                </span>
+              </Row>
+              <Row label="External search">
+                <span className="ae-inline">
+                  <StatusPill
+                    tone={
+                      research?.searchProvider.available
+                        ? 'positive'
+                        : research?.searchProvider.configured
+                          ? 'warning'
+                          : 'neutral'
+                    }
+                  >
+                    {research?.searchProvider.state.replaceAll('_', ' ') ?? 'unknown'}
+                  </StatusPill>
+                  <span className="ae-fineprint">
+                    {research?.searchProvider.detail ??
+                      'Sign in to inspect external search configuration.'}
+                  </span>
+                </span>
+              </Row>
+              <Row label="Internal knowledge research">
+                <span className="ae-inline">
+                  <StatusPill tone={research?.storage.state === 'ready' ? 'positive' : 'neutral'}>
+                    {research?.storage.state === 'ready' ? 'available' : 'unavailable'}
+                  </StatusPill>
+                  <span className="ae-fineprint">
+                    Approved memory, documents, Drive text and earlier conversations remain
+                    searchable even when external search is blocked.
+                  </span>
+                </span>
+              </Row>
+              {research ? (
+                <>
+                  <Row label="Active runs">{research.active}</Row>
+                  <Row label="Completed reports">{research.completed}</Row>
+                  <Row label="Needs review">{research.needsReview}</Row>
+                  <Row label="Blocked">{research.blocked}</Row>
+                </>
+              ) : null}
+            </div>
+          </div>
         </section>
 
         <section className="ae-section" aria-labelledby="settings-capabilities">

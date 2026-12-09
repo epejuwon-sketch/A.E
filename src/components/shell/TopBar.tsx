@@ -13,6 +13,7 @@ export function TopBar({ providerState }: { providerState: ProviderConnectionSta
   const current = navItems.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
   );
+  const pageLabel = pathname.startsWith('/research') ? 'Research' : current?.label;
 
   return (
     <header className="ae-topbar">
@@ -20,7 +21,7 @@ export function TopBar({ providerState }: { providerState: ProviderConnectionSta
         <Link href="/chat" className="ae-wordmark" aria-label="A E, go to chat">
           A E
         </Link>
-        {current ? <span className="ae-topbar__page">{current.label}</span> : null}
+        {pageLabel ? <span className="ae-topbar__page">{pageLabel}</span> : null}
       </div>
       <span
         className={`ae-pill ae-pill--${providerTone(providerState)}`}

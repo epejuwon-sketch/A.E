@@ -29,6 +29,7 @@ import { BrowserWorkflowPanel } from './BrowserWorkflowPanel';
 import { Composer } from './Composer';
 import { MarkdownMessage } from './MarkdownMessage';
 import { PlanPanel } from './PlanPanel';
+import { ResearchPanel } from './ResearchPanel';
 
 function formatTime(value: string): string {
   return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(
@@ -386,6 +387,10 @@ export function ConversationView({
   }
 
   const controlsDisabled = busy || streaming;
+  const lastUserMessage = [...messages]
+    .reverse()
+    .find((message) => message.role === 'user' && message.content.trim().length > 0);
+
   const composerStatus = !provider.usable
     ? provider.state === 'unconfigured'
       ? 'Gemini is not configured. Add the server key in Settings.'
@@ -620,6 +625,11 @@ export function ConversationView({
             initialPlan={initialPlan}
             refreshKey={planRefresh}
             notice={planNotice}
+          />
+
+          <ResearchPanel
+            conversationId={summary.id}
+            defaultObjective={lastUserMessage?.content ?? summary.title}
           />
 
           <BrowserWorkflowPanel conversationId={summary.id} />

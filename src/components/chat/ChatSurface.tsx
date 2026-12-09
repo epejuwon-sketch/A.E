@@ -77,6 +77,9 @@ export function ChatSurface({
             {storageReady ? 'Durable history' : 'Storage unavailable'}
           </span>
         </div>
+        <Link href="/research" className="ae-button ae-button--sm ae-button--quiet">
+          Research
+        </Link>
       </header>
 
       <div className="ae-chat__scroll">
@@ -108,9 +111,14 @@ export function ChatSurface({
                 ))}
               </div>
             ) : (
-              <Link href="/settings#settings-intelligence" className="ae-button ae-button--sm">
-                Open intelligence settings
-              </Link>
+              <div className="ae-inline">
+                <Link href="/settings#settings-intelligence" className="ae-button ae-button--sm">
+                  Open intelligence settings
+                </Link>
+                <Link href="/research" className="ae-button ae-button--sm ae-button--quiet">
+                  Open research
+                </Link>
+              </div>
             )}
           </div>
         </div>

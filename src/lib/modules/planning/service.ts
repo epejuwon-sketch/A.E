@@ -1,4 +1,5 @@
 import { getDriveService } from '@/lib/modules/google-drive';
+import { getResearchService } from '@/lib/modules/research';
 import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
 import {
   acquireGenerationSlot,
@@ -225,6 +226,25 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
     } catch {
       // Development execution is optional for planning; its capabilities remain unavailable.
     }
+    let research:
+      | {
+          storageReady: boolean;
+          searchConfigured: boolean;
+          searchVerified: boolean;
+          searchAvailable: boolean;
+        }
+      | undefined;
+    try {
+      const status = await getResearchService().status(ownerId);
+      research = {
+        storageReady: status.storage.state === 'ready',
+        searchConfigured: status.searchProvider.configured,
+        searchVerified: status.searchProvider.verified,
+        searchAvailable: status.searchProvider.available,
+      };
+    } catch {
+      // Research is optional for planning; its capabilities remain unavailable.
+    }
     return {
       providerStatus,
       catalogue: capabilityCatalogue({
@@ -235,6 +255,7 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
         driveConfigured,
         driveState,
         development,
+        research,
       }),
     };
   }

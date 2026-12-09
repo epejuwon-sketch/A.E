@@ -994,6 +994,237 @@ export const MIGRATIONS: readonly Migration[] = [
         ON attachment_cleanup_queue (owner_id, created_at ASC);
     `,
   },
+  {
+    version: 11,
+    name: 'research_investigations_and_evidence',
+    sql: `
+      CREATE TABLE research_projects (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        research_type TEXT NOT NULL CHECK (research_type IN (
+          'factual', 'technical', 'market', 'company', 'product', 'competitor',
+          'funding', 'scientific', 'regulatory', 'historical', 'comparative',
+          'due_diligence', 'internal_project', 'general'
+        )),
+        mode TEXT NOT NULL CHECK (mode IN ('internal', 'hybrid')),
+        status TEXT NOT NULL CHECK (status IN (
+          'draft', 'planned', 'running', 'paused', 'completed', 'failed',
+          'cancelled', 'needs_review', 'blocked', 'archived'
+        )),
+        stage TEXT NOT NULL CHECK (stage IN (
+          'created', 'planned', 'internal_knowledge', 'searching', 'retrieving',
+          'extracting', 'comparing', 'synthesizing', 'completed', 'blocked',
+          'failed', 'cancelled'
+        )),
+        scope_json TEXT NOT NULL DEFAULT '{}',
+        plan_json TEXT NOT NULL DEFAULT '{}',
+        progress_json TEXT NOT NULL DEFAULT '{}',
+        limitations_json TEXT NOT NULL DEFAULT '[]',
+        provider TEXT,
+        model TEXT,
+        search_provider TEXT,
+        parent_research_id TEXT REFERENCES research_projects (id) ON DELETE SET NULL,
+        correlation_id TEXT NOT NULL,
+        idempotency_key TEXT,
+        report_version INTEGER NOT NULL DEFAULT 0,
+        cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0, 1)),
+        error_code TEXT,
+        error_detail TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        cancelled_at TEXT,
+        archived_at TEXT,
+        deleted_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, idempotency_key)
+      );
+
+      CREATE INDEX research_projects_owner_updated_idx
+        ON research_projects (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      CREATE INDEX research_projects_owner_status_idx
+        ON research_projects (owner_id, status, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      CREATE INDEX research_projects_parent_idx
+        ON research_projects (owner_id, parent_research_id)
+        WHERE parent_research_id IS NOT NULL;
+
+      CREATE TABLE research_questions (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        question TEXT NOT NULL,
+        rationale TEXT NOT NULL,
+        source_types_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL CHECK (status IN (
+          'pending', 'searching', 'answered', 'insufficient', 'conflicting', 'skipped'
+        )),
+        answer TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (research_id, sequence)
+      );
+
+      CREATE INDEX research_questions_research_idx
+        ON research_questions (owner_id, research_id, sequence);
+
+      CREATE TABLE research_searches (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        question_id TEXT REFERENCES research_questions (id) ON DELETE SET NULL,
+        query TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'pending', 'running', 'completed', 'failed', 'cancelled'
+        )),
+        result_count INTEGER NOT NULL DEFAULT 0,
+        error_code TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX research_searches_research_idx
+        ON research_searches (owner_id, research_id, created_at);
+
+      CREATE TABLE research_sources (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        question_id TEXT REFERENCES research_questions (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN (
+          'web', 'memory', 'project', 'document', 'drive', 'conversation', 'research_report'
+        )),
+        url TEXT,
+        canonical_url TEXT,
+        title TEXT NOT NULL,
+        publisher TEXT,
+        published_at TEXT,
+        source_updated_at TEXT,
+        retrieved_at TEXT NOT NULL,
+        verification TEXT NOT NULL CHECK (verification IN (
+          'retrieved', 'search_snippet', 'owner_approved', 'owner_stated',
+          'document', 'assistant_unverified', 'internal', 'unavailable'
+        )),
+        category TEXT NOT NULL CHECK (category IN (
+          'government', 'academic', 'official', 'news', 'industry',
+          'community', 'reference', 'internal', 'unknown'
+        )),
+        primary_source INTEGER NOT NULL DEFAULT 0 CHECK (primary_source IN (0, 1)),
+        reliability TEXT NOT NULL CHECK (reliability IN (
+          'high', 'moderate', 'limited', 'unknown', 'owner_verified'
+        )),
+        staleness TEXT NOT NULL CHECK (staleness IN (
+          'fresh', 'stale', 'unknown', 'not_applicable'
+        )),
+        suspicious_content INTEGER NOT NULL DEFAULT 0 CHECK (suspicious_content IN (0, 1)),
+        assessment_json TEXT NOT NULL DEFAULT '{}',
+        excerpt TEXT NOT NULL DEFAULT '',
+        content_hash TEXT,
+        content_chars INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL CHECK (state IN ('retrieved', 'unavailable', 'rejected', 'internal')),
+        error_code TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX research_sources_research_idx
+        ON research_sources (owner_id, research_id, created_at);
+      CREATE INDEX research_sources_url_idx
+        ON research_sources (owner_id, research_id, canonical_url)
+        WHERE canonical_url IS NOT NULL;
+
+      CREATE TABLE research_evidence (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        source_id TEXT NOT NULL REFERENCES research_sources (id) ON DELETE CASCADE,
+        question_id TEXT REFERENCES research_questions (id) ON DELETE SET NULL,
+        claim TEXT NOT NULL,
+        excerpt TEXT NOT NULL,
+        location TEXT NOT NULL,
+        extraction_method TEXT NOT NULL,
+        verification_state TEXT NOT NULL CHECK (verification_state IN (
+          'unverified', 'corroborated', 'single_source', 'conflicting', 'internal'
+        )),
+        confidence TEXT NOT NULL CHECK (confidence IN ('high', 'moderate', 'low', 'unknown')),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX research_evidence_research_idx
+        ON research_evidence (owner_id, research_id, created_at);
+      CREATE INDEX research_evidence_source_idx
+        ON research_evidence (owner_id, source_id);
+
+      CREATE TABLE research_findings (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        question_id TEXT REFERENCES research_questions (id) ON DELETE SET NULL,
+        statement TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'corroborated', 'single_source', 'conflicting', 'insufficient'
+        )),
+        confidence TEXT NOT NULL CHECK (confidence IN ('high', 'moderate', 'low', 'unknown')),
+        evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+        conflict_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX research_findings_research_idx
+        ON research_findings (owner_id, research_id, created_at);
+
+      CREATE TABLE research_citations (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        evidence_id TEXT NOT NULL REFERENCES research_evidence (id) ON DELETE CASCADE,
+        source_id TEXT NOT NULL REFERENCES research_sources (id) ON DELETE CASCADE,
+        claim TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (research_id, evidence_id, source_id)
+      );
+
+      CREATE INDEX research_citations_research_idx
+        ON research_citations (owner_id, research_id, created_at);
+
+      CREATE TABLE research_reports (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        markdown TEXT NOT NULL,
+        findings_json TEXT NOT NULL DEFAULT '[]',
+        limitations_json TEXT NOT NULL DEFAULT '[]',
+        citations_json TEXT NOT NULL DEFAULT '[]',
+        generated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (research_id, version)
+      );
+
+      CREATE INDEX research_reports_research_idx
+        ON research_reports (owner_id, research_id, version DESC);
+
+      CREATE TABLE research_events (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        stage TEXT NOT NULL,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        correlation_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX research_events_research_idx
+        ON research_events (owner_id, research_id, created_at);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

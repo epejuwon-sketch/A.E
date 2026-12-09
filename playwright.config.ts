@@ -33,6 +33,7 @@ export default defineConfig({
           A_E_DEVELOPMENT_DOCKER_HOST: process.env.A_E_DEVELOPMENT_DOCKER_HOST ?? '',
           A_E_DEVELOPMENT_IMAGE: process.env.A_E_DEVELOPMENT_IMAGE ?? 'node:24-alpine',
           A_E_LOGIN_RATE_LIMIT: '200',
+          A_E_RESEARCH_RATE_LIMIT: '100',
           A_E_OWNER_PASSPHRASE_HASH:
             'scrypt$1$16384$8$1$m0Uk3VS32Tl2eAVGA0SJbA$zlggun1iCwDWw_IFHtBoviZOfbYRGgvGVzeiiCPJqsQ',
           A_E_ADMIN_PASSPHRASE_HASH:
