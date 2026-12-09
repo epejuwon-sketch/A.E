@@ -95,6 +95,17 @@ interface BrowserWorkflowRun {
   failureReason: string | null;
 }
 
+interface BrowserPlanProposal {
+  state: 'proposed' | 'blocked';
+  detail?: string;
+  description?: string;
+  steps?: Array<Record<string, unknown>>;
+  expectedOutcomes?: Array<Record<string, unknown>>;
+  provider?: string;
+  model?: string;
+  notes?: string[];
+}
+
 interface BrowserWorkflow {
   id: string;
   sessionId: string;
@@ -161,6 +172,10 @@ export function BrowserAutomationPanel({ authenticated }: { authenticated: boole
   const [page, setPage] = useState<BrowserPageSnapshot | null>(null);
   const [description, setDescription] = useState('Inspect the generated application');
   const [stepsText, setStepsText] = useState(DEFAULT_STEPS);
+  const [plannerRequest, setPlannerRequest] = useState(
+    'Test the main navigation and report broken controls',
+  );
+  const [proposal, setProposal] = useState<BrowserPlanProposal | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -271,6 +286,29 @@ export function BrowserAutomationPanel({ authenticated }: { authenticated: boole
         {},
       );
       return `Browser session ${result.session.status}.`;
+    });
+  }
+
+  async function planWorkflow() {
+    if (!selectedSession) {
+      setError('Start or select a browser session first.');
+      return;
+    }
+    if (plannerRequest.trim().length < 3) {
+      setError('Describe the browser task in at least three characters.');
+      return;
+    }
+    await run(async () => {
+      const result = await api.post<{ proposal: BrowserPlanProposal }>(
+        '/api/browser/workflows/plan',
+        { sessionId: selectedSession.id, request: plannerRequest.trim() },
+      );
+      setProposal(result.proposal);
+      if (result.proposal.state === 'blocked')
+        return result.proposal.detail ?? 'Planning is blocked.';
+      if (result.proposal.description) setDescription(result.proposal.description);
+      if (result.proposal.steps) setStepsText(JSON.stringify(result.proposal.steps, null, 2));
+      return `Gemini proposed ${result.proposal.steps?.length ?? 0} validated steps. Review the risk and create the workflow explicitly.`;
     });
   }
 
@@ -570,6 +608,53 @@ export function BrowserAutomationPanel({ authenticated }: { authenticated: boole
           Workflows
         </h4>
         <div className="ae-browser__controls">
+          <div className="ae-browser__planner">
+            <label className="ae-field">
+              <span className="ae-field__label">Ask Gemini to plan a browser workflow</span>
+              <input
+                className="ae-input"
+                value={plannerRequest}
+                onChange={(event) => setPlannerRequest(event.target.value)}
+                maxLength={1000}
+                placeholder="Test the registration flow without purchasing"
+                disabled={busy || !selectedSession}
+              />
+            </label>
+            <button
+              type="button"
+              className="ae-button ae-button--sm"
+              onClick={() => void planWorkflow()}
+              disabled={busy || !selectedSession || status?.state !== 'ready'}
+            >
+              Plan with Gemini
+            </button>
+          </div>
+          {proposal ? (
+            <div className="ae-browser__proposal" role="status">
+              {proposal.state === 'blocked' ? (
+                <p className="ae-fineprint">{proposal.detail}</p>
+              ) : (
+                <>
+                  <p>
+                    <strong>{proposal.description}</strong>
+                  </p>
+                  <p className="ae-fineprint">
+                    {proposal.steps?.length ?? 0} steps · target {selectedSession?.targetOrigin} ·
+                    risk is shown on each step and revalidated when the workflow is created.
+                  </p>
+                  <p className="ae-fineprint">
+                    Provider: {proposal.provider ?? 'gemini'} · {proposal.model ?? 'unknown model'}.
+                    No step has executed.
+                  </p>
+                  {proposal.notes?.map((note) => (
+                    <p className="ae-fineprint" key={note}>
+                      {note}
+                    </p>
+                  ))}
+                </>
+              )}
+            </div>
+          ) : null}
           <label className="ae-field">
             <span className="ae-field__label">Description</span>
             <input

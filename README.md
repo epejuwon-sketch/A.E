@@ -8,33 +8,38 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–06 of 30: the engineering foundation, durable conversations,
+This repository contains **Prompts 01–10 of 30: the engineering foundation, durable conversations,
 the live Gemini intelligence path, the personal memory / Google Drive foundation, durable task
-planning with approvals, and the controlled development environment**. The interface,
+planning with approvals, the controlled development environment, isolated previews and browser
+automation, and multimodal conversation attachments**. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
 
-| Area                                                                 | State                                                                                       |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Five-page interface (Chat, Integrations, History, Settings, CARAVAN) | Implemented, responsive, tested across four viewports                                       |
-| Gemini provider                                                      | Only provider; honest status, explicit verification, no silent fallback                     |
-| Chat sending                                                         | Verified Gemini streams Markdown replies; stop, retry and partial recovery                  |
-| Conversation history                                                 | SQLite storage, owner-scoped; create, rename, save, delete, paginate                        |
-| Authentication                                                       | Owner/admin passphrases, scrypt hashes, revocable signed sessions                           |
-| Capability registry                                                  | Every claimed capability carries status, requirements and test evidence                     |
-| Personal memory                                                      | Durable, owner-scoped, approval workflow, revisions, audit, bounded retrieval               |
-| Planning                                                             | Classification, validated multi-step plans, payload-hash approvals, task lifecycle          |
-| Execution                                                            | Approval-gated adapters for workspace files and isolated commands                           |
-| Development workspaces                                               | Owner-scoped files, hash revisions, path policy, artifact integrity                         |
-| Isolated commands                                                    | Allowlisted Docker runner, no network, read-only root, timeout and resource caps            |
-| Previews                                                             | Tokenized Docker runtimes, proxy routing, five-viewport browser verification                |
-| Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence |
-| Google Drive                                                         | OAuth foundation, encrypted tokens, honest unconfigured state; no content sync yet          |
-| Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                                 |
-| Voice, research, image generation                                    | Catalogued as planned, not implemented                                                      |
-| CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase                |
-| VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                                    |
+| Area                                                                 | State                                                                                                               |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Five-page interface (Chat, Integrations, History, Settings, CARAVAN) | Implemented, responsive, tested across four viewports                                                               |
+| Gemini provider                                                      | Only provider; honest status, explicit verification, no silent fallback                                             |
+| Chat sending                                                         | Verified Gemini streams Markdown replies; stop, retry and partial recovery                                          |
+| Conversation history                                                 | SQLite storage, owner-scoped; create, rename, save, delete, paginate                                                |
+| Authentication                                                       | Owner/admin passphrases, scrypt hashes, revocable signed sessions                                                   |
+| Capability registry                                                  | Every claimed capability carries status, requirements and test evidence                                             |
+| Personal memory                                                      | Durable, owner-scoped, approval workflow, revisions, audit, bounded retrieval                                       |
+| Planning                                                             | Classification, validated multi-step plans, payload-hash approvals, task lifecycle                                  |
+| Execution                                                            | Approval-gated adapters for workspace files and isolated commands                                                   |
+| Development workspaces                                               | Owner-scoped files, hash revisions, path policy, artifact integrity                                                 |
+| Isolated commands                                                    | Allowlisted Docker runner, no network, read-only root, timeout and resource caps                                    |
+| Previews                                                             | Tokenized Docker runtimes, proxy routing, five-viewport browser verification                                        |
+| Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence                         |
+| Google Drive                                                         | OAuth foundation, encrypted tokens, honest unconfigured state; no content sync yet                                  |
+| Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                                                         |
+| Multimodal attachments                                               | Owner-scoped image, audio and document uploads; validated signatures and bounded provider parts                     |
+| Image understanding                                                  | Gemini image input through the verified provider; bounded to two image parts per request                            |
+| Voice input and transcription                                        | Explicit microphone recording, owner-only audio storage and Gemini transcription; speech output remains unavailable |
+| Browser visual analysis                                              | Screenshot capture, owner-only attachment storage and Gemini observations; no direct file edits                     |
+| Voice output, research, image generation                             | Catalogued as planned, not implemented                                                                              |
+| CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase                                        |
+| VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                                                            |
 
 Nothing in the interface claims a capability that is not present. Where something is not connected,
 the interface says so. Without `GEMINI_API_KEY`, chat explains the missing configuration and refuses

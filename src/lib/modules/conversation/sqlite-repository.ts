@@ -238,7 +238,52 @@ export function createSqliteConversationRepository(
         )
         .all(conversationId, ownerId) as unknown as MessageRow[];
 
-      return { ...summary, messages: messages.map(toMessage) };
+      const attachmentRows = db
+        .prepare(
+          `SELECT id, kind, original_name, mime_type, size_bytes, sha256, status,
+                  extraction_state, created_at, message_id
+           FROM attachments
+           WHERE owner_id = ? AND conversation_id = ? AND message_id IS NOT NULL
+             AND deleted_at IS NULL
+           ORDER BY created_at ASC`,
+        )
+        .all(ownerId, conversationId) as unknown as Array<{
+        id: string;
+        kind: 'image' | 'audio' | 'document';
+        original_name: string;
+        mime_type: string;
+        size_bytes: number;
+        sha256: string;
+        status: 'uploaded' | 'processing' | 'processed' | 'failed' | 'removed';
+        extraction_state:
+          'not_applicable' | 'extracted' | 'provider_native' | 'unsupported' | 'failed';
+        created_at: string;
+        message_id: string;
+      }>;
+      const attachmentsByMessage = new Map<string, ConversationMessage['attachments']>();
+      for (const row of attachmentRows) {
+        const items = attachmentsByMessage.get(row.message_id) ?? [];
+        items.push({
+          id: row.id,
+          kind: row.kind,
+          name: row.original_name,
+          mimeType: row.mime_type,
+          sizeBytes: Number(row.size_bytes),
+          sha256: row.sha256,
+          status: row.status,
+          extractionState: row.extraction_state,
+          url: `/api/attachments/${row.id}`,
+          createdAt: row.created_at,
+        });
+        attachmentsByMessage.set(row.message_id, items);
+      }
+      return {
+        ...summary,
+        messages: messages.map((row) => ({
+          ...toMessage(row),
+          attachments: attachmentsByMessage.get(row.id) ?? [],
+        })),
+      };
     },
 
     async create(

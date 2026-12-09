@@ -83,6 +83,26 @@ export function ProviderVerification({ initialStatus }: { initialStatus: Provide
           </span>
         </div>
       </div>
+      {status.modalities && status.modalities.length > 0 ? (
+        <div className="ae-verification__modalities">
+          <h4 className="ae-card__title">Modalities</h4>
+          <div className="ae-rows">
+            {status.modalities.map((modality) => (
+              <div className="ae-row" key={`${modality.modality}-${modality.direction}`}>
+                <span className="ae-row__label">
+                  {modality.modality} · {modality.direction}
+                </span>
+                <span className="ae-row__value">
+                  {modality.state}
+                  {modality.available ? ' · runnable' : ' · not runnable'}
+                  {modality.formats.length > 0 ? ` · ${modality.formats.join(', ')}` : ''}
+                  {modality.limitations.length > 0 ? ` — ${modality.limitations.join(' ')}` : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {notice ? (
         <p className="ae-fineprint" role="status">
           {notice}

@@ -25,12 +25,19 @@ import {
   type MemoryService,
 } from '@/lib/modules/memory';
 
+import { getAttachmentRepository, type AttachmentRepository } from '@/lib/modules/attachments';
+
 import { buildConversationContext } from './context';
 import { IntelligenceProviderError, isProviderError } from './errors';
 import { acquireGenerationSlot } from './limits';
 import { getDefaultProvider } from './registry';
 import { buildSystemInstruction } from './system-instruction';
-import type { GenerationUsage, IntelligenceProvider, ProviderStatus } from './types';
+import type {
+  GenerationUsage,
+  IntelligenceProvider,
+  ProviderContentPart,
+  ProviderStatus,
+} from './types';
 
 const MAX_ASSISTANT_CHARS = 32_000;
 
@@ -89,6 +96,8 @@ export interface StreamAssistantOptions {
   memoryRepository?: MemoryRepository | null;
   memoryService?: MemoryService | null;
   documentRepository?: DocumentRepository | null;
+  attachmentRepository?: AttachmentRepository;
+  attachmentIds?: string[];
 }
 
 function publish(
@@ -122,6 +131,7 @@ export async function* streamAssistantReply(
     (memoryRepository ? createMemoryService({ repository: memoryRepository, bus }) : null);
   const documentRepository =
     options.documentRepository === undefined ? getDocumentRepository() : options.documentRepository;
+  const attachmentRepository = options.attachmentRepository ?? getAttachmentRepository();
 
   const initial = await repository.get(options.ownerId, options.conversationId);
   if (!initial) throw new NotFoundError('Conversation not found.');
@@ -150,6 +160,31 @@ export async function* streamAssistantReply(
   const release = acquireGenerationSlot(options.ownerId);
   let userMessage: ConversationMessage | null = null;
   let promptContent = options.content?.trim() ?? '';
+  let effectiveAttachmentIds = options.attachmentIds ?? [];
+  let attachmentParts: ProviderContentPart[] = [];
+
+  async function loadAttachmentParts(
+    ids: string[],
+    allowLinked = false,
+  ): Promise<ProviderContentPart[]> {
+    if (ids.length === 0) return [];
+    if (ids.length > getServerEnv().A_E_ATTACHMENT_MAX_PER_MESSAGE) {
+      throw new ValidationError('Too many attachments were supplied for one message.');
+    }
+    for (const attachmentId of ids) {
+      const record = await attachmentRepository.get(options.ownerId, attachmentId);
+      if (!record || record.conversationId !== options.conversationId) {
+        throw new ValidationError('An attachment is not available for this conversation.');
+      }
+      if (record.messageId && !allowLinked) {
+        throw new ValidationError('An attachment is already linked to another message.');
+      }
+    }
+    const parts = await attachmentRepository.providerParts(options.ownerId, ids, {
+      maxImageParts: getServerEnv().A_E_MULTIMODAL_MAX_IMAGE_PARTS,
+    });
+    return parts.map((entry) => entry.part);
+  }
 
   try {
     if (options.retryOf) {
@@ -165,8 +200,16 @@ export async function* streamAssistantReply(
         .at(-1);
       if (!previousUser) throw new ConflictError('The original message could not be found.');
       promptContent = previousUser.content;
+      effectiveAttachmentIds = previousUser.attachments?.map((attachment) => attachment.id) ?? [];
+      attachmentParts = await loadAttachmentParts(effectiveAttachmentIds, true);
     } else {
-      if (promptContent.length === 0) throw new ValidationError('A message cannot be empty.');
+      if (promptContent.length === 0 && effectiveAttachmentIds.length === 0) {
+        throw new ValidationError('A message or an attachment is required.');
+      }
+      if (promptContent.length === 0) {
+        promptContent = 'Describe the attached content and answer any visible request in it.';
+      }
+      attachmentParts = await loadAttachmentParts(effectiveAttachmentIds);
       const appended = await repository.appendMessage(options.ownerId, options.conversationId, {
         role: 'user',
         content: promptContent,
@@ -174,7 +217,13 @@ export async function* streamAssistantReply(
         requestId: options.requestId,
       });
       if (!appended) throw new NotFoundError('Conversation not found.');
-      userMessage = appended.message;
+      const linked = await attachmentRepository.link(
+        options.ownerId,
+        options.conversationId,
+        appended.message.id,
+        effectiveAttachmentIds,
+      );
+      userMessage = { ...appended.message, attachments: linked };
       publish(bus, WATERFLOW_TOPICS.conversationMessageCreated, {
         conversationId: options.conversationId,
         messageId: appended.message.id,
@@ -300,6 +349,17 @@ export async function* streamAssistantReply(
       maxChars: getServerEnv().GEMINI_MAX_INPUT_CHARS,
     });
     if (context.length === 0) throw new ValidationError('There is no context to send.');
+
+    if (attachmentParts.length > 0) {
+      const lastUser = [...context].reverse().find((message) => message.role === 'user');
+      if (lastUser) lastUser.parts = attachmentParts;
+      publish(bus, WATERFLOW_TOPICS.multimodalContextPrepared, {
+        conversationId: options.conversationId,
+        requestId: options.requestId,
+        attachmentCount: effectiveAttachmentIds.length,
+        partCount: attachmentParts.length,
+      });
+    }
 
     publish(bus, WATERFLOW_TOPICS.intelligenceRequested, {
       conversationId: options.conversationId,
@@ -485,6 +545,11 @@ export async function* streamAssistantReply(
       assistant = updated?.message ?? assistant;
       if (updated) {
         if (cancelled) {
+          publish(bus, WATERFLOW_TOPICS.multimodalProcessingCancelled, {
+            conversationId: options.conversationId,
+            requestId: options.requestId,
+            attachmentCount: effectiveAttachmentIds.length,
+          });
           publish(bus, WATERFLOW_TOPICS.intelligenceCancelled, {
             conversationId: options.conversationId,
             requestId: options.requestId,

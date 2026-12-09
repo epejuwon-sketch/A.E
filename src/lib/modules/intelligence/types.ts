@@ -37,6 +37,34 @@ export interface ProviderFailure {
   at: string;
 }
 
+export type ProviderModality = 'text' | 'image' | 'audio' | 'document';
+
+export type ProviderModalityDirection = 'input' | 'output';
+
+export type ProviderModalityState =
+  | 'designed'
+  | 'implemented'
+  | 'configured'
+  | 'connected'
+  | 'verified'
+  | 'runnable'
+  | 'blocked'
+  | 'unsupported';
+
+export interface ProviderModalityStatus {
+  modality: ProviderModality;
+  direction: ProviderModalityDirection;
+  state: ProviderModalityState;
+  providerSupported: boolean;
+  configured: boolean;
+  available: boolean;
+  formats: string[];
+  maxBytes: number | null;
+  maxDurationSeconds: number | null;
+  permissions: string[];
+  limitations: string[];
+}
+
 export interface ProviderStatus {
   id: ProviderId;
   displayName: string;
@@ -50,11 +78,21 @@ export interface ProviderStatus {
   checkedAt: string;
   lastVerifiedAt: string | null;
   lastFailure: ProviderFailure | null;
+  /** Honest per-modality support. Omitted only by test doubles and older fixtures. */
+  modalities?: ProviderModalityStatus[];
 }
+
+export type ProviderContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mimeType: string; data: string; name?: string }
+  | { type: 'audio'; mimeType: string; data: string; name?: string }
+  | { type: 'document'; mimeType: string; data: string; name?: string };
 
 export interface ProviderMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** Optional binary content. `content` remains the human-readable text part. */
+  parts?: ProviderContentPart[];
 }
 
 export interface GenerationUsage {

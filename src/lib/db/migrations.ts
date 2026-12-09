@@ -906,6 +906,46 @@ export const MIGRATIONS: readonly Migration[] = [
         ON browser_workflow_runs (owner_id, workflow_id, started_at DESC);
     `,
   },
+  {
+    version: 9,
+    name: 'multimodal_conversation_attachments',
+    sql: `
+      CREATE TABLE attachments (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+        message_id TEXT REFERENCES messages (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'audio', 'document')),
+        original_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+        sha256 TEXT NOT NULL,
+        storage_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'uploaded', 'processing', 'processed', 'failed', 'removed'
+        )),
+        extraction_state TEXT NOT NULL CHECK (extraction_state IN (
+          'not_applicable', 'extracted', 'provider_native', 'unsupported', 'failed'
+        )),
+        extracted_text TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        error_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX attachments_owner_conversation_idx
+        ON attachments (owner_id, conversation_id, created_at ASC)
+        WHERE deleted_at IS NULL;
+
+      CREATE INDEX attachments_message_idx
+        ON attachments (message_id)
+        WHERE message_id IS NOT NULL AND deleted_at IS NULL;
+
+      CREATE INDEX attachments_owner_idx ON attachments (owner_id);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

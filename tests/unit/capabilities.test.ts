@@ -33,6 +33,15 @@ describe('capability registry', () => {
     });
     expect(byId(capabilities, 'generation_cancellation').runnable).toBe(true);
     expect(byId(capabilities, 'conversation_persistence').runnable).toBe(true);
+    expect(byId(capabilities, 'intelligence.image.understand')).toMatchObject({
+      status: 'operational',
+      runnable: true,
+    });
+    expect(byId(capabilities, 'intelligence.audio.transcribe').runnable).toBe(true);
+    expect(byId(capabilities, 'intelligence.audio.generate')).toMatchObject({
+      status: 'unavailable',
+      runnable: false,
+    });
   });
 
   it('does not mark unverified capabilities runnable', () => {
@@ -54,6 +63,7 @@ describe('capability registry', () => {
     });
     expect(byId(capabilities, 'gemini_verification').status).toBe('unavailable');
     expect(byId(capabilities, 'conversation_context').status).toBe('unavailable');
+    expect(byId(capabilities, 'intelligence.image.understand').status).toBe('unavailable');
     expect(capabilities.every((capability) => !capability.runnable)).toBe(true);
   });
 

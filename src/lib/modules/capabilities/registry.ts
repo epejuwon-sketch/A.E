@@ -73,6 +73,11 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     : context.storageReady
       ? 'configured_unverified'
       : 'unavailable';
+  const browserPlanStatus: CapabilityStatus = browserReady
+    ? provider
+    : context.storageReady
+      ? 'configured_unverified'
+      : 'unavailable';
 
   return [
     {
@@ -1315,6 +1320,131 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       inputSchema: '{ sessionId, action, locator?, value? }',
       outputSchema: 'Action result and updated page summary',
       risk: 'high',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'intelligence.image.understand',
+      name: 'Image understanding',
+      description:
+        'Gemini can inspect owner-uploaded JPEG, PNG and WebP images through the conversation attachment pipeline.',
+      status: context.storageReady ? provider : 'unavailable',
+      runnable: context.storageReady && providerRunnable,
+      provider: 'gemini',
+      requirements: ['Verified Gemini connection', 'Owner-scoped image attachment'],
+      evidence: ['tests/unit/attachment-validation.test.ts', 'tests/unit/chat-multimodal.test.ts'],
+      permission: 'member',
+      module: 'intelligence',
+      inputSchema: 'Image attachment plus optional text request',
+      outputSchema: 'Grounded text observations',
+      risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'intelligence.audio.transcribe',
+      name: 'Audio transcription',
+      description:
+        'Gemini receives an explicitly recorded audio attachment and returns a transcript. No confidence score is invented.',
+      status: context.storageReady ? provider : 'unavailable',
+      runnable: context.storageReady && providerRunnable,
+      provider: 'gemini',
+      requirements: [
+        'Verified Gemini connection',
+        'Explicit microphone permission and recording action',
+      ],
+      evidence: ['tests/unit/chat-multimodal.test.ts'],
+      permission: 'member',
+      module: 'intelligence',
+      inputSchema: 'Audio attachment and transcription request',
+      outputSchema: 'Transcript text with provider provenance',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'intelligence.audio.generate',
+      name: 'Speech generation',
+      description:
+        'No text-to-speech model is configured. A E keeps text replies and reports voice output as blocked instead of simulating speech.',
+      status: 'unavailable',
+      runnable: false,
+      provider: 'gemini',
+      requirements: ['A configured Gemini TTS model (not configured)'],
+      evidence: ['tests/unit/gemini-modalities.test.ts'],
+      permission: 'member',
+      module: 'intelligence',
+      risk: 'low',
+      executionSupport: 'none',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'intelligence.document.extract',
+      name: 'Document extraction',
+      description:
+        'UTF-8 text documents are extracted locally with provenance. PDF and Office files are passed to Gemini as native documents without local indexing.',
+      status: documentsReady ? provider : 'unavailable',
+      runnable: documentsReady && providerRunnable,
+      provider: 'gemini',
+      requirements: ['Owner-scoped attachment', 'Verified Gemini connection for native documents'],
+      evidence: ['tests/unit/attachment-validation.test.ts', 'tests/unit/documents.test.ts'],
+      permission: 'member',
+      module: 'intelligence',
+      inputSchema: 'TXT, Markdown, CSV, JSON, PDF, DOCX, XLSX or PPTX attachment',
+      outputSchema: 'Extracted text or provider-native document analysis',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'intelligence.multimodal.context',
+      name: 'Bounded multimodal context',
+      description:
+        'Completed messages keep attachment references, and only a bounded number of image parts is sent to Gemini.',
+      status: context.storageReady ? provider : 'unavailable',
+      runnable: context.storageReady && providerRunnable,
+      provider: 'gemini',
+      requirements: ['Conversation storage', 'Verified Gemini connection'],
+      evidence: ['tests/unit/chat-multimodal.test.ts', 'tests/unit/context.test.ts'],
+      permission: 'member',
+      module: 'intelligence',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'development.visual.reference.analyse',
+      name: 'Visual reference analysis',
+      description:
+        'Analyses a reference image or browser screenshot and returns grounded observations. Implementation changes still require the existing plan and approval path.',
+      status: developmentStorage ? provider : 'unavailable',
+      runnable: developmentStorage && providerRunnable,
+      provider: 'gemini',
+      requirements: ['Verified Gemini connection', 'Owner-scoped screenshot or image'],
+      evidence: ['tests/unit/chat-multimodal.test.ts'],
+      permission: 'member',
+      module: 'development',
+      inputSchema: 'Image attachment plus implementation question',
+      outputSchema: 'Observations and suggested changes without direct file mutation',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'plan',
+    },
+    {
+      id: 'browser.workflow.plan',
+      name: 'Browser workflow planning',
+      description:
+        'Gemini proposes a browser workflow that is validated locally for target origin, locators and risk before approval.',
+      status: browserPlanStatus,
+      runnable: browserReady && providerRunnable,
+      provider: 'gemini',
+      requirements: ['Active browser session', 'Verified Gemini connection'],
+      evidence: ['tests/unit/browser-planner.test.ts'],
+      permission: 'member',
+      module: 'browser',
+      inputSchema: 'Natural-language browser task and session id',
+      outputSchema: 'Validated BrowserWorkflowDraft',
+      risk: 'medium',
       executionSupport: 'adapter',
       approvalPolicy: 'task',
     },

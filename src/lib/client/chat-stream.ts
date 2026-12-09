@@ -47,6 +47,7 @@ export type ChatStreamEvent =
 export interface SendMessageOptions {
   conversationId: string;
   content?: string;
+  attachmentIds?: string[];
   retryOf?: string;
   clientRequestId?: string;
   signal?: AbortSignal;
@@ -77,8 +78,9 @@ function parseEvent(block: string): ChatStreamEvent | null {
 /** Streams a message and reports each validated SSE event to the caller. */
 export async function streamMessage(options: SendMessageOptions): Promise<void> {
   const headers = new Headers({ accept: 'text/event-stream' });
-  const body: Record<string, string> = {};
+  const body: Record<string, string | string[]> = {};
   if (options.content !== undefined) body.content = options.content;
+  if (options.attachmentIds !== undefined) body.attachmentIds = options.attachmentIds;
   if (options.retryOf !== undefined) body.retryOf = options.retryOf;
   if (options.clientRequestId !== undefined) body.clientRequestId = options.clientRequestId;
   headers.set('content-type', 'application/json');

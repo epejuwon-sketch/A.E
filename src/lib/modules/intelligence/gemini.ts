@@ -15,6 +15,7 @@ import type {
   IntelligenceProvider,
   ProviderConnectionState,
   ProviderFailure,
+  ProviderModalityStatus,
   ProviderStatus,
   ProviderStreamEvent,
   VerifyResult,
@@ -83,6 +84,114 @@ function readUsage(value: unknown): GenerationUsage | null {
     totalTokens: readNumber(value.total_tokens),
     thoughtTokens: readNumber(value.total_thought_tokens),
   };
+}
+
+function buildModalities(
+  state: ProviderConnectionState,
+  configValue: GeminiConfig,
+): ProviderModalityStatus[] {
+  const env = getServerEnv();
+  const configured = Boolean(configValue.apiKey);
+  const live = state === 'connected';
+  const inputState = !configured ? 'implemented' : live ? 'connected' : 'configured';
+  const outputState = !configured ? 'implemented' : live ? 'connected' : 'configured';
+
+  return [
+    {
+      modality: 'text',
+      direction: 'input',
+      state: inputState,
+      providerSupported: true,
+      configured,
+      available: live,
+      formats: ['text/plain'],
+      maxBytes: env.GEMINI_MAX_INPUT_CHARS,
+      maxDurationSeconds: null,
+      permissions: [],
+      limitations: [],
+    },
+    {
+      modality: 'text',
+      direction: 'output',
+      state: outputState,
+      providerSupported: true,
+      configured,
+      available: live,
+      formats: ['text/plain', 'text/markdown'],
+      maxBytes: null,
+      maxDurationSeconds: null,
+      permissions: [],
+      limitations: [],
+    },
+    {
+      modality: 'image',
+      direction: 'input',
+      state: inputState,
+      providerSupported: true,
+      configured,
+      available: live,
+      formats: ['image/jpeg', 'image/png', 'image/webp'],
+      maxBytes: env.A_E_ATTACHMENT_MAX_IMAGE_BYTES,
+      maxDurationSeconds: null,
+      permissions: ['conversation attachment access'],
+      limitations: ['Visual interpretation can be uncertain; A E must not invent unseen detail.'],
+    },
+    {
+      modality: 'audio',
+      direction: 'input',
+      state: inputState,
+      providerSupported: true,
+      configured,
+      available: live,
+      formats: ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/webm', 'audio/mp4'],
+      maxBytes: env.A_E_ATTACHMENT_MAX_AUDIO_BYTES,
+      maxDurationSeconds: env.A_E_ATTACHMENT_MAX_AUDIO_SECONDS,
+      permissions: ['explicit browser microphone permission', 'conversation attachment access'],
+      limitations: [
+        'Audio is sent to Gemini only after an explicit recording and send action.',
+        'No confidence score is exposed unless the provider supplies one.',
+      ],
+    },
+    {
+      modality: 'document',
+      direction: 'input',
+      state: inputState,
+      providerSupported: true,
+      configured,
+      available: live,
+      formats: [
+        'application/pdf',
+        'text/plain',
+        'text/markdown',
+        'text/csv',
+        'application/json',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      ],
+      maxBytes: env.A_E_ATTACHMENT_MAX_DOCUMENT_BYTES,
+      maxDurationSeconds: null,
+      permissions: ['conversation attachment access'],
+      limitations: [
+        'Local text extraction is limited to UTF-8 text formats. PDF and Office files are sent as provider-native documents without local indexing.',
+      ],
+    },
+    {
+      modality: 'audio',
+      direction: 'output',
+      state: 'blocked',
+      providerSupported: false,
+      configured,
+      available: false,
+      formats: [],
+      maxBytes: null,
+      maxDurationSeconds: null,
+      permissions: [],
+      limitations: [
+        `Speech generation is not enabled for ${configValue.model}. No TTS model is configured, so A E does not simulate speech.`,
+      ],
+    },
+  ];
 }
 
 function statusDetail(state: ProviderConnectionState, model: string): string {
@@ -159,6 +268,7 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
     keyFingerprint: null,
   };
   let publishedState: ProviderConnectionState | null = null;
+  let publishedAudioBlocked = false;
 
   function config(): GeminiConfig {
     return { ...readConfig(), ...options.config };
@@ -203,10 +313,20 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
       checkedAt: runtimeState.checkedAt,
       lastVerifiedAt: runtimeState.lastVerifiedAt,
       lastFailure: runtimeState.lastFailure,
+      modalities: buildModalities(state, configValue),
     };
   }
 
   function publish(status: ProviderStatus): void {
+    if (!publishedAudioBlocked) {
+      publishedAudioBlocked = true;
+      void waterflow.publish(
+        createEnvelope(WATERFLOW_TOPICS.multimodalAudioOutputBlocked, 'intelligence.gemini', {
+          model: status.model,
+          reason: 'No text-to-speech model is configured.',
+        }),
+      );
+    }
     if (publishedState === status.state) return;
     publishedState = status.state;
     if (options.publishStatus) {
@@ -379,11 +499,23 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
     }
 
     const maxOutputTokens = request.maxOutputTokens ?? current.maxOutputTokens;
-    const steps = request.messages.map((message) =>
-      message.role === 'user'
-        ? { type: 'user_input', content: [{ type: 'text', text: message.content }] }
-        : { type: 'model_output', content: [{ type: 'text', text: message.content }] },
-    );
+    const steps = request.messages.map((message) => {
+      const content: Array<Record<string, unknown>> = [{ type: 'text', text: message.content }];
+      for (const part of message.parts ?? []) {
+        if (part.type === 'image') {
+          content.push({ type: 'image', mime_type: part.mimeType, data: part.data });
+        } else if (part.type === 'audio') {
+          content.push({ type: 'audio', mime_type: part.mimeType, data: part.data });
+        } else if (part.type === 'document') {
+          content.push({ type: 'document', mime_type: part.mimeType, data: part.data });
+        } else if (part.type === 'text') {
+          content.push({ type: 'text', text: part.text });
+        }
+      }
+      return message.role === 'user'
+        ? { type: 'user_input', content }
+        : { type: 'model_output', content };
+    });
 
     let usage: GenerationUsage | null = null;
     let finishReason = 'completed';

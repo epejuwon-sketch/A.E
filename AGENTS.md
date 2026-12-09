@@ -51,15 +51,15 @@ npm run check:env
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 06)
+## Known state (Prompt 10)
 
 - Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
   `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
 - Verified Gemini streams Markdown replies over SSE. Stop, retry, partial recovery and idempotency
   are implemented. Unconfigured/unverified chat returns `409` and stores nothing.
-- Conversations, messages and sessions are durable in SQLite (schema v5), together with personal
+- Conversations, messages and sessions are durable in SQLite (schema v9), together with personal
   memory, revisions, audit, document chunks, OAuth state, encrypted Drive connections, plans,
-  workspaces, file revisions and process records.
+  workspaces, file revisions, process records, browser workflows and conversation attachments.
 - Memory is owner-scoped and approval-gated. Only approved, unexpired, non-superseded records enter
   Gemini context. Pending candidates are stored and shown in Settings until approved or rejected.
 - Google Drive is an OAuth foundation only: least-privilege `drive.file`, encrypted tokens, honest
@@ -96,6 +96,12 @@ npm run check:env
   with `docker create` and attached with `docker start -a -i`; `docker run -i` can hang on this
   daemon. The runner protocol is JSON lines on stdin/stdout. Never claim a browser is connected when
   the Docker socket or Playwright image is missing; status must stay `blocked`.
+- Multimodal attachments (schema v9) are owner-scoped: images, audio and documents are validated by
+  signature, stored under `A_E_ATTACHMENTS_ROOT`, linked to a user message and sent to Gemini only
+  when the provider is verified. Images are capped at two parts per request. Text documents are
+  extracted locally with provenance; PDF and Office files are provider-native. Audio transcription
+  uses an explicit recording action. Speech output is unavailable and must stay reported as blocked.
+  Browser screenshots can be captured, stored as attachments and analysed without editing files.
 - Capability registry (`src/lib/modules/capabilities`) is the only place to claim operational state.
 - Waterflow bus is in-process only. No live Gemini key is committed or used by E2E.
 

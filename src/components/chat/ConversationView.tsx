@@ -16,6 +16,7 @@ import {
 import { ApiError, api } from '@/lib/client/api';
 import { streamMessage } from '@/lib/client/chat-stream';
 import { takePendingMessage } from '@/lib/client/pending-message';
+import type { AttachmentSummary } from '@/lib/modules/attachments';
 import type {
   ConversationDetail,
   ConversationMessage,
@@ -24,6 +25,7 @@ import type {
 import type { ProviderStatus } from '@/lib/modules/intelligence';
 import type { PlanDetail, PlanningResult } from '@/lib/modules/planning';
 
+import { BrowserWorkflowPanel } from './BrowserWorkflowPanel';
 import { Composer } from './Composer';
 import { MarkdownMessage } from './MarkdownMessage';
 import { PlanPanel } from './PlanPanel';
@@ -53,6 +55,38 @@ function stateLabel(message: ConversationMessage): string | null {
   if (message.status === 'cancelled') return 'stopped';
   if (message.status === 'interrupted') return 'interrupted';
   return 'failed';
+}
+
+function MessageAttachments({ attachments }: { attachments: AttachmentSummary[] }) {
+  if (attachments.length === 0) return null;
+  return (
+    <ul className="ae-message__attachments" aria-label="Message attachments">
+      {attachments.map((attachment) => (
+        <li className="ae-message__attachment" key={attachment.id}>
+          {attachment.kind === 'image' ? (
+            <a href={attachment.url} target="_blank" rel="noreferrer">
+              <img src={attachment.url} alt={attachment.name} loading="lazy" />
+            </a>
+          ) : attachment.kind === 'audio' ? (
+            <audio controls preload="metadata" src={attachment.url} aria-label={attachment.name}>
+              <track kind="captions" />
+            </audio>
+          ) : (
+            <a
+              className="ae-message__document"
+              href={attachment.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <span aria-hidden="true">DOC</span>
+              <span>{attachment.name}</span>
+            </a>
+          )}
+          <span className="ae-message__attachment-name">{attachment.name}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function canRetry(message: ConversationMessage): boolean {
@@ -104,7 +138,11 @@ export function ConversationView({
     }
   }
 
-  async function sendMessage(content: string, retryOf?: string): Promise<void> {
+  async function sendMessage(
+    content: string,
+    retryOf?: string,
+    attachments?: AttachmentSummary[],
+  ): Promise<void> {
     if (streamingRef.current || !provider.usable) return;
 
     const controller = new AbortController();
@@ -147,6 +185,7 @@ export function ConversationView({
         requestId,
         sequence: baseSequence,
         createdAt: new Date().toISOString(),
+        attachments,
       };
       setMessages((current) => [...current, optimisticUser, optimisticAssistant]);
     }
@@ -155,6 +194,7 @@ export function ConversationView({
       await streamMessage({
         conversationId: summary.id,
         content: retryOf ? undefined : content,
+        attachmentIds: attachments?.map((attachment) => attachment.id),
         retryOf,
         clientRequestId: requestId,
         signal: controller.signal,
@@ -516,6 +556,9 @@ export function ConversationView({
                     data-status={message.status}
                   >
                     <div className="ae-message__bubble">
+                      {message.attachments?.length ? (
+                        <MessageAttachments attachments={message.attachments} />
+                      ) : null}
                       {isAssistant ? (
                         message.content ? (
                           <MarkdownMessage content={message.content} />
@@ -579,6 +622,8 @@ export function ConversationView({
             notice={planNotice}
           />
 
+          <BrowserWorkflowPanel conversationId={summary.id} />
+
           {provider.state !== 'connected' ? (
             <p className="ae-notice" role="note">
               Gemini is {providerLabel(provider.state).toLowerCase()}. Assistant replies require a
@@ -594,7 +639,8 @@ export function ConversationView({
       <div className="ae-chat__composer">
         <div className="ae-chat__composer-inner">
           <Composer
-            onSubmit={(content) => sendMessage(content)}
+            conversationId={summary.id}
+            onSubmit={(content, attachments) => sendMessage(content, undefined, attachments)}
             onPlan={(content) => planRequest(content)}
             onStop={() => abortRef.current?.abort()}
             streaming={streaming}

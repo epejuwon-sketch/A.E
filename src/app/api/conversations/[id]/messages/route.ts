@@ -17,12 +17,13 @@ export const runtime = 'nodejs';
 
 const sendSchema = z
   .object({
-    content: z.string().trim().min(1).max(8000).optional(),
+    content: z.string().trim().max(8000).optional(),
     retryOf: z.uuid().optional(),
     clientRequestId: z.uuid().optional(),
+    attachmentIds: z.array(z.uuid()).max(8).optional(),
   })
-  .refine((value) => Boolean(value.retryOf || value.content), {
-    message: 'A message or a failed reply to retry is required.',
+  .refine((value) => Boolean(value.retryOf || value.content || value.attachmentIds?.length), {
+    message: 'A message, an attachment, or a failed reply to retry is required.',
     path: ['content'],
   });
 
@@ -105,6 +106,7 @@ export async function POST(request: Request, context: RouteContext) {
             idempotencyKey: payload.clientRequestId ?? id,
             content: payload.content,
             retryOf: payload.retryOf,
+            attachmentIds: payload.attachmentIds,
             signal: abort.signal,
             provider,
           })) {

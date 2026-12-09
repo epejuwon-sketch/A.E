@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { signIn } from './helpers';
+import { expectNoHorizontalOverflow, signIn, uniqueLabel } from './helpers';
 
 test('the shell adapts to the active viewport', async ({ page }) => {
   await signIn(page);
@@ -75,4 +75,40 @@ test('CARAVAN is restricted without an administrative session', async ({ page })
   await expect(page.getByText('Access not granted')).toBeVisible();
   await expect(page.getByText('Restricted')).toBeVisible();
   await expect(page.getByText('Funding data')).toHaveCount(0);
+});
+
+test('an image attachment stays inside the viewport and keeps phone controls tappable', async ({
+  page,
+}) => {
+  await signIn(page);
+  const created = await page.request.post('/api/conversations', {
+    data: { title: uniqueLabel('Attachment viewport') },
+  });
+  expect(created.status()).toBe(201);
+  const { conversation } = (await created.json()) as { conversation: { id: string } };
+  await page.goto(`/chat/${conversation.id}`);
+
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n0kAAAAASUVORK5CYII=',
+    'base64',
+  );
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'one-pixel.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  await expect(page.getByRole('img', { name: 'one-pixel.png' })).toBeVisible();
+  await expect(page.getByText('Text extracted')).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+
+  if ((page.viewportSize()?.width ?? 1024) < 768) {
+    const add = page.getByRole('button', { name: 'Add image, document or audio' });
+    const box = await add.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await page.getByRole('button', { name: 'Remove one-pixel.png' }).click();
+  await expect(page.getByRole('img', { name: 'one-pixel.png' })).toHaveCount(0);
 });

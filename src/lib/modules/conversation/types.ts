@@ -1,3 +1,5 @@
+import type { AttachmentSummary } from '@/lib/modules/attachments/types';
+
 export type MessageRole = 'user' | 'assistant' | 'system';
 
 export type MessageStatus = 'pending' | 'complete' | 'failed' | 'cancelled' | 'interrupted';
@@ -28,6 +30,7 @@ export interface ConversationMessage {
   errorCode?: string | null;
   sequence: number;
   createdAt: string;
+  attachments?: AttachmentSummary[];
 }
 
 export interface ConversationDetail extends ConversationSummary {
