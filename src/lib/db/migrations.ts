@@ -790,6 +790,122 @@ export const MIGRATIONS: readonly Migration[] = [
         ON development_debug_reports (owner_id, workspace_id, created_at DESC);
     `,
   },
+  {
+    version: 8,
+    name: 'isolated_browser_sessions_workflows_and_evidence',
+    sql: `
+      CREATE TABLE browser_sessions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT REFERENCES development_workspaces (id) ON DELETE SET NULL,
+        preview_id TEXT REFERENCES development_previews (id) ON DELETE SET NULL,
+        browser_type TEXT NOT NULL DEFAULT 'chromium' CHECK (browser_type = 'chromium'),
+        browser_version TEXT,
+        status TEXT NOT NULL CHECK (status IN (
+          'starting', 'ready', 'busy', 'stopped', 'expired', 'revoked', 'failed'
+        )),
+        scope TEXT NOT NULL CHECK (scope IN ('preview', 'external')),
+        target_origin TEXT NOT NULL,
+        execution_policy_json TEXT NOT NULL,
+        resource_limits_json TEXT NOT NULL,
+        runtime_identifier TEXT,
+        current_url TEXT,
+        current_title TEXT,
+        failure_reason TEXT,
+        correlation_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        stopped_at TEXT,
+        revoked_at TEXT
+      );
+
+      CREATE INDEX browser_sessions_owner_updated_idx
+        ON browser_sessions (owner_id, updated_at DESC);
+
+      CREATE INDEX browser_sessions_preview_idx
+        ON browser_sessions (owner_id, preview_id);
+
+      CREATE TABLE browser_workflows (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        session_id TEXT NOT NULL REFERENCES browser_sessions (id) ON DELETE CASCADE,
+        workspace_id TEXT REFERENCES development_workspaces (id) ON DELETE SET NULL,
+        preview_id TEXT REFERENCES development_previews (id) ON DELETE SET NULL,
+        description TEXT NOT NULL,
+        target_origin TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'draft', 'awaiting_approval', 'ready', 'running', 'passed', 'failed',
+          'partially_verified', 'blocked', 'cancelled', 'expired'
+        )),
+        risk TEXT NOT NULL CHECK (risk IN ('low', 'medium', 'high', 'critical')),
+        approval_required INTEGER NOT NULL DEFAULT 0 CHECK (approval_required IN (0, 1)),
+        timeout_ms INTEGER NOT NULL,
+        steps_json TEXT NOT NULL,
+        expected_outcomes_json TEXT NOT NULL DEFAULT '[]',
+        correlation_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        started_at TEXT,
+        completed_at TEXT
+      );
+
+      CREATE INDEX browser_workflows_owner_updated_idx
+        ON browser_workflows (owner_id, updated_at DESC);
+
+      CREATE INDEX browser_workflows_session_idx
+        ON browser_workflows (owner_id, session_id, created_at DESC);
+
+      CREATE TABLE browser_approvals (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workflow_id TEXT NOT NULL REFERENCES browser_workflows (id) ON DELETE CASCADE,
+        action TEXT NOT NULL DEFAULT 'browser.workflow.execute',
+        payload_hash TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'pending', 'approved', 'rejected', 'expired', 'consumed', 'invalidated'
+        )),
+        requested_at TEXT NOT NULL,
+        decided_at TEXT,
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT,
+        reason TEXT
+      );
+
+      CREATE INDEX browser_approvals_owner_status_idx
+        ON browser_approvals (owner_id, status, requested_at DESC);
+
+      CREATE INDEX browser_approvals_workflow_idx
+        ON browser_approvals (owner_id, workflow_id);
+
+      CREATE TABLE browser_workflow_runs (
+        id TEXT PRIMARY KEY,
+        workflow_id TEXT NOT NULL REFERENCES browser_workflows (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        session_id TEXT NOT NULL REFERENCES browser_sessions (id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN (
+          'running', 'passed', 'failed', 'partially_verified', 'blocked', 'cancelled', 'expired'
+        )),
+        started_at TEXT NOT NULL,
+        completed_at TEXT,
+        step_results_json TEXT NOT NULL DEFAULT '[]',
+        assertions_json TEXT NOT NULL DEFAULT '[]',
+        console_json TEXT NOT NULL DEFAULT '[]',
+        network_json TEXT NOT NULL DEFAULT '[]',
+        page_errors_json TEXT NOT NULL DEFAULT '[]',
+        accessibility_json TEXT NOT NULL DEFAULT '[]',
+        evidence_json TEXT NOT NULL DEFAULT '[]',
+        final_url TEXT,
+        final_title TEXT,
+        failure_reason TEXT,
+        correlation_id TEXT NOT NULL
+      );
+
+      CREATE INDEX browser_workflow_runs_owner_idx
+        ON browser_workflow_runs (owner_id, workflow_id, started_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

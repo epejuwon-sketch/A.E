@@ -2377,3 +2377,130 @@ html[data-motion='reduced'] *::after {
 .ae-project .ae-list li {
   overflow-wrap: anywhere;
 }
+
+/* Browser automation */
+.ae-browser {
+  display: grid;
+  gap: var(--ae-space-4);
+}
+
+.ae-browser__status {
+  margin-top: var(--ae-space-2);
+}
+
+.ae-browser__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--ae-space-3);
+}
+
+.ae-browser__controls .ae-field {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.ae-browser__steps {
+  flex-basis: 100%;
+}
+
+.ae-textarea {
+  min-height: 10rem;
+  resize: vertical;
+  font-family: var(--ae-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--ae-text-xs, 0.75rem);
+  line-height: 1.5;
+}
+
+.ae-browser__grid {
+  display: grid;
+  gap: var(--ae-space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 760px) {
+  .ae-browser__grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+}
+
+.ae-browser__title {
+  margin: 0 0 var(--ae-space-2);
+  font-family: var(--ae-font-display, inherit);
+  font-size: var(--ae-text-sm, 0.875rem);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ae-text-muted, #a1a1aa);
+}
+
+.ae-browser__list {
+  display: grid;
+  gap: var(--ae-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ae-browser__item {
+  display: grid;
+  width: 100%;
+  gap: var(--ae-space-1);
+  padding: var(--ae-space-3);
+  border: 1px solid var(--ae-border, rgba(255, 255, 255, 0.12));
+  border-radius: var(--ae-radius-md, 0.75rem);
+  background: var(--ae-surface-1, rgba(255, 255, 255, 0.03));
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ae-browser__item:hover,
+.ae-browser__item--active {
+  border-color: var(--ae-border-strong, rgba(255, 255, 255, 0.3));
+  background: var(--ae-surface-2, rgba(255, 255, 255, 0.06));
+}
+
+.ae-browser__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  margin-top: var(--ae-space-3);
+}
+
+.ae-browser__page,
+.ae-browser__evidence,
+.ae-browser__run {
+  display: grid;
+  gap: var(--ae-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ae-browser__shots {
+  display: grid;
+  gap: var(--ae-space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+}
+
+.ae-browser__shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ae-border, rgba(255, 255, 255, 0.12));
+  border-radius: var(--ae-radius-sm, 0.5rem);
+  background: #000;
+}
+
+.ae-browser__run details {
+  margin-top: var(--ae-space-2);
+}
+
+.ae-browser__run summary {
+  cursor: pointer;
+  color: var(--ae-text-muted, #a1a1aa);
+}
+
+.ae-mono {
+  font-family: var(--ae-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--ae-text-xs, 0.75rem);
+}

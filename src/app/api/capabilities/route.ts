@@ -4,6 +4,7 @@ import { getConversationRepository } from '@/lib/modules/conversation';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
 import { getDependencyInstaller } from '@/lib/modules/development/dependencies/installer';
 import { getServiceRuntime } from '@/lib/modules/development/services/docker-runtime';
+import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
@@ -17,13 +18,16 @@ export async function GET(request: Request) {
 
   try {
     await requireSession();
-    const [provider, storage, development, dependency, serviceRuntime] = await Promise.all([
-      getDefaultProvider().status(),
-      getConversationRepository().describe(),
-      getDevelopmentService().status(),
-      getDependencyInstaller().status(),
-      getServiceRuntime().status(),
-    ]);
+    const [provider, storage, development, dependency, serviceRuntime, browser] = await Promise.all(
+      [
+        getDefaultProvider().status(),
+        getConversationRepository().describe(),
+        getDevelopmentService().status(),
+        getDependencyInstaller().status(),
+        getServiceRuntime().status(),
+        getBrowserService().status(),
+      ],
+    );
     return noStoreJson({
       capabilities: listCapabilities({
         provider,
@@ -35,6 +39,7 @@ export async function GET(request: Request) {
           dependencyReady: dependency.state === 'ready',
           serviceReady: serviceRuntime.state === 'ready',
         },
+        browser: { runtimeReady: browser.state === 'ready' },
       }),
       requestId: id,
     });

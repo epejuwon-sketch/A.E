@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { SessionControls } from '@/components/auth/SessionControls';
 import { MemoryManager } from '@/components/settings/MemoryManager';
 import { WorkspaceManager } from '@/components/settings/WorkspaceManager';
+import { BrowserAutomationPanel } from '@/components/settings/BrowserAutomationPanel';
 import { MotionPreference } from '@/components/settings/MotionPreference';
 import { ProviderVerification } from '@/components/settings/ProviderVerification';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -16,6 +17,7 @@ import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
 import { getPlanningService, type PlanningStatus } from '@/lib/modules/planning';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
+import { getBrowserService } from '@/lib/modules/browser/service';
 import type { DevelopmentStatus } from '@/lib/modules/development/types';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
@@ -80,6 +82,7 @@ export default async function SettingsPage() {
     detail: 'Planning status is unavailable.',
   };
   let development: DevelopmentStatus | null = null;
+  let browserRuntimeReady = false;
   let drive: DriveStatus = {
     state: 'unconfigured',
     configured: false,
@@ -95,20 +98,28 @@ export default async function SettingsPage() {
   };
   if (auth.session) {
     try {
-      const [memoryList, driveStatus, documentList, planningStatus, developmentStatus] =
-        await Promise.all([
-          getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
-          getDriveService().status(auth.session.subject),
-          getDocumentRepository().list(auth.session.subject, 100),
-          getPlanningService().status(auth.session.subject),
-          getDevelopmentService().status(),
-        ]);
+      const [
+        memoryList,
+        driveStatus,
+        documentList,
+        planningStatus,
+        developmentStatus,
+        browserStatus,
+      ] = await Promise.all([
+        getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
+        getDriveService().status(auth.session.subject),
+        getDocumentRepository().list(auth.session.subject, 100),
+        getPlanningService().status(auth.session.subject),
+        getDevelopmentService().status(),
+        getBrowserService().status(),
+      ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
       drive = driveStatus;
       documents = documentList.items;
       planning = planningStatus;
       development = developmentStatus;
+      browserRuntimeReady = browserStatus.state === 'ready';
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -128,6 +139,7 @@ export default async function SettingsPage() {
           previewState: development.preview.state,
         }
       : undefined,
+    browser: { runtimeReady: browserRuntimeReady },
   });
 
   return (
@@ -227,6 +239,18 @@ export default async function SettingsPage() {
             Docker runtime and only through an approved plan task.
           </p>
           <WorkspaceManager authenticated={Boolean(auth.session)} />
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-browser">
+          <h2 className="ae-section__title" id="settings-browser">
+            Browser automation
+          </h2>
+          <p className="ae-fineprint" style={{ marginBottom: 'var(--ae-space-3)' }}>
+            Browser sessions are isolated in Docker, owner-scoped and restricted to the selected
+            preview. Read-only inspection is immediate. Consequential actions require a fresh
+            approval bound to the exact workflow payload.
+          </p>
+          <BrowserAutomationPanel authenticated={Boolean(auth.session)} />
         </section>
 
         <section className="ae-section" aria-labelledby="settings-memory">

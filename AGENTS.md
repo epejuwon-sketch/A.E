@@ -90,6 +90,12 @@ npm run check:env
 - Docker integration test is skipped unless `A_E_DEVELOPMENT_DOCKER_HOST` is set. Local Docker in
   this workspace requires `sudo -n dockerd ... --host unix:///tmp/ae-docker.sock` and a permissive
   socket, then `node:24-alpine`.
+- Browser automation (schema v8) is owner-scoped: isolated Docker Chromium sessions, origin/path
+  policy, accessible-locator interactions, bounded page inspection, approval-hash-bound workflows,
+  synthetic evidence with SHA-256 hashes and owner-only evidence reads. Docker sessions are created
+  with `docker create` and attached with `docker start -a -i`; `docker run -i` can hang on this
+  daemon. The runner protocol is JSON lines on stdin/stdout. Never claim a browser is connected when
+  the Docker socket or Playwright image is missing; status must stay `blocked`.
 - Capability registry (`src/lib/modules/capabilities`) is the only place to claim operational state.
 - Waterflow bus is in-process only. No live Gemini key is committed or used by E2E.
 
@@ -102,6 +108,9 @@ npm run check:env
   development workspace lifecycle and the API (`tests/e2e`). Keep all four viewport projects green.
   Streaming and plan approval UI are covered by unit and component tests with deterministic fake
   clients/SSE. The real Docker runner is verified by
-  `tests/unit/development-docker.integration.test.ts` when a Docker host is supplied.
+  `tests/unit/development-docker.integration.test.ts` when a Docker host is supplied. Browser
+  automation has policy/session/workflow/planner unit tests plus a real Chromium runner test
+  (`tests/unit/browser-runner.test.ts`) and a fake-Docker command-protocol test
+  (`tests/unit/browser-docker-runtime.test.ts`).
 - E2E uses an in-memory database and test-only passphrases from `playwright.config.ts`. Never put a
   real passphrase hash there.

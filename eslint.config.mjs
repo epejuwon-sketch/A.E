@@ -24,7 +24,11 @@ export default tseslint.config(
       globals: { ...globals.browser, ...globals.node },
       parserOptions: {
         projectService: {
-          allowDefaultProject: ['*.config.mjs', 'scripts/*.mjs'],
+          allowDefaultProject: [
+            '*.config.mjs',
+            'scripts/*.mjs',
+            'src/lib/modules/browser/runtime/*.mjs',
+          ],
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -53,6 +57,10 @@ export default tseslint.config(
       eqeqeq: ['error', 'always'],
       'prefer-const': 'error',
     },
+  },
+  {
+    files: ['src/lib/modules/browser/runtime/*.mjs'],
+    ...tseslint.configs.disableTypeChecked,
   },
   {
     files: ['scripts/**/*.mjs'],
