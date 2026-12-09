@@ -3,6 +3,7 @@ import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
 import { getDriveService } from '@/lib/modules/google-drive';
 import { getGoogleIntegrationService } from '@/lib/modules/google';
+import { CLOUD_OPERATIONS, getGoogleCloudService } from '@/lib/modules/google-cloud';
 import { getPersonalService, PERSONAL_OPERATIONS } from '@/lib/modules/google-personal';
 import { getWorkspaceService, WorkspaceError } from '@/lib/modules/google-workspace';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
@@ -36,6 +37,7 @@ export interface JobHandlerDependencies {
   memory?: ReturnType<typeof getMemoryService>;
   drive?: ReturnType<typeof getDriveService>;
   google?: ReturnType<typeof getGoogleIntegrationService>;
+  cloud?: ReturnType<typeof getGoogleCloudService>;
   workspace?: ReturnType<typeof getWorkspaceService>;
   personal?: ReturnType<typeof getPersonalService>;
   development?: ReturnType<typeof getDevelopmentService>;
@@ -113,6 +115,27 @@ function requirePersonalApproval(job: {
   }
 }
 
+const CLOUD_APPROVAL_JOBS = new Set(
+  CLOUD_OPERATIONS.filter((operation) => operation.approvalRequired).map(
+    (operation) => operation.operation,
+  ),
+);
+
+function requireCloudApproval(job: {
+  jobType: string;
+  approvalRequired: boolean;
+  approvalStatus: string;
+}): void {
+  if (!CLOUD_APPROVAL_JOBS.has(job.jobType)) return;
+  if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+    throw new JobExecutionError(
+      'approval_required',
+      'This Google Cloud mutation requires explicit owner approval for its exact payload.',
+      false,
+    );
+  }
+}
+
 const PERSONAL_JOB_OPERATIONS = PERSONAL_OPERATIONS.map((operation) => ({
   jobType: operation.operation,
   operation: operation.operation,
@@ -147,6 +170,7 @@ export function createJobHandlers(
     memory: dependencies.memory ?? getMemoryService(),
     drive: dependencies.drive ?? getDriveService(),
     google: dependencies.google ?? getGoogleIntegrationService(),
+    cloud: dependencies.cloud ?? getGoogleCloudService(),
     workspace: dependencies.workspace ?? getWorkspaceService(),
     personal: dependencies.personal ?? getPersonalService(),
     development: dependencies.development ?? getDevelopmentService(),
@@ -243,9 +267,63 @@ export function createJobHandlers(
     },
   }));
 
+  const cloudHandlers: JobHandler[] = CLOUD_OPERATIONS.map((entry) => ({
+    jobType: entry.operation,
+    async execute({ ownerId, job }) {
+      requireCloudApproval(job);
+      try {
+        const result = await deps.cloud!.execute(ownerId, entry.operation, record(job.payload), {
+          idempotencyKey: workspaceKey(job),
+        });
+        if (entry.mutating) {
+          await notify(deps, {
+            ownerId,
+            category: 'job',
+            priority: result.verified ? 'normal' : 'high',
+            title: result.verified
+              ? 'Approved Cloud change verified'
+              : 'Cloud change needs verification',
+            message: result.detail,
+            relatedJobId: job.id,
+            actionHref: '/integrations',
+            dedupeKey: `job:${job.id}:cloud`,
+            metadata: { operation: entry.operation, verified: result.verified },
+          });
+        }
+        return {
+          status: 'completed',
+          summary: result.detail,
+          output: {
+            ...result.output,
+            resourceId: result.resourceId,
+            resourceUrl: result.resourceUrl,
+            verified: result.verified,
+          },
+          externalState: entry.mutating
+            ? result.verified
+              ? 'confirmed'
+              : 'unknown'
+            : 'not_attempted',
+        };
+      } catch (error) {
+        if (entry.mutating) {
+          throw new JobExecutionError(
+            'cloud_mutation_failed',
+            error instanceof WorkspaceError
+              ? error.publicMessage
+              : 'The Cloud operation did not complete. Check provider state before retrying.',
+            false,
+          );
+        }
+        workspaceFailure(error);
+      }
+    },
+  }));
+
   const handlers: JobHandler[] = [
     personalBriefingHandler,
     ...personalHandlers,
+    ...cloudHandlers,
     {
       jobType: 'reminder.deliver',
       async execute({ ownerId, job }) {

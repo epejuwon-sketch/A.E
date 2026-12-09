@@ -203,3 +203,14 @@ contacts. Both reuse the Google OAuth connection but request their own scopes an
 provider adapters. The service exposes reads directly and routes all external changes through the
 job registry and execution gateway. Calendar and task IDs are provider-owned; A E stores no shadow
 calendar or task database.
+
+## Google Cloud boundary
+
+`src/lib/modules/google-cloud` owns project discovery, resource inspection, Cloud Run, Cloud
+Storage, Cloud Build, Cloud Monitoring, Cloud Logging, IAM, billing, Firebase, Firestore, Hosting and
+bounded deployment investigations. Reads use the owner OAuth connection. Mutations use a separate
+server-only service account and are durable jobs with exact-payload approval. The module never
+changes IAM, billing, public access or security rules. Status is scope-based; `verified` requires a
+real provider call. A project allowlist, when configured, is checked before any project-scoped
+provider request, filters the project list, and verifies bucket-to-project membership. Provider evidence is separated from inference in incident investigations.
+See [`google-cloud.md`](google-cloud.md).

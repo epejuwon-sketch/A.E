@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import { GoogleCloudPanel } from '@/components/integrations/GoogleCloudPanel';
 import { GoogleIntegrationHub } from '@/components/integrations/GoogleIntegrationHub';
 import { GooglePersonalPanel } from '@/components/integrations/GooglePersonalPanel';
 import { GoogleWorkspacePanel } from '@/components/integrations/GoogleWorkspacePanel';
@@ -9,6 +10,11 @@ import { integrationCatalog } from '@/lib/modules/integrations';
 import type { IntegrationCategory, IntegrationStatus } from '@/lib/modules/integrations';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
+import {
+  getGoogleCloudService,
+  CLOUD_OPERATIONS,
+  type CloudStatus,
+} from '@/lib/modules/google-cloud';
 import { getPageAuth } from '@/lib/identity/page-auth';
 import { getGoogleIntegrationService, type GoogleIntegrationStatus } from '@/lib/modules/google';
 import {
@@ -59,25 +65,37 @@ export default async function IntegrationsPage({
   let workspaceJobs: JobRecord[] = [];
   let personalStatus: PersonalStatus | null = null;
   let personalJobs: JobRecord[] = [];
+  let cloudStatus: CloudStatus | null = null;
+  let cloudJobs: JobRecord[] = [];
   if (auth.session?.subject === OWNER_ID) {
     try {
-      [googleStatus, workspaceStatus, personalStatus] = await Promise.all([
+      [googleStatus, workspaceStatus, personalStatus, cloudStatus] = await Promise.all([
         getGoogleIntegrationService().status(auth.session.subject),
         getWorkspaceService().status(auth.session.subject),
         getPersonalService().status(auth.session.subject),
+        getGoogleCloudService().status(auth.session.subject),
       ]);
       const jobs = await getJobService().listJobs(auth.session.subject, { limit: 100, offset: 0 });
       const personalTypes = new Set(PERSONAL_OPERATIONS.map((entry) => entry.operation));
+      const cloudTypes = new Set(CLOUD_OPERATIONS.map((entry) => entry.operation));
       workspaceJobs = jobs.items
-        .filter((job) => job.jobType.startsWith('google.') && !personalTypes.has(job.jobType))
+        .filter(
+          (job) =>
+            job.jobType.startsWith('google.') &&
+            !personalTypes.has(job.jobType) &&
+            !cloudTypes.has(job.jobType),
+        )
         .slice(0, 20);
       personalJobs = jobs.items.filter((job) => personalTypes.has(job.jobType)).slice(0, 20);
+      cloudJobs = jobs.items.filter((job) => cloudTypes.has(job.jobType)).slice(0, 20);
     } catch {
       googleStatus = null;
       workspaceStatus = null;
       workspaceJobs = [];
       personalStatus = null;
       personalJobs = [];
+      cloudStatus = null;
+      cloudJobs = [];
     }
   }
   const googleParam = typeof params.google === 'string' ? params.google : null;
@@ -163,6 +181,10 @@ export default async function IntegrationsPage({
 
         {personalStatus ? (
           <GooglePersonalPanel initialStatus={personalStatus} initialJobs={personalJobs} />
+        ) : null}
+
+        {cloudStatus ? (
+          <GoogleCloudPanel initialStatus={cloudStatus} initialJobs={cloudJobs} />
         ) : null}
 
         {googleStatus ? (

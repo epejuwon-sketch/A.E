@@ -165,6 +165,14 @@ const envSchema = z.object({
   GOOGLE_OAUTH_CLIENT_ID: optionalString(8),
   GOOGLE_OAUTH_CLIENT_SECRET: optionalString(8),
   GOOGLE_OAUTH_REDIRECT_URI: z.preprocess(emptyToUndefined, z.url().optional()),
+  GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON: optionalString(32),
+  GOOGLE_CLOUD_PROJECT_ALLOWLIST: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9](,[a-z][a-z0-9-]{4,28}[a-z0-9])*$/)
+      .optional(),
+  ),
   CARAVAN_API_BASE_URL: z.preprocess(emptyToUndefined, z.url().optional()),
   CARAVAN_API_TOKEN: optionalString(8),
   A_E_ALLOW_DEV_SESSION: flag,

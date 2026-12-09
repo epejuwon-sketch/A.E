@@ -630,7 +630,7 @@ export function createJobService(options: JobServiceOptions = {}): JobService {
       if (!dependency)
         throw new ValidationError(`Dependency ${dependencyId} was not found for this owner.`);
     }
-    const approvalRequired = input.approvalRequired ?? type.approvalPolicy === 'required';
+    const approvalRequired = type.approvalPolicy === 'required' || input.approvalRequired === true;
     const record: NewJobRecord = {
       id: crypto.randomUUID(),
       jobType: type.id,
@@ -913,7 +913,7 @@ export function createJobService(options: JobServiceOptions = {}): JobService {
         priority: input.priority ?? 50,
         maxRetries: input.maxRetries ?? type.defaultMaxRetries,
         timeoutMs: input.timeoutMs ?? type.defaultTimeoutMs,
-        approvalRequired: input.approvalRequired ?? type.approvalPolicy === 'required',
+        approvalRequired: type.approvalPolicy === 'required' || input.approvalRequired === true,
         notifyOn: input.notifyOn ?? 'always',
         createdAt: at.toISOString(),
       };

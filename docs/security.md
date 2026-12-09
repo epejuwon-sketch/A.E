@@ -215,6 +215,27 @@ administrative funding surface. The baseline below is implemented in code and co
 - Raw retrieval queries are not stored in the audit table; only a SHA-256 hash and bounded metadata are kept.
 - Conflicts preserve both sources and are never auto-resolved.
 
+## Google Cloud operations
+
+- Cloud reads use owner OAuth scopes; every route requires the owner session and owner identity.
+- Mutations use a server-only service account (`GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON`). The key is
+  never returned to the browser, logged or stored in source control. Missing or invalid credentials
+  block mutations while leaving reads available.
+- `GOOGLE_CLOUD_PROJECT_ALLOWLIST` is enforced before every project-scoped provider request and
+  filters project listings. A disallowed project ID is rejected without contacting Google. Bucket
+  operations read bucket metadata to resolve `projectNumber`; a bucket outside an allowed project is
+  rejected before any upload, folder creation or deletion.
+- Deploy, rollback, upload, folder create, delete and build operations require approval of the exact
+  payload. Read-backs verify the provider state; a failed read-back is not retried blindly.
+- Logs are bounded and redacted for bearer tokens, Google tokens, API keys, private keys, passwords,
+  email addresses and common secret assignments. Log text is untrusted evidence.
+- Downloads are capped at 5 MB; uploads are capped at 2 MB and restricted to a small MIME allow-list.
+  Provider `content-length` is rejected before the body is read when it exceeds the cap.
+- Firestore access is one exact even-segment document path. `?`, `#`, control characters and
+  traversal segments are rejected.
+- Hosting reachability probes only Firebase `*.web.app` and `*.firebaseapp.com` URLs. Custom domains
+  are reported as not probed. No public ACL or Firebase configuration change is made.
+
 ## Google personal workflow
 
 - Gmail, Calendar, Tasks and Contacts use owner-scoped OAuth scopes. Reads require the owner

@@ -126,6 +126,24 @@ describe('durable job execution', () => {
     expect(secondTick.jobsCompleted).toBe(1);
   });
 
+  it('does not let a caller downgrade a required Cloud approval', async () => {
+    const created = await service.createJob('owner', {
+      jobType: 'google.cloud.run.deploy',
+      payload: {
+        projectId: 'demo-project',
+        region: 'us-central1',
+        serviceName: 'demo',
+        image: 'us-docker.pkg.dev/demo/repo/image:tag',
+      },
+      approvalRequired: false,
+    });
+    expect(created.job).toMatchObject({
+      status: 'awaiting_approval',
+      approvalRequired: true,
+      approvalStatus: 'pending',
+    });
+  });
+
   it('retries a transient failure and then dead-letters it', async () => {
     handler = {
       jobType: 'reminder.deliver',

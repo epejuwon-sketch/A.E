@@ -178,3 +178,14 @@ npm run check:env
   never invent a date/time, and never send or disclose automatically. Attachment downloads are
   bounded to 2 MB and a matching signature allow-list. Briefings name unavailable sources. The
   capability registry and job registry use the same `google.*` ids; keep them in sync.
+
+- Google Cloud (Prompt 20) lives in `src/lib/modules/google-cloud`. Reads use owner OAuth scopes;
+  mutations use a server-only service account and exact-payload approval. The project allowlist is
+  checked before every project-scoped provider call; bucket operations resolve bucket metadata and
+  reject buckets outside allowed projects. Cloud Run deploy/rollback, Storage writes/deletes, folder
+  creation and Cloud Build creation are durable jobs with zero automatic retries on failure. A
+  deployment is verified only by a ready-revision read-back; a build is never reported as a
+  deployment. IAM, billing, public access and security rules are read-only. Logs are redacted and
+  bounded; Firestore document reads are one exact path at a time. Keep Cloud operation ids in
+  `catalog.ts`, `jobs/cloud-jobs.ts`, the capability registry, planning and job handlers in sync.
+  Never add a default Cloud region or assume a project is allowed.

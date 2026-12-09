@@ -62,9 +62,17 @@ describe('Google service catalogue', () => {
     expect(drive?.implementationState).toBe('implemented');
     expect(maps?.implementationState).toBe('not_implemented');
     expect(
-      googleServiceCatalog.filter((service) => service.implementationState === 'contract_only')
+      googleServiceCatalog.filter((service) => service.implementationState === 'implemented')
         .length,
     ).toBeGreaterThan(10);
+    expect(
+      googleServiceCatalog.filter((service) => service.implementationState === 'contract_only')
+        .length,
+    ).toBeGreaterThan(0);
+    expect(
+      googleServiceCatalog.filter((service) => service.implementationState === 'not_implemented')
+        .length,
+    ).toBeGreaterThan(0);
   });
 });
 

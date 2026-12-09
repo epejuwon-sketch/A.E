@@ -4437,3 +4437,19 @@ html[data-motion='reduced'] *::after {
       'time';
   }
 }
+
+.ae-personal__result {
+  margin: 0.75rem 0 0;
+  padding: 0.9rem;
+  max-height: 22rem;
+  overflow: auto;
+  border: 1px solid var(--ae-border);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-raised);
+  color: var(--ae-text-muted);
+  font-family: var(--ae-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -135,6 +135,12 @@ Copy `.env.example` to `.env.local` for development. Never commit real values.
   `calendar.calendarlist.readonly`, `calendar.events`, `calendar.events.freebusy`, `tasks` and
   `contacts`. A missing API or scope keeps the service blocked; OAuth consent alone is not
   verification. See [`google-personal.md`](google-personal.md).
+- Google Cloud reads use the same OAuth client with `cloud-platform.read-only`,
+  `run.readonly`, `devstorage.read_only`, `monitoring.read`, `logging.read`,
+  `firebase.readonly` and `cloud-billing.readonly`. Enable the APIs you intend to inspect. Mutations require
+  `GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON`; a missing or invalid key blocks mutations,
+  not reads. `GOOGLE_CLOUD_PROJECT_ALLOWLIST` is optional and, when set, is enforced before any
+  provider call. See [`google-cloud.md`](google-cloud.md).
 - Planning requires verified Gemini. A missing or unverified key produces an honest blocked response,
   not a fabricated plan or a fallback provider.
 - Development file operations require the workspace storage tables to be migrated and the workspace

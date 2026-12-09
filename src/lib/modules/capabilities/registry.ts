@@ -1,5 +1,6 @@
 import type { ProviderStatus } from '@/lib/modules/intelligence';
 
+import { CLOUD_OPERATIONS, CLOUD_SERVICES } from '@/lib/modules/google-cloud/catalog';
 import { PERSONAL_OPERATIONS, personalServiceById } from '@/lib/modules/google-personal/catalog';
 
 import type { CapabilityRecord, CapabilityStatus } from './types';
@@ -19,6 +20,12 @@ export interface CapabilityContext {
   personal?: {
     readyServiceIds?: string[];
     verifiedServiceIds?: string[];
+  };
+  cloud?: {
+    readyServiceIds?: string[];
+    verifiedServiceIds?: string[];
+    readyOperationIds?: string[];
+    operationsCredentialConfigured?: boolean;
   };
   development?: {
     storageReady: boolean;
@@ -72,6 +79,8 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const workspaceVerified = new Set(context.workspace?.verifiedServiceIds ?? []);
   const personalReady = new Set(context.personal?.readyServiceIds ?? []);
   const personalVerified = new Set(context.personal?.verifiedServiceIds ?? []);
+  const cloudReadyOperations = new Set(context.cloud?.readyOperationIds ?? []);
+  const cloudVerifiedServices = new Set(context.cloud?.verifiedServiceIds ?? []);
   const memoryStatus: CapabilityStatus = memoryReady ? 'operational' : 'unavailable';
   const planningStatus: CapabilityStatus = context.storageReady ? 'operational' : 'unavailable';
   const developmentStorage = context.development?.storageReady === true;
@@ -2682,6 +2691,45 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
         inputSchema: 'Operation-specific Google personal input',
         outputSchema: 'PersonalOperationResult with verified provider state',
         risk,
+        executionSupport: 'adapter',
+        approvalPolicy: operation.approvalRequired ? 'task' : 'none',
+      };
+    }),
+    ...CLOUD_OPERATIONS.map((operation): CapabilityRecord => {
+      const service = CLOUD_SERVICES.find((entry) => entry.id === operation.serviceId);
+      const ready = cloudReadyOperations.has(operation.operation);
+      const verified = !operation.mutating && cloudVerifiedServices.has(operation.serviceId);
+      const readableName = operation.operation
+        .replace(/^google\.(cloud|firebase)\./, '')
+        .split('.')
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
+      return {
+        id: operation.operation,
+        name: `Cloud: ${readableName}`,
+        description: operation.description,
+        status: ready ? (verified ? 'operational' : 'configured_unverified') : 'unavailable',
+        runnable: ready,
+        provider: 'google',
+        requirements: [
+          ...(service?.requiredApis ?? []),
+          ...(operation.mutating
+            ? [
+                'Google Cloud operations service account',
+                'Explicit owner approval for the exact payload',
+              ]
+            : ['Google Cloud OAuth read scope']),
+        ],
+        evidence: [
+          'tests/unit/google-cloud-service.test.ts',
+          'tests/unit/google-cloud-adapters.test.ts',
+          'tests/unit/google-cloud-jobs.test.ts',
+        ],
+        permission: 'member',
+        module: 'google-cloud',
+        inputSchema: 'Operation-specific Google Cloud input',
+        outputSchema: 'CloudOperationResult with provider read-back evidence',
+        risk: operation.risk,
         executionSupport: 'adapter',
         approvalPolicy: operation.approvalRequired ? 'task' : 'none',
       };

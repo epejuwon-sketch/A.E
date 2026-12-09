@@ -263,6 +263,9 @@ export const WATERFLOW_TOPICS = {
   googlePersonalOperationCompleted: 'google.personal.operation.completed',
   googlePersonalOperationFailed: 'google.personal.operation.failed',
   googlePersonalBriefingCreated: 'google.personal.briefing.created',
+  googleCloudOperationCompleted: 'google.cloud.operation.completed',
+  googleCloudOperationFailed: 'google.cloud.operation.failed',
+  googleCloudVerificationCompleted: 'google.cloud.verification.completed',
 } as const;
 
 export type WaterflowTopic = (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS];

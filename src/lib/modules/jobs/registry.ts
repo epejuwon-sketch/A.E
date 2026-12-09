@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { NOTIFICATION_CATEGORIES } from '@/lib/modules/notifications/types';
 import { ValidationError } from '@/lib/platform/errors';
 
+import { CLOUD_JOB_TYPES } from './cloud-jobs';
 import { PERSONAL_JOB_TYPES } from './personal-jobs';
 import type { RegisteredJobType, RegisteredJobTypeSummary } from './types';
 
@@ -627,6 +628,7 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
     payloadSchema: workspaceVerifySchema,
   }),
   ...PERSONAL_JOB_TYPES,
+  ...CLOUD_JOB_TYPES,
 ] as const;
 
 const byId = new Map(REGISTERED_JOB_TYPES.map((type) => [type.id, type]));
