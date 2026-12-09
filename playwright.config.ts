@@ -35,6 +35,7 @@ export default defineConfig({
           A_E_LOGIN_RATE_LIMIT: '200',
           A_E_JOBS_WORKER: 'off',
           A_E_RESEARCH_RATE_LIMIT: '100',
+          A_E_SKILLFORGE_RATE_LIMIT: '120',
           A_E_OWNER_USERNAME: 'e2e-owner',
           A_E_OWNER_EMAIL: 'owner@e2e.test',
           A_E_OWNER_DISPLAY_NAME: 'E2E Owner',

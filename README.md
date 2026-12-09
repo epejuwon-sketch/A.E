@@ -8,11 +8,11 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–16 of 30: the completed core foundation**, including durable
+This repository contains **Prompts 01–22 of 30: the completed core foundation and post-core feature expansion**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
 automation, multimodal attachments, research and investigations, contextual knowledge
-intelligence, the owner account experience, and the unified Google ecosystem integration hub. The interface,
+intelligence, the owner account experience, the unified Google ecosystem integration hub, and controlled Skillforge capability development. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -46,7 +46,8 @@ and the interface never claims a connection until a live verification succeeds.
 | Voice output, image generation                                       | Catalogued as planned, not implemented                                                                                             |
 | CARAVAN                                                              | Admin-gated route and API client; no database access; live CARAVAN check not performed                                             |
 | Waterflow                                                            | In-process typed event bus implemented and tested; durable transport is later                                                      |
-| VIGIL, SKILLFORGE                                                    | Roadmap boundaries only; not implemented in the core baseline                                                                      |
+| SKILLFORGE                                                           | Owner-only skill manifests, gap discovery, validation, exact approvals, bounded runtime and audit history                          |
+| VIGIL                                                                | Roadmap boundary only; dedicated monitoring is a later prompt                                                                      |
 
 Nothing in the interface claims a capability that is not present. Where something is not connected,
 the interface says so. Without `GEMINI_API_KEY`, chat explains the missing configuration and refuses
@@ -148,6 +149,7 @@ Operational Drive, Docs, Sheets, Slides and Forms integration: [`docs/google-wor
 Gmail, Calendar, Tasks, Contacts, approvals and briefings: [`docs/google-personal.md`](docs/google-personal.md).
 Google Cloud, Firebase, IAM/billing reads and approved Cloud mutations: [`docs/google-cloud.md`](docs/google-cloud.md).
 YouTube, GA4, Search Console, Ads, Maps, reports and approved digital mutations: [`docs/google-digital.md`](docs/google-digital.md).
+Skill manifests, gap discovery, controlled creation, validation, approvals and bounded execution: [`docs/skillforge.md`](docs/skillforge.md).
 
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).

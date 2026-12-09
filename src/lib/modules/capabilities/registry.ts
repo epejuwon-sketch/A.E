@@ -1,4 +1,5 @@
 import type { ProviderStatus } from '@/lib/modules/intelligence';
+import type { SkillCapabilitySummary } from '@/lib/modules/skillforge/catalog';
 
 import { CLOUD_OPERATIONS, CLOUD_SERVICES } from '@/lib/modules/google-cloud/catalog';
 import { DIGITAL_OPERATIONS } from '@/lib/modules/google-digital/catalog';
@@ -61,6 +62,9 @@ export interface CapabilityContext {
     semanticOperational?: boolean;
     relationshipsReady?: boolean;
     contextReady?: boolean;
+  };
+  skills?: {
+    records?: SkillCapabilitySummary[];
   };
 }
 
@@ -2803,7 +2807,26 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     },
   ];
 
-  return records.map((record) => {
+  const skillRecords: CapabilityRecord[] = (context.skills?.records ?? []).map((skill) => ({
+    id: skill.id,
+    name: skill.name,
+    description: skill.description,
+    status: skill.status,
+    runnable: skill.runnable,
+    provider: 'internal',
+    requirements: ['Active Skillforge version', 'Passed validation', 'Owner approval'],
+    evidence: ['tests/unit/skillforge-service.test.ts'],
+    permission: 'admin',
+    module: 'skillforge',
+    inputSchema: 'Skill manifest input schema',
+    outputSchema: 'Skill manifest output schema',
+    risk: skill.risk,
+    executionSupport: 'adapter',
+    approvalPolicy: skill.approvalPolicy,
+    verification: 'unit',
+  }));
+
+  return [...records, ...skillRecords].map((record) => {
     const evidence = record.evidence.join(' ');
     return {
       ...record,

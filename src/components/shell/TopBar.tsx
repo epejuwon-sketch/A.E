@@ -21,7 +21,11 @@ export function TopBar({
   const current = navItems.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
   );
-  const pageLabel = pathname.startsWith('/research') ? 'Research' : current?.label;
+  const pageLabel = pathname.startsWith('/research')
+    ? 'Research'
+    : pathname.startsWith('/skillforge')
+      ? 'SKILLFORGE'
+      : current?.label;
 
   return (
     <header className="ae-topbar">

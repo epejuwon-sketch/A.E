@@ -17,6 +17,7 @@ import {
 import { getPersonalService, personalCapabilityContext } from '@/lib/modules/google-personal';
 import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { getResearchService } from '@/lib/modules/research';
+import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
@@ -44,6 +45,7 @@ export async function GET(request: Request) {
       personalStatus,
       cloudStatus,
       digitalStatus,
+      skillContext,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -59,6 +61,9 @@ export async function GET(request: Request) {
       getPersonalService().status(session.subject),
       getGoogleCloudService().status(session.subject),
       getGoogleDigitalService().status(session.subject),
+      getSkillforgeService()
+        .capabilityContext(session.subject)
+        .catch(() => null),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
@@ -92,6 +97,7 @@ export async function GET(request: Request) {
                 ? 'error'
                 : 'disabled',
         },
+        ...(skillContext ? { skills: skillContext } : {}),
         knowledge: {
           semanticState: knowledge.state,
           semanticOperational: knowledge.operational,

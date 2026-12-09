@@ -35,6 +35,7 @@ import { getJobService } from '@/lib/modules/jobs';
 import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
 import { getPlanningService, type PlanningStatus } from '@/lib/modules/planning';
 import { getResearchService, type ResearchStatusSummary } from '@/lib/modules/research';
+import { getSkillforgeService, skillNeedsProvider } from '@/lib/modules/skillforge';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
 import { getBrowserService } from '@/lib/modules/browser/service';
 import type { DevelopmentStatus } from '@/lib/modules/development/types';
@@ -103,6 +104,7 @@ export default async function SettingsPage() {
   };
   let development: DevelopmentStatus | null = null;
   let research: ResearchStatusSummary | null = null;
+  let skills: Awaited<ReturnType<ReturnType<typeof getSkillforgeService>['status']>> | null = null;
   let browserRuntimeReady = false;
   let ownerProfile: OwnerProfile | null = null;
   let ownerSessions: OwnerSessionView[] = [];
@@ -179,6 +181,11 @@ export default async function SettingsPage() {
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
+    try {
+      skills = await getSkillforgeService().status(auth.session.subject);
+    } catch {
+      // Skillforge remains unavailable without taking the other settings surfaces down.
+    }
   }
 
   if (auth.session?.subject === OWNER_ID) {
@@ -208,6 +215,44 @@ export default async function SettingsPage() {
     ...(personalContext ? { personal: personalContext } : {}),
     ...(cloudContext ? { cloud: cloudContext } : {}),
     ...(digitalContext ? { digital: digitalContext } : {}),
+    ...(skills
+      ? {
+          skills: {
+            records: skills.activeSkills.map((skill) => {
+              const providerReady = !skillNeedsProvider(skill.type) || skills.provider.usable;
+              return {
+                id: skill.id,
+                name: skill.name,
+                description: skill.description,
+                status: !providerReady
+                  ? 'unavailable'
+                  : skill.health === 'healthy'
+                    ? 'operational'
+                    : skill.health === 'degraded'
+                      ? 'configured_unverified'
+                      : 'unavailable',
+                runnable: skill.runnable && providerReady,
+                version: skill.activeVersion ?? skill.latestVersion,
+                permissions: skill.permissions,
+                risk: skill.permissions.includes('financial_or_consequential')
+                  ? 'critical'
+                  : skill.permissions.some((permission) =>
+                        [
+                          'file_write',
+                          'external_api',
+                          'google_workspace',
+                          'business_system',
+                          'network',
+                        ].includes(permission),
+                      )
+                    ? 'high'
+                    : 'low',
+                approvalPolicy: 'task',
+              };
+            }),
+          },
+        }
+      : {}),
     development: development
       ? {
           storageReady: development.storage.state === 'ready',
@@ -324,6 +369,35 @@ export default async function SettingsPage() {
                   <Row label="Blocked">{research.blocked}</Row>
                 </>
               ) : null}
+            </div>
+          </div>
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-skillforge">
+          <h2 className="ae-section__title" id="settings-skillforge">
+            Skillforge
+          </h2>
+          <div className="ae-card ae-card--flush">
+            <div className="ae-rows">
+              <Row label="Skill storage">
+                <span className="ae-inline">
+                  <StatusPill tone={skills?.storage.state === 'ready' ? 'positive' : 'neutral'}>
+                    {skills?.storage.state ?? 'unavailable'}
+                  </StatusPill>
+                  <Link href="/skillforge" className="ae-button ae-button--sm ae-button--quiet">
+                    Open Skillforge
+                  </Link>
+                </span>
+              </Row>
+              <Row label="Installed skills">
+                {skills
+                  ? `${skills.counts.total} total · ${skills.counts.active} active`
+                  : 'unavailable'}
+              </Row>
+              <Row label="Awaiting approval">
+                {skills ? skills.counts.awaitingApproval : 'unavailable'}
+              </Row>
+              <Row label="Suspended">{skills ? skills.counts.suspended : 'unavailable'}</Row>
             </div>
           </div>
         </section>

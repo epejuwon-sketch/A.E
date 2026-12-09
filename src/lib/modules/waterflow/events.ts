@@ -268,6 +268,19 @@ export const WATERFLOW_TOPICS = {
   googleCloudVerificationCompleted: 'google.cloud.verification.completed',
   googleDigitalOperationCompleted: 'google.digital.operation.completed',
   googleDigitalOperationFailed: 'google.digital.operation.failed',
+  skillforgeGapDetected: 'skillforge.gap.detected',
+  skillforgeResearchStarted: 'skillforge.research.started',
+  skillforgeResearchCompleted: 'skillforge.research.completed',
+  skillforgeDraftCreated: 'skillforge.draft.created',
+  skillforgeValidationStarted: 'skillforge.validation.started',
+  skillforgeValidationCompleted: 'skillforge.validation.completed',
+  skillforgeApprovalRequired: 'skillforge.approval.required',
+  skillforgeActivated: 'skillforge.activated',
+  skillforgeExecutionStarted: 'skillforge.execution.started',
+  skillforgeExecutionCompleted: 'skillforge.execution.completed',
+  skillforgeExecutionFailed: 'skillforge.execution.failed',
+  skillforgeSuspended: 'skillforge.suspended',
+  skillforgeVersionCreated: 'skillforge.version.created',
 } as const;
 
 export type WaterflowTopic = (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS];

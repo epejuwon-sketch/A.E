@@ -180,6 +180,11 @@ operation contracts and verification; the jobs module only owns scheduling and a
 **CARAVAN status.** `GET /api/caravan/status` → session read → `requireRole(admin)` → configuration
 status from the HTTP client → `no-store` JSON. No database is contacted; none exists.
 
+**SKILLFORGE.** `POST /api/skillforge/skills` → owner session → same-origin → rate limit → manifest
+validation → draft version. Validation is explicit. Activation, rollback and execution create
+durable jobs with exact-payload approval; the handler rechecks the validation hash before activation.
+Execution routes through `executeSkillManifest`, never through generated code.
+
 ## CARAVAN separation
 
 CARAVAN owns its repository, database, runtime and deployment. A E holds a base URL and a token and
@@ -192,8 +197,8 @@ aspirational.
 
 The core baseline is complete. Prompts 16–30 add features without replacing these boundaries:
 scheduled background work, a durable Waterflow transport, autonomous plan runners, full framework
-development servers, SKILLFORGE, VIGIL monitoring, CARAVAN funding data, payments, image generation,
-voice output and deployment automation. Their boundaries exist; their implementations do not.
+development servers, VIGIL monitoring, CARAVAN funding data, payments, image generation, voice output
+and deployment automation. SKILLFORGE now has a governed implementation; the rest remain boundaries.
 
 ## Google personal boundary
 
@@ -222,3 +227,12 @@ Google Maps Platform. Reads and reports use provider evidence; mutating operatio
 with exact-payload approval. Ads requires OAuth project access and an explicit API version;
 developer tokens are optional after Google's 2026 sunset. Maps uses a server-only key header.
 See [`google-digital.md`](google-digital.md).
+
+## SKILLFORGE boundary
+
+`src/lib/modules/skillforge` owns skill manifests, versioning, gap analysis, validation evidence,
+research evidence, activation state and the bounded runtime. The capability registry exposes only
+active skills, and the planning execution gateway routes `skill.*` capabilities through the same
+approval gate as any other task. Generated code and direct API adapters stay draft-only. A manifest
+is never treated as proof that a provider is configured or an external action occurred.
+See [`skillforge.md`](skillforge.md).

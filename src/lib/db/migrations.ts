@@ -1903,6 +1903,129 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 18,
+    name: 'skillforge_skills_versions_runs_and_evidence',
+    sql: `
+      CREATE TABLE skillforge_skills (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL,
+        lifecycle_status TEXT NOT NULL,
+        active_version_id TEXT,
+        latest_version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      CREATE UNIQUE INDEX skillforge_skills_owner_name_idx
+        ON skillforge_skills (owner_id, name) WHERE deleted_at IS NULL;
+      CREATE INDEX skillforge_skills_owner_status_idx
+        ON skillforge_skills (owner_id, lifecycle_status, updated_at DESC);
+
+      CREATE TABLE skillforge_skill_versions (
+        id TEXT PRIMARY KEY,
+        skill_id TEXT NOT NULL REFERENCES skillforge_skills (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        manifest_json TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        source_json TEXT NOT NULL DEFAULT '{}',
+        provenance_json TEXT NOT NULL DEFAULT '{}',
+        permissions_json TEXT NOT NULL DEFAULT '[]',
+        validation_json TEXT NOT NULL DEFAULT '{}',
+        test_results_json TEXT NOT NULL DEFAULT '[]',
+        validation_expires_at TEXT,
+        approval_reference TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        activated_at TEXT,
+        suspended_at TEXT,
+        deprecated_at TEXT,
+        UNIQUE (skill_id, version)
+      );
+
+      CREATE INDEX skillforge_versions_skill_idx
+        ON skillforge_skill_versions (skill_id, version DESC);
+      CREATE INDEX skillforge_versions_owner_status_idx
+        ON skillforge_skill_versions (owner_id, status, updated_at DESC);
+
+      CREATE TABLE skillforge_skill_runs (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        skill_id TEXT NOT NULL REFERENCES skillforge_skills (id) ON DELETE CASCADE,
+        version_id TEXT NOT NULL REFERENCES skillforge_skill_versions (id) ON DELETE CASCADE,
+        skill_version INTEGER NOT NULL,
+        job_id TEXT,
+        plan_id TEXT,
+        task_id TEXT,
+        status TEXT NOT NULL,
+        input_json TEXT NOT NULL DEFAULT '{}',
+        output_json TEXT,
+        error_code TEXT,
+        error_detail TEXT,
+        evidence_json TEXT NOT NULL DEFAULT '{}',
+        started_at TEXT,
+        completed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX skillforge_runs_owner_idx
+        ON skillforge_skill_runs (owner_id, created_at DESC);
+      CREATE INDEX skillforge_runs_skill_idx
+        ON skillforge_skill_runs (skill_id, created_at DESC);
+
+      CREATE TABLE skillforge_gap_reports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        request_text TEXT NOT NULL,
+        result_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX skillforge_gaps_owner_idx
+        ON skillforge_gap_reports (owner_id, created_at DESC);
+
+      CREATE TABLE skillforge_research (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        skill_id TEXT NOT NULL REFERENCES skillforge_skills (id) ON DELETE CASCADE,
+        version_id TEXT NOT NULL REFERENCES skillforge_skill_versions (id) ON DELETE CASCADE,
+        research_id TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        status TEXT NOT NULL,
+        sources_json TEXT NOT NULL DEFAULT '[]',
+        specification_json TEXT NOT NULL DEFAULT '{}',
+        assumptions_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX skillforge_research_skill_idx
+        ON skillforge_research (skill_id, created_at DESC);
+
+      CREATE TABLE skillforge_events (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        skill_id TEXT NOT NULL,
+        version INTEGER,
+        event_type TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        detail_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX skillforge_events_owner_idx
+        ON skillforge_events (owner_id, created_at DESC);
+      CREATE INDEX skillforge_events_skill_idx
+        ON skillforge_events (skill_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

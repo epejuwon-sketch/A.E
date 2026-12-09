@@ -12,6 +12,7 @@ import { getMemoryService } from '@/lib/modules/memory';
 import { getNotificationService, type NotificationService } from '@/lib/modules/notifications';
 import { getPlanningService } from '@/lib/modules/planning';
 import { getResearchService } from '@/lib/modules/research';
+import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { getOutboxRepository, type OutboxRepository } from '@/lib/modules/waterflow';
 import { logger } from '@/lib/platform/logger';
 
@@ -1166,6 +1167,109 @@ export function createJobHandlers(
           output: { actionTitle },
           externalState: 'not_attempted',
         };
+      },
+    },
+    {
+      jobType: 'skillforge.skill.activate',
+      async execute({ ownerId, job }) {
+        if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+          throw new JobExecutionError(
+            'approval_required',
+            'Skill activation requires explicit owner approval for its exact version and validation.',
+            false,
+          );
+        }
+        const payload = record(job.payload);
+        const skillId = typeof payload.skillId === 'string' ? payload.skillId : '';
+        const version = Number(payload.version ?? 0);
+        try {
+          const detail = await getSkillforgeService().get(ownerId, skillId);
+          const target = detail?.versions.find((entry) => entry.version === version);
+          if (!target?.validation || target.validation.validationHash !== payload.validationHash) {
+            throw new JobExecutionError(
+              'validation_changed',
+              'The approved validation no longer matches this version. Validate again.',
+              false,
+            );
+          }
+          await getSkillforgeService().activateVersion(ownerId, skillId, version, job.id);
+          return {
+            status: 'completed',
+            summary: `Skill ${skillId} version ${version} is active.`,
+            output: { skillId, version },
+            externalState: 'not_attempted',
+          };
+        } catch (error) {
+          if (error instanceof JobExecutionError) throw error;
+          throw new JobExecutionError(
+            'skill_activation_failed',
+            error instanceof Error ? error.message : 'Skill activation failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'skillforge.skill.rollback',
+      async execute({ ownerId, job }) {
+        if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+          throw new JobExecutionError(
+            'approval_required',
+            'Skill rollback requires explicit owner approval for the exact target version.',
+            false,
+          );
+        }
+        const payload = record(job.payload);
+        const skillId = typeof payload.skillId === 'string' ? payload.skillId : '';
+        const version = Number(payload.version ?? 0);
+        try {
+          await getSkillforgeService().rollbackVersion(ownerId, skillId, version, job.id);
+          return {
+            status: 'completed',
+            summary: `Skill ${skillId} rolled back to version ${version}.`,
+            output: { skillId, version },
+            externalState: 'not_attempted',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            'skill_rollback_failed',
+            error instanceof Error ? error.message : 'Skill rollback failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'skillforge.skill.run',
+      async execute({ ownerId, job }) {
+        if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+          throw new JobExecutionError(
+            'approval_required',
+            'Skill execution requires explicit owner approval for its exact input.',
+            false,
+          );
+        }
+        const payload = record(job.payload);
+        const skillId = typeof payload.skillId === 'string' ? payload.skillId : '';
+        const version = typeof payload.version === 'number' ? payload.version : null;
+        const input = record(payload.input);
+        try {
+          const result = await getSkillforgeService().executeRun(ownerId, skillId, version, input, {
+            jobId: job.id,
+          });
+          return {
+            status: 'completed',
+            summary: `Skill ${skillId} completed with a schema-verified output.`,
+            output: result.output,
+            externalState: 'not_attempted',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            'skill_execution_failed',
+            error instanceof Error ? error.message : 'Skill execution failed.',
+            false,
+          );
+        }
       },
     },
     {

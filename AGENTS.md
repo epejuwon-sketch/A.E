@@ -204,3 +204,15 @@ npm run check:env
   upload/publish YouTube video, and never create or delete Ads campaigns. Keep operation ids in
   `google-digital/catalog.ts`, `jobs/digital-jobs.ts`, the capability registry, planning execution
   and job handlers in sync.
+
+- SKILLFORGE (Prompt 22) lives in `src/lib/modules/skillforge`. It owns owner-scoped skill
+  manifests, immutable versions, validation evidence, research evidence, gap reports and the
+  bounded runtime. Only `read_only_research` is executable; every other permission and the
+  `api_adapter`, `integration`, `development_workflow` and `code` types remain draft-only. Never
+  execute generated code in-process. Validation and approval are per version and expire. Activation,
+  rollback and execution are durable jobs with exact-payload approval; activation is only valid from
+  `awaiting_approval`, suspended or superseded versions require revalidation, and rollback only
+  restores a previously active version. Active skills appear in the capability registry and planning catalogue. Keep
+  `skillforge/catalog.ts`, `jobs/skillforge-jobs.ts`, the capability registry, planning execution
+  and handlers in sync. The UI is owner-only at `/skillforge`; the five primary navigation pages
+  remain Chat, Integrations, History, Settings and CARAVAN.

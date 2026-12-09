@@ -5,6 +5,7 @@ import { ValidationError } from '@/lib/platform/errors';
 
 import { CLOUD_JOB_TYPES } from './cloud-jobs';
 import { DIGITAL_JOB_TYPES } from './digital-jobs';
+import { SKILLFORGE_JOB_TYPES } from './skillforge-jobs';
 import { PERSONAL_JOB_TYPES } from './personal-jobs';
 import type { RegisteredJobType, RegisteredJobTypeSummary } from './types';
 
@@ -631,6 +632,7 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
   ...PERSONAL_JOB_TYPES,
   ...CLOUD_JOB_TYPES,
   ...DIGITAL_JOB_TYPES,
+  ...SKILLFORGE_JOB_TYPES,
 ] as const;
 
 const byId = new Map(REGISTERED_JOB_TYPES.map((type) => [type.id, type]));

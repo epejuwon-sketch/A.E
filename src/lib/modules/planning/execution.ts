@@ -24,6 +24,8 @@ import { createDevelopmentAdapters } from '@/lib/modules/development/adapters';
 import { createPreviewAdapters } from '@/lib/modules/development/preview/adapters';
 import { createProjectAdapters } from '@/lib/modules/development/projects/adapters';
 import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
+import { getSkillforgeService, type SkillCapabilitySummary } from '@/lib/modules/skillforge';
+import { skillCapabilityAdapter } from '@/lib/modules/skillforge/execution';
 
 export interface ExecutionAdapterContext {
   ownerId: string;
@@ -86,6 +88,7 @@ export interface ExecutionGateway {
 export interface ExecutionGatewayOptions {
   repository?: PlanRepository;
   adapters?: readonly ExecutionAdapter[];
+  dynamicAdapter?: (capabilityId: string) => ExecutionAdapter | null;
   bus?: WaterflowBus;
   now?: () => Date;
 }
@@ -167,6 +170,16 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
       } catch {
         // Google capabilities remain unavailable when the connection cannot be inspected.
       }
+      let skills:
+        | {
+            records: SkillCapabilitySummary[];
+          }
+        | undefined = undefined;
+      try {
+        skills = await getSkillforgeService().capabilityContext(ownerId);
+      } catch {
+        // Active skills remain unavailable when Skillforge storage cannot be inspected.
+      }
       const catalogue = capabilityCatalogue({
         provider,
         storageReady: storage.state === 'ready',
@@ -174,6 +187,7 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
         ...(personal ? { personal } : {}),
         ...(cloud ? { cloud } : {}),
         ...(digital ? { digital } : {}),
+        ...(skills ? { skills } : {}),
         development,
       });
       if (task.capabilities.length !== 1) {
@@ -186,7 +200,7 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
       if (!descriptor) throw new ValidationError('The task capability is not registered.');
       if (!descriptor.runnable) throw new ConflictError('The task capability is not runnable.');
 
-      const adapter = adapters.get(capabilityId);
+      const adapter = adapters.get(capabilityId) ?? options.dynamicAdapter?.(capabilityId) ?? null;
       if (!adapter) {
         throw new NotImplementedError(
           `No execution adapter is installed for ${capabilityId}. A plan is not an executed task.`,
@@ -394,6 +408,7 @@ let gateway: ExecutionGateway | null = null;
 /** Production gateway installs the development adapters; other capabilities remain uninstalled. */
 export function getExecutionGateway(): ExecutionGateway {
   gateway ??= createExecutionGateway({
+    dynamicAdapter: skillCapabilityAdapter,
     adapters: [
       ...createDevelopmentAdapters(),
       ...createPreviewAdapters(),

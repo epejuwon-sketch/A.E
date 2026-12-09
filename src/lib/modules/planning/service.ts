@@ -7,6 +7,7 @@ import {
 } from '@/lib/modules/google-digital';
 import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { getResearchService } from '@/lib/modules/research';
+import { getSkillforgeService, type SkillCapabilitySummary } from '@/lib/modules/skillforge';
 import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
 import {
   acquireGenerationSlot,
@@ -226,6 +227,11 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
     let personal: ReturnType<typeof personalCapabilityContext> | undefined;
     let cloud: ReturnType<typeof googleCloudCapabilityContext> | undefined;
     let digital: ReturnType<typeof googleDigitalCapabilityContext> | undefined;
+    let skills:
+      | {
+          records: SkillCapabilitySummary[];
+        }
+      | undefined;
     try {
       const [drive, workspaceStatus, personalStatus, cloudStatus, digitalStatus] =
         await Promise.all([
@@ -243,6 +249,11 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
       digital = googleDigitalCapabilityContext(digitalStatus);
     } catch {
       // Drive and Workspace are optional for planning; their capabilities stay unavailable.
+    }
+    try {
+      skills = await getSkillforgeService().capabilityContext(ownerId);
+    } catch {
+      // Skillforge is optional for planning; active skills stay unavailable.
     }
     const storage = await repository.describe();
     let development = { storageReady: false, commandReady: false, previewState: 'unavailable' };
@@ -288,6 +299,7 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
         ...(personal ? { personal } : {}),
         ...(cloud ? { cloud } : {}),
         ...(digital ? { digital } : {}),
+        ...(skills ? { skills } : {}),
         development,
         research,
       }),

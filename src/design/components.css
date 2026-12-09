@@ -4453,3 +4453,196 @@ html[data-motion='reduced'] *::after {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.ae-skillforge {
+  display: grid;
+  gap: var(--ae-space-4);
+  min-width: 0;
+}
+
+.ae-skillforge__summary,
+.ae-skillforge__filters,
+.ae-skillforge__form-grid,
+.ae-skillforge__actions,
+.ae-skillforge__permissions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  align-items: center;
+}
+
+.ae-skillforge__section {
+  display: grid;
+  gap: var(--ae-space-3);
+  min-width: 0;
+}
+
+.ae-skillforge__form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ae-space-3);
+}
+
+.ae-skillforge__wide {
+  min-width: 0;
+}
+
+.ae-skillforge__textarea,
+.ae-skillforge__manifest {
+  width: 100%;
+  min-width: 0;
+}
+
+.ae-skillforge__code,
+.ae-skillforge__pre {
+  font-family: var(--ae-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ae-skillforge__pre {
+  margin: 0;
+  padding: var(--ae-space-3);
+  max-height: 22rem;
+  overflow: auto;
+  border: 1px solid var(--ae-border);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-raised);
+  color: var(--ae-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.ae-skillforge__catalogue,
+.ae-skillforge__requirements,
+.ae-skillforge__versions,
+.ae-skillforge__runs,
+.ae-skillforge__events,
+.ae-skillforge__permissions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ae-skillforge__catalogue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ae-space-2);
+}
+
+.ae-skillforge__skill {
+  display: grid;
+  gap: var(--ae-space-1);
+  width: 100%;
+  min-width: 0;
+  padding: var(--ae-space-3);
+  text-align: left;
+  border: 1px solid var(--ae-border);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-raised);
+  color: var(--ae-text);
+  cursor: pointer;
+}
+
+.ae-skillforge__skill:hover,
+.ae-skillforge__skill:focus-visible,
+.ae-skillforge__skill--selected {
+  border-color: var(--ae-border-strong, var(--ae-border));
+  background: var(--ae-surface-overlay, var(--ae-surface-raised));
+}
+
+.ae-skillforge__skill-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.ae-skillforge__skill-description,
+.ae-skillforge__requirement p {
+  color: var(--ae-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ae-skillforge__requirement,
+.ae-skillforge__version,
+.ae-skillforge__runs > li,
+.ae-skillforge__events > li {
+  display: grid;
+  gap: var(--ae-space-1);
+  min-width: 0;
+  padding: var(--ae-space-3);
+  border: 1px solid var(--ae-border);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-raised);
+  overflow-wrap: anywhere;
+}
+
+.ae-skillforge__requirements,
+.ae-skillforge__versions,
+.ae-skillforge__runs,
+.ae-skillforge__events {
+  display: grid;
+  gap: var(--ae-space-2);
+}
+
+.ae-skillforge__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ae-space-4);
+  min-width: 0;
+}
+
+.ae-skillforge__grid > div {
+  display: grid;
+  gap: var(--ae-space-2);
+  align-content: start;
+  min-width: 0;
+}
+
+.ae-skillforge__gap {
+  display: grid;
+  gap: var(--ae-space-2);
+  min-width: 0;
+}
+
+.ae-skillforge__evidence {
+  display: grid;
+  gap: var(--ae-space-2);
+  min-width: 0;
+}
+
+.ae-alert--warning {
+  border-color: var(--ae-warning-border, var(--ae-border));
+  color: var(--ae-warning, var(--ae-text-muted));
+}
+
+@media (min-width: 760px) {
+  .ae-skillforge__catalogue {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ae-skillforge__form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ae-skillforge__wide {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1100px) {
+  .ae-skillforge__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ae-skillforge__skill {
+    transition:
+      border-color var(--ae-motion-fast, 120ms) ease,
+      background-color var(--ae-motion-fast, 120ms) ease;
+  }
+}
