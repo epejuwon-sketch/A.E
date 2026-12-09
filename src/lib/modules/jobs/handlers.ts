@@ -3,6 +3,7 @@ import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
 import { getDriveService } from '@/lib/modules/google-drive';
 import { getGoogleIntegrationService } from '@/lib/modules/google';
+import { getWorkspaceService, WorkspaceError } from '@/lib/modules/google-workspace';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { getMemoryService } from '@/lib/modules/memory';
 import { getNotificationService, type NotificationService } from '@/lib/modules/notifications';
@@ -34,6 +35,7 @@ export interface JobHandlerDependencies {
   memory?: ReturnType<typeof getMemoryService>;
   drive?: ReturnType<typeof getDriveService>;
   google?: ReturnType<typeof getGoogleIntegrationService>;
+  workspace?: ReturnType<typeof getWorkspaceService>;
   development?: ReturnType<typeof getDevelopmentService>;
   browser?: ReturnType<typeof getBrowserService>;
   planning?: ReturnType<typeof getPlanningService>;
@@ -48,6 +50,44 @@ function record(value: unknown): Record<string, unknown> {
 
 function block(title: string, lines: string[]): string {
   return `${title}\n${lines.length ? lines.map((line) => `• ${line}`).join('\n') : '• Nothing recorded.'}`;
+}
+
+function workspaceFailure(error: unknown): never {
+  if (error instanceof WorkspaceError) {
+    throw new JobExecutionError(error.providerCode, error.publicMessage, error.retryable);
+  }
+  throw error;
+}
+
+function workspaceKey(job: { id: string; idempotencyKey: string | null }): string {
+  return job.idempotencyKey ?? `job:${job.id}`;
+}
+
+const WORKSPACE_APPROVAL_JOBS = new Set([
+  'google.drive.upload',
+  'google.drive.organise',
+  'google.docs.create',
+  'google.docs.update',
+  'google.sheets.update',
+  'google.slides.create',
+  'google.slides.update',
+  'google.forms.create',
+  'google.forms.update',
+]);
+
+function requireWorkspaceApproval(job: {
+  jobType: string;
+  approvalRequired: boolean;
+  approvalStatus: string;
+}): void {
+  if (!WORKSPACE_APPROVAL_JOBS.has(job.jobType)) return;
+  if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+    throw new JobExecutionError(
+      'approval_required',
+      'This Google Workspace change requires explicit owner approval for its exact payload.',
+      false,
+    );
+  }
 }
 
 async function notify(
@@ -78,6 +118,7 @@ export function createJobHandlers(
     memory: dependencies.memory ?? getMemoryService(),
     drive: dependencies.drive ?? getDriveService(),
     google: dependencies.google ?? getGoogleIntegrationService(),
+    workspace: dependencies.workspace ?? getWorkspaceService(),
     development: dependencies.development ?? getDevelopmentService(),
     browser: dependencies.browser ?? getBrowserService(),
     planning: dependencies.planning ?? getPlanningService(),
@@ -384,6 +425,324 @@ export function createJobHandlers(
           output: result,
           externalState: 'confirmed',
         };
+      },
+    },
+
+    {
+      jobType: 'google.drive.search',
+      async execute({ ownerId, job }) {
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.drive.search',
+            record(job.payload),
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: result.output,
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.drive.upload',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const payload = record(job.payload);
+          const contentBase64 =
+            typeof payload.contentBase64 === 'string' ? payload.contentBase64 : '';
+          const bytes = new Uint8Array(Buffer.from(contentBase64, 'base64'));
+          const result = await deps.workspace!.uploadDriveFile(
+            ownerId,
+            {
+              name: typeof payload.name === 'string' ? payload.name : 'A E upload',
+              mimeType:
+                typeof payload.mimeType === 'string'
+                  ? payload.mimeType
+                  : 'application/octet-stream',
+              bytes,
+              ...(typeof payload.parentId === 'string' ? { parentId: payload.parentId } : {}),
+            },
+            { idempotencyKey: workspaceKey(job) },
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: { file: result.resource, reused: result.reused, verified: result.verified },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.drive.organise',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.drive.organise',
+            record(job.payload),
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: {
+              ...result.output,
+              resourceId: result.resourceId,
+              resourceUrl: result.resourceUrl,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.docs.create',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.docs.create',
+            record(job.payload),
+            { idempotencyKey: workspaceKey(job) },
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: {
+              ...result.output,
+              resourceId: result.resourceId,
+              resourceUrl: result.resourceUrl,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.docs.update',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.docs.update',
+            record(job.payload),
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: {
+              ...result.output,
+              resourceId: result.resourceId,
+              resourceUrl: result.resourceUrl,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.sheets.read',
+      async execute({ ownerId, job }) {
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.sheets.read',
+            record(job.payload),
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: result.output,
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.sheets.update',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.sheets.update',
+            record(job.payload),
+            { idempotencyKey: workspaceKey(job) },
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: {
+              ...result.output,
+              resourceId: result.resourceId,
+              resourceUrl: result.resourceUrl,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.slides.create',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.slides.create',
+            record(job.payload),
+            { idempotencyKey: workspaceKey(job) },
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: {
+              ...result.output,
+              resourceId: result.resourceId,
+              resourceUrl: result.resourceUrl,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.slides.update',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.slides.update',
+            record(job.payload),
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: {
+              ...result.output,
+              resourceId: result.resourceId,
+              resourceUrl: result.resourceUrl,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.forms.create',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.forms.create',
+            record(job.payload),
+            { idempotencyKey: workspaceKey(job) },
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: {
+              ...result.output,
+              resourceId: result.resourceId,
+              resourceUrl: result.resourceUrl,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.forms.update',
+      async execute({ ownerId, job }) {
+        requireWorkspaceApproval(job);
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.forms.update',
+            record(job.payload),
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: {
+              ...result.output,
+              resourceId: result.resourceId,
+              resourceUrl: result.resourceUrl,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.forms.responses',
+      async execute({ ownerId, job }) {
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.forms.responses',
+            record(job.payload),
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: result.output,
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
+      },
+    },
+    {
+      jobType: 'google.workspace.verify',
+      async execute({ ownerId, job }) {
+        try {
+          const result = await deps.workspace!.execute(
+            ownerId,
+            'google.workspace.verify',
+            record(job.payload),
+          );
+          return {
+            status: 'completed',
+            summary: result.detail,
+            output: result.output,
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          workspaceFailure(error);
+        }
       },
     },
     {

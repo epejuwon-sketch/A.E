@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import { GoogleIntegrationHub } from '@/components/integrations/GoogleIntegrationHub';
+import { GoogleWorkspacePanel } from '@/components/integrations/GoogleWorkspacePanel';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusPill, type StatusTone } from '@/components/ui/StatusPill';
 import { integrationCatalog } from '@/lib/modules/integrations';
@@ -9,6 +10,9 @@ import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getPageAuth } from '@/lib/identity/page-auth';
 import { getGoogleIntegrationService, type GoogleIntegrationStatus } from '@/lib/modules/google';
+import { getWorkspaceService, type WorkspaceStatus } from '@/lib/modules/google-workspace';
+import { getJobService } from '@/lib/modules/jobs';
+import type { JobRecord } from '@/lib/modules/jobs/types';
 import { OWNER_ID } from '@/lib/modules/account';
 
 export const metadata: Metadata = { title: 'Integrations' };
@@ -45,11 +49,20 @@ export default async function IntegrationsPage({
   const auth = await getPageAuth();
   const params = await searchParams;
   let googleStatus: GoogleIntegrationStatus | null = null;
+  let workspaceStatus: WorkspaceStatus | null = null;
+  let workspaceJobs: JobRecord[] = [];
   if (auth.session?.subject === OWNER_ID) {
     try {
-      googleStatus = await getGoogleIntegrationService().status(auth.session.subject);
+      [googleStatus, workspaceStatus] = await Promise.all([
+        getGoogleIntegrationService().status(auth.session.subject),
+        getWorkspaceService().status(auth.session.subject),
+      ]);
+      const jobs = await getJobService().listJobs(auth.session.subject, { limit: 100, offset: 0 });
+      workspaceJobs = jobs.items.filter((job) => job.jobType.startsWith('google.')).slice(0, 20);
     } catch {
       googleStatus = null;
+      workspaceStatus = null;
+      workspaceJobs = [];
     }
   }
   const googleParam = typeof params.google === 'string' ? params.google : null;
@@ -128,6 +141,10 @@ export default async function IntegrationsPage({
           Everything A E can reach, with the honest state of each connection. Capabilities appear
           here as they are built, not before.
         </PageHeader>
+
+        {workspaceStatus ? (
+          <GoogleWorkspacePanel initialStatus={workspaceStatus} initialJobs={workspaceJobs} />
+        ) : null}
 
         {googleStatus ? (
           <GoogleIntegrationHub initialStatus={googleStatus} connectedBanner={googleBanner} />

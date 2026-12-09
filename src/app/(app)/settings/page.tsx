@@ -24,6 +24,7 @@ import { listCapabilities } from '@/lib/modules/capabilities';
 import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getGoogleOAuthConfigView } from '@/lib/modules/google';
+import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { getJobService } from '@/lib/modules/jobs';
 import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
 import { getPlanningService, type PlanningStatus } from '@/lib/modules/planning';
@@ -110,6 +111,7 @@ export default async function SettingsPage() {
     displayNamePrefill: null,
   };
   let googleConfigured = false;
+  let workspaceContext: ReturnType<typeof workspaceCapabilityContext> | undefined;
   let drive: DriveStatus = {
     state: 'unconfigured',
     configured: false,
@@ -134,6 +136,7 @@ export default async function SettingsPage() {
         browserStatus,
         researchStatus,
         googleConfig,
+        workspaceStatus,
       ] = await Promise.all([
         getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
         getDriveService().status(auth.session.subject),
@@ -143,6 +146,7 @@ export default async function SettingsPage() {
         getBrowserService().status(),
         getResearchService().status(auth.session.subject),
         getGoogleOAuthConfigView(),
+        getWorkspaceService().status(auth.session.subject),
       ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
@@ -153,6 +157,7 @@ export default async function SettingsPage() {
       browserRuntimeReady = browserStatus.state === 'ready';
       research = researchStatus;
       googleConfigured = googleConfig.configured;
+      workspaceContext = workspaceCapabilityContext(workspaceStatus);
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -181,6 +186,7 @@ export default async function SettingsPage() {
     driveConfigured: drive.configured,
     driveState: drive.state,
     googleConfigured,
+    ...(workspaceContext ? { workspace: workspaceContext } : {}),
     development: development
       ? {
           storageReady: development.storage.state === 'ready',

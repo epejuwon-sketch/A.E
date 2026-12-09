@@ -25,7 +25,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Conversation history                                                 | SQLite storage, owner-scoped; create, rename, save, delete, paginate                                                |
 | Authentication                                                       | Owner account (email/username + password), owner/admin passphrases, scrypt hashes, revocable signed sessions        |
 | Owner account                                                        | Profile, avatar, preferences, password change, session revocation and account activity; bootstrap token required    |
-| Google ecosystem                                                     | One OAuth application, 24 catalogued services, encrypted tokens, Drive verified; other APIs remain contracts        |
+| Google ecosystem                                                     | One OAuth application, 24 catalogued services, encrypted tokens; Drive, Docs, Sheets, Slides and Forms operational  |
 | Capability registry                                                  | Every claimed capability carries status, requirements and test evidence                                             |
 | Personal memory                                                      | Durable, owner-scoped, approval workflow, revisions, audit, bounded retrieval                                       |
 | Planning                                                             | Classification, validated multi-step plans, payload-hash approvals, task lifecycle                                  |
@@ -36,7 +36,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Research                                                             | Internal/external planning, staged investigations, safe retrieval, cited reports                                    |
 | Knowledge intelligence                                               | Owner-scoped contextual retrieval, freshness, conflicts, entities and optional embeddings                           |
 | Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence                         |
-| Google Drive                                                         | OAuth foundation, encrypted tokens, owner-selected UTF-8 indexing; no background or binary sync                     |
+| Google Workspace                                                     | Search, approved create/update, verification and bounded indexing for Drive, Docs, Sheets, Slides and Forms         |
 | Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                                                         |
 | Multimodal attachments                                               | Owner-scoped image, audio and document uploads; validated signatures and bounded provider parts                     |
 | Image understanding                                                  | Gemini image input through the verified provider; bounded to two image parts per request                            |
@@ -143,6 +143,7 @@ src/
 Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
 Data, authentication and the conversation API: [`docs/data-and-auth.md`](docs/data-and-auth.md).
 Memory, knowledge search and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
+Operational Drive, Docs, Sheets, Slides and Forms integration: [`docs/google-workspace.md`](docs/google-workspace.md).
 
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).

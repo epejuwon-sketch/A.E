@@ -760,18 +760,19 @@ export function MemoryManager({
 
       <div className="ae-card">
         <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
-          <h3 className="ae-card__title">Google Drive</h3>
+          <h3 className="ae-card__title">Google Drive (legacy connection)</h3>
           <span className="ae-pill ae-pill--neutral">{drive.state.replaceAll('_', ' ')}</span>
         </div>
         <p className="ae-card__body">{drive.detail}</p>
         <p className="ae-fineprint">
-          Scope: drive.file only. A E can see files it is authorised to open; it never receives your
-          Google password and tokens stay server-side.
+          The unified Google connection on Integrations is the canonical Workspace path. This older
+          drive.file connection is kept only so existing credentials and indexed documents are not
+          discarded. New connections must start in Google Integrations.
         </p>
         <div className="ae-inline">
           {canConnect ? (
-            <a className="ae-button ae-button--sm" href="/api/integrations/google-drive/connect">
-              Connect Google Drive
+            <a className="ae-button ae-button--sm" href="/integrations#google-hub">
+              Connect in Google Integrations
             </a>
           ) : null}
           {drive.connected && !drive.verified ? (

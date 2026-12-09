@@ -51,6 +51,144 @@ const approvedAutomationSchema = z.object({
   actionSummary: z.string().trim().min(1).max(2_000),
 });
 
+const workspaceDriveSearchSchema = z.object({
+  query: z.string().trim().min(1).max(1_000).optional(),
+  nameContains: z.string().trim().min(1).max(300).optional(),
+  mimeType: z.string().trim().min(1).max(200).optional(),
+  folderId: z.string().trim().min(1).max(300).optional(),
+  fullText: z.string().trim().min(1).max(300).optional(),
+  pageSize: z.number().int().min(1).max(100).optional(),
+  pageToken: z.string().trim().min(1).max(1_000).optional(),
+});
+
+const workspaceDriveUploadSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().min(1).max(200),
+  parentId: z.string().trim().min(1).max(300).nullable().optional(),
+  contentBase64: z.string().min(1).max(20_000_000),
+});
+
+const workspaceDriveOrganiseSchema = z.object({
+  action: z.enum(['create_folder', 'rename', 'move', 'share', 'trash', 'restore']),
+  fileId: z.string().trim().min(1).max(300).optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  parentId: z.string().trim().min(1).max(300).optional(),
+  removeParents: z.string().trim().min(1).max(300).optional(),
+  role: z.enum(['reader', 'commenter', 'writer']).optional(),
+  type: z.enum(['user', 'group', 'domain']).optional(),
+  emailAddress: z.string().trim().max(320).optional(),
+  domain: z.string().trim().max(200).optional(),
+});
+
+const workspaceDocCreateSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  body: z.string().max(100_000).optional(),
+  parentId: z.string().trim().min(1).max(300).nullable().optional(),
+});
+
+const workspaceDocUpdateSchema = z.object({
+  documentId: z.string().trim().min(1).max(300),
+  title: z.string().trim().min(1).max(200).optional(),
+  parentId: z.string().trim().min(1).max(300).nullable().optional(),
+  updates: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+});
+
+const workspaceSheetReadSchema = z.object({
+  spreadsheetId: z.string().trim().min(1).max(300),
+  range: z.string().trim().min(1).max(200).optional(),
+  analyze: z.boolean().optional(),
+});
+
+const workspaceSheetUpdateSchema = z.object({
+  action: z.enum(['create', 'write', 'append', 'add_sheet', 'rename_sheet', 'format', 'sort']),
+  spreadsheetId: z.string().trim().min(1).max(300).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  parentId: z.string().trim().min(1).max(300).nullable().optional(),
+  range: z.string().trim().min(1).max(200).optional(),
+  values: z
+    .array(z.array(z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()])))
+    .max(10_000)
+    .optional(),
+  sheetId: z.number().int().min(0).optional(),
+  sheetTitle: z.string().trim().min(1).max(100).optional(),
+  numberFormat: z.enum(['NUMBER', 'CURRENCY', 'PERCENT', 'DATE', 'TEXT']).optional(),
+  column: z.number().int().min(0).max(1_000).optional(),
+  ascending: z.boolean().optional(),
+});
+
+const workspaceSlideCreateSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  subtitle: z.string().trim().max(300).optional(),
+  parentId: z.string().trim().min(1).max(300).nullable().optional(),
+  slides: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(200),
+        bullets: z.array(z.string().trim().min(1).max(500)).max(12).optional(),
+        body: z.string().max(5_000).optional(),
+        imageUrl: z.url().optional(),
+      }),
+    )
+    .min(1)
+    .max(30),
+});
+
+const workspaceSlideUpdateSchema = z.object({
+  presentationId: z.string().trim().min(1).max(300),
+  updates: z.array(z.record(z.string(), z.unknown())).min(1).max(50),
+});
+
+const workspaceFormUpdateSchema = z.object({
+  formId: z.string().trim().min(1).max(300),
+  info: z
+    .object({
+      title: z.string().trim().min(1).max(200).optional(),
+      description: z.string().trim().max(2_000).nullable().optional(),
+    })
+    .optional(),
+  questions: z
+    .array(
+      z.object({
+        itemId: z.string().trim().min(1).max(300).optional(),
+        title: z.string().trim().min(1).max(300).optional(),
+        required: z.boolean().optional(),
+        options: z.array(z.string().trim().min(1).max(200)).min(2).max(100).optional(),
+      }),
+    )
+    .max(50)
+    .optional(),
+  deleteItemIds: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+});
+
+const workspaceFormCreateSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2_000).optional(),
+  parentId: z.string().trim().min(1).max(300).nullable().optional(),
+  questions: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1).max(300),
+        type: z.enum(['short_answer', 'paragraph', 'multiple_choice', 'checkbox', 'dropdown']),
+        required: z.boolean().optional(),
+        options: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
+      }),
+    )
+    .max(50),
+});
+
+const workspaceFormResponsesSchema = z.object({
+  formId: z.string().trim().min(1).max(300),
+  summarize: z.boolean().optional(),
+  pageSize: z.number().int().min(1).max(200).optional(),
+  pageToken: z.string().trim().min(1).max(1_000).optional(),
+});
+
+const workspaceVerifySchema = z.object({
+  serviceId: z
+    .enum(['google-drive', 'google-docs', 'google-sheets', 'google-slides', 'google-forms'])
+    .optional(),
+});
+
 const contractOnlySchema = z.record(z.string(), z.unknown());
 
 function definition(
@@ -290,6 +428,202 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
     notifyOnComplete: true,
     capabilityIds: ['goals.review'],
     payloadSchema: contractOnlySchema,
+  }),
+
+  definition({
+    id: 'google.drive.search',
+    name: 'Google Drive search',
+    description: 'Searches owner-authorised Drive files with bounded pagination.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['google.drive.read'],
+    defaultTimeoutMs: 60_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: false,
+    capabilityIds: ['google.drive.search'],
+    payloadSchema: workspaceDriveSearchSchema,
+  }),
+  definition({
+    id: 'google.drive.upload',
+    name: 'Google Drive upload',
+    description: 'Uploads an owner-approved file with MIME and size validation.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.drive.write'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: true,
+    capabilityIds: ['google.drive.upload'],
+    payloadSchema: workspaceDriveUploadSchema,
+  }),
+  definition({
+    id: 'google.drive.organise',
+    name: 'Google Drive organisation',
+    description: 'Creates folders, renames, moves, shares, trashes or restores Drive files.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.drive.write'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 0,
+    notifyOnComplete: true,
+    capabilityIds: ['google.drive.organise'],
+    payloadSchema: workspaceDriveOrganiseSchema,
+  }),
+  definition({
+    id: 'google.docs.create',
+    name: 'Google Docs creation',
+    description: 'Creates a private Google Doc and verifies its content.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.docs.write'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: true,
+    capabilityIds: ['google.docs.create'],
+    payloadSchema: workspaceDocCreateSchema,
+  }),
+  definition({
+    id: 'google.docs.update',
+    name: 'Google Docs update',
+    description: 'Updates a Google Doc with append, replace, format, list or table requests.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.docs.write'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 0,
+    notifyOnComplete: true,
+    capabilityIds: ['google.docs.update'],
+    payloadSchema: workspaceDocUpdateSchema,
+  }),
+  definition({
+    id: 'google.sheets.read',
+    name: 'Google Sheets read',
+    description: 'Reads spreadsheet metadata, values, formulas or a bounded analysis.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['google.sheets.read'],
+    defaultTimeoutMs: 60_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: false,
+    capabilityIds: ['google.sheets.read'],
+    payloadSchema: workspaceSheetReadSchema,
+  }),
+  definition({
+    id: 'google.sheets.update',
+    name: 'Google Sheets update',
+    description: 'Creates sheets or writes, appends, formats and sorts bounded ranges.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.sheets.write'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 0,
+    notifyOnComplete: true,
+    capabilityIds: ['google.sheets.update'],
+    payloadSchema: workspaceSheetUpdateSchema,
+  }),
+  definition({
+    id: 'google.slides.create',
+    name: 'Google Slides creation',
+    description: 'Creates a presentation from a structured owner-approved outline.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.slides.write'],
+    defaultTimeoutMs: 180_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: true,
+    capabilityIds: ['google.slides.create'],
+    payloadSchema: workspaceSlideCreateSchema,
+  }),
+  definition({
+    id: 'google.slides.update',
+    name: 'Google Slides update',
+    description: 'Adds or edits slides, text and elements with approved provider requests.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.slides.write'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 0,
+    notifyOnComplete: true,
+    capabilityIds: ['google.slides.update'],
+    payloadSchema: workspaceSlideUpdateSchema,
+  }),
+  definition({
+    id: 'google.forms.create',
+    name: 'Google Forms creation',
+    description: 'Creates a form with supported question types and verifies its structure.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.forms.write'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: true,
+    capabilityIds: ['google.forms.create'],
+    payloadSchema: workspaceFormCreateSchema,
+  }),
+  definition({
+    id: 'google.forms.update',
+    name: 'Google Forms update',
+    description: 'Updates form info, questions or removes items with owner approval.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'required',
+    requiredPermissions: ['google.forms.write'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 0,
+    notifyOnComplete: true,
+    capabilityIds: ['google.forms.update'],
+    payloadSchema: workspaceFormUpdateSchema,
+  }),
+  definition({
+    id: 'google.forms.responses',
+    name: 'Google Forms responses',
+    description: 'Retrieves or summarises authorised form responses without respondent identity.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['google.forms.responses'],
+    defaultTimeoutMs: 60_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: false,
+    capabilityIds: ['google.forms.responses'],
+    payloadSchema: workspaceFormResponsesSchema,
+  }),
+  definition({
+    id: 'google.workspace.verify',
+    name: 'Google Workspace verification',
+    description: 'Verifies Workspace APIs with real provider calls and records honest evidence.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['google.workspace.verify'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: true,
+    capabilityIds: ['google.workspace.verify'],
+    payloadSchema: workspaceVerifySchema,
   }),
 ] as const;
 

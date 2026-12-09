@@ -255,6 +255,11 @@ export const WATERFLOW_TOPICS = {
   notificationDeliveryUnavailable: 'notification.delivery.unavailable',
   waterflowDeliveryFailed: 'waterflow.delivery.failed',
   waterflowDeliveryDeadLettered: 'waterflow.delivery.dead_lettered',
+  googleWorkspaceOperationCompleted: 'google.workspace.operation.completed',
+  googleWorkspaceOperationFailed: 'google.workspace.operation.failed',
+  googleWorkspaceVerificationCompleted: 'google.workspace.verification.completed',
+  googleWorkspaceDocumentIndexed: 'google.workspace.document.indexed',
+  googleWorkspaceDocumentIndexRemoved: 'google.workspace.document.index_removed',
 } as const;
 
 export type WaterflowTopic = (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS];

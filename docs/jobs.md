@@ -95,3 +95,29 @@ npx vitest run tests/unit/job-schedule.test.ts tests/unit/job-service.test.ts \
 npm run build
 npx playwright test tests/e2e/jobs.spec.ts
 ```
+
+## Google Workspace jobs
+
+Prompt 18 adds operational Google Workspace job types alongside the existing
+scheduling and notification jobs:
+
+| Job type                  | Approval | Retries | Purpose                                        |
+| ------------------------- | -------- | ------- | ---------------------------------------------- |
+| `google.drive.search`     | none     | 1       | Bounded owner Drive search                     |
+| `google.drive.upload`     | required | 1       | Approved file upload                           |
+| `google.drive.organise`   | required | 0       | Folder, rename, move, share, trash/restore     |
+| `google.docs.create`      | required | 1       | Create and verify a Doc                        |
+| `google.docs.update`      | required | 0       | Append/replace/format/list/table               |
+| `google.sheets.read`      | none     | 1       | Metadata, values, formulas or analysis         |
+| `google.sheets.update`    | required | 0       | Create, write, append, worksheet, format, sort |
+| `google.slides.create`    | required | 1       | Create and verify a presentation               |
+| `google.slides.update`    | required | 0       | Add/edit slides and elements                   |
+| `google.forms.create`     | required | 1       | Create and verify a form                       |
+| `google.forms.update`     | required | 0       | Update info/questions or delete items          |
+| `google.forms.responses`  | none     | 1       | Retrieve or summarise responses                |
+| `google.workspace.verify` | none     | 1       | Real provider verification                     |
+
+Mutating jobs are never auto-approved by the API route. The approval hash covers the
+exact payload. Creation jobs use an `appProperties.aeOperationKey` marker for safe
+retries; non-idempotent updates deliberately have zero retries. See
+[`docs/google-workspace.md`](google-workspace.md).

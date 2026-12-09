@@ -1,4 +1,6 @@
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
+import { createWorkspaceExecutionAdapters } from '@/lib/modules/google-workspace/execution';
 import { NotImplementedError, NotFoundError, ValidationError } from '@/lib/platform/errors';
 import { ConflictError } from '@/lib/platform/errors';
 import { createEnvelope, WATERFLOW_TOPICS } from '@/lib/modules/waterflow/events';
@@ -138,9 +140,16 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
       } catch {
         // Development capabilities remain unavailable when the environment cannot be inspected.
       }
+      let workspace: ReturnType<typeof workspaceCapabilityContext> | undefined;
+      try {
+        workspace = workspaceCapabilityContext(await getWorkspaceService().status(ownerId));
+      } catch {
+        // Workspace capabilities remain unavailable when Google cannot be inspected.
+      }
       const catalogue = capabilityCatalogue({
         provider,
         storageReady: storage.state === 'ready',
+        ...(workspace ? { workspace } : {}),
         development,
       });
       if (task.capabilities.length !== 1) {
@@ -365,6 +374,7 @@ export function getExecutionGateway(): ExecutionGateway {
       ...createDevelopmentAdapters(),
       ...createPreviewAdapters(),
       ...createProjectAdapters(),
+      ...createWorkspaceExecutionAdapters(),
     ],
   });
   return gateway;

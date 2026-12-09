@@ -157,3 +157,12 @@ npm run check:env
   (`tests/unit/browser-docker-runtime.test.ts`).
 - E2E uses an in-memory database and test-only passphrases from `playwright.config.ts`. Never put a
   real passphrase hash there.
+
+- Google Workspace (Prompt 18) keeps one operational boundary in
+  `src/lib/modules/google-workspace`. Read APIs require the owner session and unified
+  Google scopes. Every external change is a durable job with exact-payload approval;
+  update jobs have zero automatic retries. Verification means a real provider call,
+  not OAuth consent. `createDoc`/`createSheet`/`createPresentation`/`createForm` stamp
+  `appProperties.aeOperationKey` for safe creation retries. The legacy Drive
+  `drive.file` connection is retained and reported honestly; it is not silently used
+  for owner-wide Drive search.

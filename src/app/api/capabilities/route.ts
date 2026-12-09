@@ -9,6 +9,7 @@ import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { getJobService } from '@/lib/modules/jobs';
 import { getKnowledgeIntelligenceService } from '@/lib/modules/knowledge';
 import { getGoogleOAuthConfigView } from '@/lib/modules/google';
+import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { getResearchService } from '@/lib/modules/research';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
@@ -33,6 +34,7 @@ export async function GET(request: Request) {
       knowledge,
       googleConfig,
       jobs,
+      workspaceStatus,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -44,12 +46,14 @@ export async function GET(request: Request) {
       getKnowledgeIntelligenceService().embeddingStatus(session.subject),
       getGoogleOAuthConfigView(),
       getJobService().status(session.subject),
+      getWorkspaceService().status(session.subject),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
         provider,
         storageReady: storage.state === 'ready',
         googleConfigured: googleConfig.configured,
+        workspace: workspaceCapabilityContext(workspaceStatus),
         development: {
           storageReady: development.storage.state === 'ready',
           commandReady: development.commandRunner.state === 'ready',

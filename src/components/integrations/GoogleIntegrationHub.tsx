@@ -169,6 +169,18 @@ export function GoogleIntegrationHub({ initialStatus, connectedBanner }: Props) 
     setPending(service.id);
     setError(null);
     try {
+      if (
+        ['google-drive', 'google-docs', 'google-sheets', 'google-slides', 'google-forms'].includes(
+          service.id,
+        )
+      ) {
+        const result = await api.post<{ result: { verified: boolean; detail: string } }>(
+          '/api/workspace/verify',
+          { serviceId: service.id },
+        );
+        await refresh(result.result.detail);
+        return;
+      }
       await api.post(`/api/integrations/google/services/${encodeURIComponent(service.id)}/verify`);
       await refresh(`${service.name} verification completed.`);
     } catch (caught) {

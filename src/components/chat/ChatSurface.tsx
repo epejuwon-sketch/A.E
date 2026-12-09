@@ -77,9 +77,14 @@ export function ChatSurface({
             {storageReady ? 'Durable history' : 'Storage unavailable'}
           </span>
         </div>
-        <Link href="/research" className="ae-button ae-button--sm ae-button--quiet">
-          Research
-        </Link>
+        <div className="ae-inline">
+          <Link href="/research" className="ae-button ae-button--sm ae-button--quiet">
+            Research
+          </Link>
+          <Link href="/integrations#workspace" className="ae-button ae-button--sm ae-button--quiet">
+            Workspace
+          </Link>
+        </div>
       </header>
 
       <div className="ae-chat__scroll">

@@ -10,6 +10,10 @@ export interface CapabilityContext {
   driveConfigured?: boolean;
   driveState?: string;
   googleConfigured?: boolean;
+  workspace?: {
+    readyServiceIds?: string[];
+    verifiedServiceIds?: string[];
+  };
   development?: {
     storageReady: boolean;
     commandReady: boolean;
@@ -58,6 +62,8 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const driveConfigured = context.driveConfigured === true;
   const driveConnected = context.driveState === 'connected';
   const googleConfigured = context.googleConfigured === true;
+  const workspaceReady = new Set(context.workspace?.readyServiceIds ?? []);
+  const workspaceVerified = new Set(context.workspace?.verifiedServiceIds ?? []);
   const memoryStatus: CapabilityStatus = memoryReady ? 'operational' : 'unavailable';
   const planningStatus: CapabilityStatus = context.storageReady ? 'operational' : 'unavailable';
   const developmentStorage = context.development?.storageReady === true;
@@ -1726,8 +1732,13 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       id: 'google.ecosystem_hub',
       name: 'Unified Google ecosystem hub',
       description:
-        'One OAuth application, per-service consent, encrypted token storage and honest service status. Google Drive is the only API operation implemented in this milestone.',
-      status: googleConfigured ? 'configured_unverified' : 'unavailable',
+        'One OAuth application, per-service consent, encrypted token storage, operational Drive/Docs/Sheets/Slides/Forms adapters and honest service status.',
+      status:
+        workspaceReady.size > 0
+          ? 'operational'
+          : googleConfigured
+            ? 'configured_unverified'
+            : 'unavailable',
       runnable: googleConfigured,
       provider: 'internal',
       requirements: ['Google OAuth client credentials', 'A_E_TOKEN_ENCRYPTION_KEY'],
@@ -1738,6 +1749,307 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       outputSchema: 'GoogleIntegrationStatus with per-service state',
       risk: 'medium',
       executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+
+    {
+      id: 'google.drive.search',
+      name: 'Google Drive search',
+      description:
+        'Searches owner-authorised Drive files by name, MIME type, folder, full text or supported Drive query syntax.',
+      status: workspaceReady.has('google-drive')
+        ? workspaceVerified.has('google-drive')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-drive'),
+      provider: 'google',
+      requirements: ['Connected Google Drive with the Drive scope'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'DriveSearchInput with bounded page size',
+      outputSchema: 'DriveSearchResult with real file metadata and nextPageToken',
+      risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'google.drive.upload',
+      name: 'Google Drive upload',
+      description:
+        'Uploads a bounded owner-approved file with MIME validation and idempotency protection.',
+      status: workspaceReady.has('google-drive')
+        ? workspaceVerified.has('google-drive')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-drive'),
+      provider: 'google',
+      requirements: ['Drive write scope', 'Owner approval for the exact upload payload'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Name, MIME type, bytes and optional parent folder',
+      outputSchema: 'Created Drive file metadata',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.drive.organise',
+      name: 'Google Drive organisation',
+      description:
+        'Creates folders, renames, moves, shares, trashes or restores owner-authorised Drive files.',
+      status: workspaceReady.has('google-drive')
+        ? workspaceVerified.has('google-drive')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-drive'),
+      provider: 'google',
+      requirements: ['Drive write scope', 'Owner approval for moves, sharing and deletion'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Drive organisation action and file identifiers',
+      outputSchema: 'Provider-confirmed file metadata or permission identifier',
+      risk: 'high',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.docs.create',
+      name: 'Google Docs creation',
+      description:
+        'Creates a private Google Doc, writes supported body text and verifies the returned document.',
+      status: workspaceReady.has('google-docs')
+        ? workspaceVerified.has('google-docs')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-docs'),
+      provider: 'google',
+      requirements: ['Google Docs write scope', 'Owner approval'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Title, optional body and optional parent folder',
+      outputSchema: 'GoogleDoc with real documentId, URL and revision',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.docs.update',
+      name: 'Google Docs update',
+      description: 'Appends, replaces, formats, lists or adds tables to an existing Google Doc.',
+      status: workspaceReady.has('google-docs')
+        ? workspaceVerified.has('google-docs')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-docs'),
+      provider: 'google',
+      requirements: ['Google Docs write scope', 'Owner approval'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Document id plus up to 50 supported update requests',
+      outputSchema: 'Updated GoogleDoc with provider-confirmed content',
+      risk: 'high',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.docs.read',
+      name: 'Google Docs read',
+      description: 'Reads a Google Doc title, text and revision after owner authorisation.',
+      status: workspaceReady.has('google-docs')
+        ? workspaceVerified.has('google-docs')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-docs'),
+      provider: 'google',
+      requirements: ['Google Docs scope'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Document identifier',
+      outputSchema: 'GoogleDoc',
+      risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'google.sheets.read',
+      name: 'Google Sheets read',
+      description:
+        'Reads spreadsheet metadata, values, formulas and a bounded deterministic analysis.',
+      status: workspaceReady.has('google-sheets')
+        ? workspaceVerified.has('google-sheets')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-sheets'),
+      provider: 'google',
+      requirements: ['Google Sheets scope'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Spreadsheet id, range and analysis flag',
+      outputSchema: 'Sheet metadata, values, formulas and analysis',
+      risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'google.sheets.update',
+      name: 'Google Sheets update',
+      description:
+        'Creates spreadsheets and writes, appends, formats or sorts bounded ranges with approval.',
+      status: workspaceReady.has('google-sheets')
+        ? workspaceVerified.has('google-sheets')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-sheets'),
+      provider: 'google',
+      requirements: ['Google Sheets write scope', 'Owner approval for cell modifications'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Spreadsheet action, range and bounded values',
+      outputSchema: 'Provider-confirmed updated range and cells',
+      risk: 'high',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.slides.create',
+      name: 'Google Slides creation',
+      description:
+        'Creates a presentation from a structured outline and verifies the real slide count.',
+      status: workspaceReady.has('google-slides')
+        ? workspaceVerified.has('google-slides')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-slides'),
+      provider: 'google',
+      requirements: ['Google Slides write scope', 'Owner approval'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Title, optional subtitle and bounded slide outline',
+      outputSchema: 'PresentationInfo with real presentationId, URL and slide count',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.slides.update',
+      name: 'Google Slides update',
+      description: 'Adds, edits or reorders slides using owner-approved provider requests.',
+      status: workspaceReady.has('google-slides')
+        ? workspaceVerified.has('google-slides')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-slides'),
+      provider: 'google',
+      requirements: ['Google Slides write scope', 'Owner approval'],
+      evidence: ['src/lib/modules/google-workspace/adapters/slides.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Presentation id and bounded update requests',
+      outputSchema: 'Updated presentation record and verified provider state',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.forms.create',
+      name: 'Google Forms creation',
+      description:
+        'Creates a form with supported question types and verifies the provider structure.',
+      status: workspaceReady.has('google-forms')
+        ? workspaceVerified.has('google-forms')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-forms'),
+      provider: 'google',
+      requirements: ['Google Forms body scope', 'Owner approval'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Title, description and bounded supported questions',
+      outputSchema: 'FormInfo with real formId and responderUri',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.forms.update',
+      name: 'Google Forms update',
+      description: 'Updates form title, description, questions or removes items with approval.',
+      status: workspaceReady.has('google-forms')
+        ? workspaceVerified.has('google-forms')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-forms'),
+      provider: 'google',
+      requirements: ['Google Forms body write scope', 'Owner approval'],
+      evidence: ['src/lib/modules/google-workspace/adapters/forms.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Form id, info and bounded question changes',
+      outputSchema: 'Updated form structure and verified item count',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+    },
+    {
+      id: 'google.forms.responses',
+      name: 'Google Forms responses',
+      description:
+        'Retrieves or summarises authorised form responses without exposing respondent identity.',
+      status: workspaceReady.has('google-forms')
+        ? workspaceVerified.has('google-forms')
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: workspaceReady.has('google-forms'),
+      provider: 'google',
+      requirements: ['Google Forms responses read scope'],
+      evidence: ['tests/unit/google-workspace-adapters.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Form id and bounded page size',
+      outputSchema: 'FormResponses or FormSummary without respondent email',
+      risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'google.workspace.verify',
+      name: 'Google Workspace verification',
+      description:
+        'Verifies each connected Workspace API with a real bounded provider call and records the evidence.',
+      status: workspaceReady.size > 0 ? 'operational' : 'unavailable',
+      runnable: workspaceReady.size > 0,
+      provider: 'google',
+      requirements: ['Connected Google Workspace services'],
+      evidence: ['tests/unit/google-workspace-service.test.ts'],
+      permission: 'member',
+      module: 'google-workspace',
+      inputSchema: 'Optional service identifier',
+      outputSchema: 'Verification result with honest provider detail',
+      risk: 'low',
+      executionSupport: 'adapter',
       approvalPolicy: 'none',
     },
     {

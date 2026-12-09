@@ -78,6 +78,60 @@ test.describe.serial('owner account and Google hub', () => {
     }
 
     await expect(page.getByRole('heading', { name: 'Owner setup' })).toBeVisible();
+
+    await page.goto('/integrations');
+    await expect(
+      page.locator('#workspace').getByRole('heading', { name: 'Google Workspace' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Verify APIs' })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test('reports Workspace readiness without inventing a connection', async ({ request }) => {
+    const login = await request.post('/api/auth/login', {
+      data: { identifier: OWNER_EMAIL, password: OWNER_PASSWORD },
+    });
+    expect(login.status()).toBe(201);
+
+    const status = await request.get('/api/workspace/status');
+    expect(status.status()).toBe(200);
+    const body = (await status.json()) as {
+      status: {
+        account: { connected: boolean };
+        services: Array<{
+          id: string;
+          runtimeAvailability: string;
+          verified: boolean;
+          missingScopes: string[];
+        }>;
+        legacyDrive: { present: boolean };
+      };
+    };
+    expect(body.status.account.connected).toBe(false);
+    expect(body.status.services.map((service) => service.id)).toEqual([
+      'google-drive',
+      'google-docs',
+      'google-sheets',
+      'google-slides',
+      'google-forms',
+    ]);
+    for (const service of body.status.services) {
+      expect(service.verified).toBe(false);
+      expect(service.runtimeAvailability).toBe('blocked');
+      expect(service.missingScopes.length).toBeGreaterThan(0);
+    }
+    expect(body.status.legacyDrive.present).toBe(false);
+
+    const drive = await request.get('/api/workspace/drive/files');
+    expect(drive.status()).toBe(409);
+    const write = await request.post('/api/workspace/jobs', {
+      headers: { origin: 'http://127.0.0.1:3000' },
+      data: {
+        operation: 'google.docs.create',
+        input: { title: 'Should not be created' },
+      },
+    });
+    expect(write.status()).toBe(409);
   });
 
   test('reports the Google catalogue honestly and never returns the client secret', async ({

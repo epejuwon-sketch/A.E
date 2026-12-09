@@ -1,4 +1,5 @@
 import { getDriveService } from '@/lib/modules/google-drive';
+import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { getResearchService } from '@/lib/modules/research';
 import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
 import {
@@ -207,12 +208,17 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
     const providerStatus = await provider.status();
     let driveConfigured = false;
     let driveState = 'unconfigured';
+    let workspace: ReturnType<typeof workspaceCapabilityContext> | undefined;
     try {
-      const drive = await getDriveService().status(ownerId);
+      const [drive, workspaceStatus] = await Promise.all([
+        getDriveService().status(ownerId),
+        getWorkspaceService().status(ownerId),
+      ]);
       driveConfigured = drive.configured;
       driveState = drive.state;
+      workspace = workspaceCapabilityContext(workspaceStatus);
     } catch {
-      // Drive is optional for planning; its capabilities stay unavailable.
+      // Drive and Workspace are optional for planning; their capabilities stay unavailable.
     }
     const storage = await repository.describe();
     let development = { storageReady: false, commandReady: false, previewState: 'unavailable' };
@@ -254,6 +260,7 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
         documentsReady: storage.state === 'ready',
         driveConfigured,
         driveState,
+        ...(workspace ? { workspace } : {}),
         development,
         research,
       }),
@@ -457,8 +464,12 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
         missing.length > 0
           ? missing.map((capability) => capabilityBlockReason(capability)).join(' ')
           : null;
+      const capabilityApproval = task.capabilities.some(
+        (capability) => capabilityById(catalogue, capability)?.approvalPolicy === 'task',
+      );
       const approvalRequired =
         task.approvalRequired ||
+        capabilityApproval ||
         task.risk === 'critical' ||
         (task.risk === 'high' && kind === 'action');
       const status: TaskStatus = blockedReason

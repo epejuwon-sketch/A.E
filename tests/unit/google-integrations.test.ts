@@ -180,7 +180,7 @@ describe('Google integration service', () => {
             refresh_token: 'refresh-token-secret',
             expires_in: 3600,
             scope:
-              'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.file',
+              'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive',
             token_type: 'Bearer',
           }),
         );
