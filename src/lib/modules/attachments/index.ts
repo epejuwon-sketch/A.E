@@ -10,7 +10,9 @@ export type { AttachmentRepository, AttachmentRepositoryOptions } from './reposi
 export { validateAttachment } from './validate';
 export type { ValidatedAttachment } from './validate';
 export type {
+  AttachmentCleanupReport,
   AttachmentContent,
+  AttachmentConversationRemoval,
   AttachmentExtractionState,
   AttachmentKind,
   AttachmentProviderPart,

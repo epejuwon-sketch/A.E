@@ -40,6 +40,23 @@ export interface CreateAttachmentInput {
   bytes: Uint8Array;
 }
 
+export interface AttachmentCleanupReport {
+  queued: number;
+  completed: number;
+  failed: number;
+  missing: number;
+  expiredAudio: number;
+  orphanedFiles: number;
+  pending: number;
+  detail: string;
+}
+
+export interface AttachmentConversationRemoval {
+  attachments: number;
+  queued: number;
+  cleanup: AttachmentCleanupReport;
+}
+
 export interface AttachmentContent {
   record: AttachmentRecord;
   bytes: Uint8Array;

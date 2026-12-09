@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/require-await -- node:sqlite is synchronous; the repository contract stays Promise-based. */
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -9,7 +9,9 @@ import { getServerEnv } from '@/lib/platform/env';
 import { AuthorizationError, NotFoundError, ValidationError } from '@/lib/platform/errors';
 
 import type {
+  AttachmentCleanupReport,
   AttachmentContent,
+  AttachmentConversationRemoval,
   AttachmentKind,
   AttachmentProviderPart,
   AttachmentRecord,
@@ -111,6 +113,144 @@ export function createAttachmentRepository(options: AttachmentRepositoryOptions 
       throw new ValidationError('The attachment path is not safe.');
     }
     return resolved;
+  }
+
+  interface CleanupRow {
+    id: string;
+    owner_id: string;
+    attachment_id: string;
+    storage_name: string;
+    state: 'pending' | 'completed' | 'failed';
+    attempts: number;
+  }
+
+  function queueRemoval(
+    ownerId: string,
+    attachmentId: string,
+    storageName: string,
+    reason: string,
+    timestamp: string,
+  ): void {
+    db.prepare(
+      `INSERT INTO attachment_cleanup_queue
+         (id, owner_id, attachment_id, storage_name, reason, state, attempts, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)
+       ON CONFLICT (owner_id, attachment_id) DO UPDATE SET
+         storage_name = excluded.storage_name,
+         reason = excluded.reason,
+         state = CASE WHEN attachment_cleanup_queue.state = 'completed' THEN 'completed' ELSE 'pending' END,
+         updated_at = excluded.updated_at`,
+    ).run(generateId(), ownerId, attachmentId, storageName, reason, timestamp, timestamp);
+  }
+
+  async function sweepQueue(
+    ownerId: string,
+    maxAttempts: number,
+  ): Promise<{
+    completed: number;
+    failed: number;
+    missing: number;
+    pending: number;
+  }> {
+    const rows = db
+      .prepare(
+        `SELECT id, owner_id, attachment_id, storage_name, state, attempts
+         FROM attachment_cleanup_queue
+         WHERE owner_id = ? AND state IN ('pending', 'failed') AND attempts < ?
+         ORDER BY created_at ASC LIMIT ?`,
+      )
+      .all(
+        ownerId,
+        maxAttempts,
+        getServerEnv().A_E_ATTACHMENT_CLEANUP_BATCH,
+      ) as unknown as CleanupRow[];
+    let completed = 0;
+    let failed = 0;
+    let missing = 0;
+    for (const row of rows) {
+      const timestamp = now();
+      try {
+        const target = path.resolve(ownerDirectory(ownerId), row.storage_name);
+        if (!target.startsWith(`${ownerDirectory(ownerId)}${path.sep}`)) {
+          throw new Error('unsafe_path');
+        }
+        let existed = true;
+        try {
+          await stat(target);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') existed = false;
+          else throw error;
+        }
+        if (existed) await rm(target, { force: true });
+        else missing += 1;
+        db.prepare(
+          `UPDATE attachment_cleanup_queue
+           SET state = 'completed', attempts = attempts + 1, last_error = NULL, updated_at = ?
+           WHERE id = ? AND owner_id = ?`,
+        ).run(timestamp, row.id, ownerId);
+        completed += 1;
+      } catch {
+        failed += 1;
+        db.prepare(
+          `UPDATE attachment_cleanup_queue
+           SET state = 'failed', attempts = attempts + 1, last_error = ?, updated_at = ?
+           WHERE id = ? AND owner_id = ?`,
+        ).run('file_removal_failed', timestamp, row.id, ownerId);
+      }
+    }
+    const pendingRow = db
+      .prepare(
+        `SELECT COUNT(*) AS count FROM attachment_cleanup_queue
+         WHERE owner_id = ? AND state IN ('pending', 'failed')`,
+      )
+      .get(ownerId) as { count: number };
+    return { completed, failed, missing, pending: Number(pendingRow.count) };
+  }
+
+  async function expireAudio(ownerId: string, retentionDays: number): Promise<number> {
+    const cutoff = new Date(Date.parse(now()) - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+    const rows = db
+      .prepare(
+        `SELECT id, storage_name FROM attachments
+         WHERE owner_id = ? AND kind = 'audio' AND deleted_at IS NULL AND created_at < ?`,
+      )
+      .all(ownerId, cutoff) as Array<{ id: string; storage_name: string }>;
+    const timestamp = now();
+    for (const row of rows) {
+      db.prepare(
+        `UPDATE attachments SET deleted_at = ?, updated_at = ?, status = 'removed'
+         WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`,
+      ).run(timestamp, timestamp, row.id, ownerId);
+      queueRemoval(ownerId, row.id, row.storage_name, 'audio_retention', timestamp);
+    }
+    return rows.length;
+  }
+
+  async function sweepOrphans(ownerId: string): Promise<number> {
+    let entries: Array<{ isFile(): boolean; name: string }>;
+    try {
+      entries = await readdir(ownerDirectory(ownerId), { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    const referenced = new Set(
+      (
+        db
+          .prepare('SELECT storage_name FROM attachments WHERE owner_id = ?')
+          .all(ownerId) as Array<{ storage_name: string }>
+      ).map((row) => row.storage_name),
+    );
+    let removed = 0;
+    for (const entry of entries) {
+      if (!entry.isFile() || referenced.has(entry.name)) continue;
+      try {
+        await rm(path.join(ownerDirectory(ownerId), entry.name), { force: true });
+        removed += 1;
+      } catch {
+        // Orphan cleanup is best-effort; a later sweep retries safely.
+      }
+    }
+    return removed;
   }
 
   function requireConversation(ownerId: string, conversationId: string): void {
@@ -365,8 +505,78 @@ export function createAttachmentRepository(options: AttachmentRepositoryOptions 
     db.prepare(
       'UPDATE attachments SET deleted_at = ?, updated_at = ?, status = ? WHERE id = ? AND owner_id = ?',
     ).run(timestamp, timestamp, 'removed', id, ownerId);
-    await rm(filePath(record), { force: true });
+    queueRemoval(ownerId, id, record.storageName, 'owner_delete', timestamp);
+    await sweepQueue(ownerId, getServerEnv().A_E_ATTACHMENT_CLEANUP_MAX_ATTEMPTS);
     return true;
+  }
+
+  async function removeForConversation(
+    ownerId: string,
+    conversationId: string,
+  ): Promise<AttachmentConversationRemoval> {
+    const rows = db
+      .prepare(
+        `SELECT id, storage_name FROM attachments
+         WHERE owner_id = ? AND conversation_id = ? AND deleted_at IS NULL`,
+      )
+      .all(ownerId, conversationId) as Array<{ id: string; storage_name: string }>;
+    const timestamp = now();
+    for (const row of rows) {
+      db.prepare(
+        `UPDATE attachments SET deleted_at = ?, updated_at = ?, status = 'removed'
+         WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`,
+      ).run(timestamp, timestamp, row.id, ownerId);
+      queueRemoval(ownerId, row.id, row.storage_name, 'conversation_delete', timestamp);
+    }
+    const queue = await sweepQueue(ownerId, getServerEnv().A_E_ATTACHMENT_CLEANUP_MAX_ATTEMPTS);
+    return {
+      attachments: rows.length,
+      queued: rows.length,
+      cleanup: {
+        queued: rows.length,
+        completed: queue.completed,
+        failed: queue.failed,
+        missing: queue.missing,
+        expiredAudio: 0,
+        orphanedFiles: 0,
+        pending: queue.pending,
+        detail:
+          rows.length === 0
+            ? 'No attachment files were linked to this conversation.'
+            : queue.failed > 0
+              ? 'Some attachment files could not be removed and remain queued for retry.'
+              : 'Attachment files linked to this conversation were removed.',
+      },
+    };
+  }
+
+  async function cleanup(
+    ownerId: string,
+    options: { audioRetentionDays?: number; maxAttempts?: number } = {},
+  ): Promise<AttachmentCleanupReport> {
+    const env = getServerEnv();
+    const expiredAudio = await expireAudio(
+      ownerId,
+      options.audioRetentionDays ?? env.A_E_ATTACHMENT_AUDIO_RETENTION_DAYS,
+    );
+    const queue = await sweepQueue(
+      ownerId,
+      options.maxAttempts ?? env.A_E_ATTACHMENT_CLEANUP_MAX_ATTEMPTS,
+    );
+    const orphanedFiles = await sweepOrphans(ownerId);
+    return {
+      queued: expiredAudio,
+      completed: queue.completed,
+      failed: queue.failed,
+      missing: queue.missing,
+      expiredAudio,
+      orphanedFiles,
+      pending: queue.pending,
+      detail:
+        queue.failed > 0
+          ? 'Some attachment files could not be removed and remain queued for retry.'
+          : 'Attachment cleanup completed.',
+    };
   }
 
   async function recordAnalysis(
@@ -418,6 +628,8 @@ export function createAttachmentRepository(options: AttachmentRepositoryOptions 
     forMessages,
     providerParts,
     remove,
+    removeForConversation,
+    cleanup,
     markProcessed,
     recordAnalysis,
     root,

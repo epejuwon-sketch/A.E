@@ -1031,7 +1031,7 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       id: 'memory.create',
       name: 'Personal memory creation',
       description:
-        'Owner-approved memories are stored with category, provenance and audit history.',
+        'Owner-approved memories are stored with typed category detail, title, provenance and audit history.',
       status: memoryStatus,
       runnable: memoryReady,
       provider: 'internal',
@@ -1107,6 +1107,78 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       permission: 'member',
     },
     {
+      id: 'memory.projects',
+      name: 'Structured project memory',
+      description:
+        'Project status, decisions, architecture and constraints are retained with verification state and supersession history.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts', 'tests/unit/knowledge-service.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'memory.retention',
+      name: 'Memory retention and archival',
+      description:
+        'Temporary memories expire, archived records leave retrieval, and permanent project decisions remain durable.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'knowledge.search',
+      name: 'Unified knowledge search',
+      description:
+        'Owner-scoped lexical search across approved memory, project context, indexed documents and earlier conversations.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable memory and document stores'],
+      evidence: ['tests/unit/knowledge-service.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'knowledge.conflicts',
+      name: 'Knowledge conflict reporting',
+      description:
+        'Competing memory values are surfaced with their sources instead of being silently resolved.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable SQLite memory store'],
+      evidence: ['tests/unit/memory-repository.test.ts', 'tests/unit/knowledge-service.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'knowledge.embeddings',
+      name: 'Semantic embeddings',
+      description:
+        'No embedding model or vector store is configured. Retrieval is bounded lexical relevance only.',
+      status: 'unavailable',
+      runnable: false,
+      provider: 'internal',
+      requirements: ['Embedding provider and vector store (not configured)'],
+      evidence: ['tests/unit/knowledge-service.test.ts'],
+      permission: 'member',
+    },
+    {
+      id: 'attachments.cleanup',
+      name: 'Attachment lifecycle cleanup',
+      description:
+        'Conversation deletion, audio retention and orphan sweeps remove owner-scoped attachment files and report failures honestly.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable attachment root and SQLite store'],
+      evidence: ['tests/unit/attachment-cleanup.test.ts'],
+      permission: 'member',
+    },
+    {
       id: 'drive.oauth',
       name: 'Google Drive OAuth foundation',
       description: 'Least-privilege OAuth start, callback, encrypted token storage and revocation.',
@@ -1153,12 +1225,16 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       id: 'drive.document_indexing',
       name: 'Drive content indexing',
       description:
-        'Downloading and indexing Drive files is not implemented yet. Metadata sync is the current boundary.',
-      status: 'unavailable',
-      runnable: false,
+        'An owner-selected UTF-8 text file can be downloaded and indexed after Drive is verified. Other formats remain metadata-only.',
+      status: driveConnected
+        ? 'operational'
+        : driveConfigured
+          ? 'configured_unverified'
+          : 'unavailable',
+      runnable: driveConnected,
       provider: 'internal',
-      requirements: ['Drive content download pipeline (not implemented)'],
-      evidence: ['tests/unit/drive-oauth.test.ts'],
+      requirements: ['Verified Google Drive connection', 'Owner-selected file identifier'],
+      evidence: ['tests/unit/drive-oauth.test.ts', 'tests/unit/knowledge-service.test.ts'],
       permission: 'member',
     },
     {

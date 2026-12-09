@@ -1,4 +1,10 @@
-import type { DriveClient, DriveConfiguration, DriveFileMetadata, DriveTokenSet } from './types';
+import type {
+  DriveClient,
+  DriveConfiguration,
+  DriveFileContent,
+  DriveFileMetadata,
+  DriveTokenSet,
+} from './types';
 
 export class DriveError extends Error {
   readonly code: string;
@@ -144,6 +150,24 @@ export function createDriveClient(
           response.status,
         );
       }
+    },
+
+    async downloadFile(accessToken: string, fileId: string): Promise<DriveFileContent> {
+      const response = await fetcher(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+        { headers: { authorization: `Bearer ${accessToken}` } },
+      );
+      if (!response.ok) {
+        throw new DriveError(
+          response.status === 401 ? 'authentication_failed' : 'drive_download_failed',
+          'Google Drive file download failed.',
+          response.status,
+        );
+      }
+      return {
+        bytes: new Uint8Array(await response.arrayBuffer()),
+        mimeType: response.headers.get('content-type') ?? 'application/octet-stream',
+      };
     },
 
     async listFiles(accessToken: string, pageSize = 20): Promise<DriveFileMetadata[]> {

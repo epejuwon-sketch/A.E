@@ -102,6 +102,20 @@ npm run check:env
   extracted locally with provenance; PDF and Office files are provider-native. Audio transcription
   uses an explicit recording action. Speech output is unavailable and must stay reported as blocked.
   Browser screenshots can be captured, stored as attachments and analysed without editing files.
+- Persistent memory and knowledge (schema v10) add typed category detail, title, importance, source
+  reliability, pinning, archival, project status records and revision history. Retrieval requires a
+  lexical match; importance/reliability only boost matches, never make unrelated records eligible.
+  Archived, expired, pending and superseded records stay out of retrieval. Project status reports
+  are explicit when verified and unverified otherwise; a newer report supersedes, never overwrites.
+- Knowledge search (`src/lib/modules/knowledge`) aggregates approved memory, project memory, indexed
+  documents, Drive text and earlier conversations. Assistant conversation excerpts are labelled
+  unverified. No embeddings or vector store exist; the source registry must say so. Source counts
+  must be owner-scoped.
+- Google Drive can index an owner-selected UTF-8 text file after verification. Other formats remain
+  metadata-only. Do not claim broad Drive content sync.
+- Attachment cleanup uses `attachment_cleanup_queue`; conversation deletion tombstones rows and
+  removes files, audio retention expires old audio, and orphan sweeps are owner-scoped. Failures stay
+  queued with a bounded attempt count instead of being reported as removed.
 - Capability registry (`src/lib/modules/capabilities`) is the only place to claim operational state.
 - Waterflow bus is in-process only. No live Gemini key is committed or used by E2E.
 
@@ -110,7 +124,8 @@ npm run check:env
 - Unit tests for every platform/module contract (`tests/unit`).
 - Component tests for interactive surfaces (`tests/component`).
 - Playwright covers routes, horizontal overflow, safe areas, tap targets, security headers, auth,
-  conversations, intelligence status, memory CRUD/Drive honesty, planning classification/API gating,
+  conversations, intelligence status, memory CRUD/Drive honesty, knowledge search and approvals,
+  planning classification/API gating,
   development workspace lifecycle and the API (`tests/e2e`). Keep all four viewport projects green.
   Streaming and plan approval UI are covered by unit and component tests with deterministic fake
   clients/SSE. The real Docker runner is verified by

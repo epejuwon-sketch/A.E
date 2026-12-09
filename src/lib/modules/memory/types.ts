@@ -9,7 +9,24 @@ export const MEMORY_CATEGORIES = [
   'instruction',
 ] as const;
 
+export const MEMORY_DETAIL_CATEGORIES = [
+  'personal_preference',
+  'communication_preference',
+  'long_term_goal',
+  'active_project',
+  'project_decision',
+  'technical_architecture',
+  'important_constraint',
+  'recurring_workflow',
+  'business_context',
+  'learning_preference',
+  'reminder',
+  'important_date',
+  'reference_information',
+] as const;
+
 export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
+export type MemoryDetailCategory = (typeof MEMORY_DETAIL_CATEGORIES)[number];
 export type MemorySourceType = 'conversation' | 'document' | 'manual' | 'system';
 export type MemoryVerificationState = 'explicit' | 'inferred' | 'unverified' | 'corrected';
 export type MemoryApprovalState = 'approved' | 'pending' | 'rejected';
@@ -27,6 +44,8 @@ export interface MemoryRecord {
   id: string;
   ownerId: string;
   category: MemoryCategory;
+  categoryDetail: MemoryDetailCategory | null;
+  title: string;
   content: string;
   attributes: MemoryAttributes;
   sourceType: MemorySourceType;
@@ -35,10 +54,15 @@ export interface MemoryRecord {
   sourceMessageId: string | null;
   provenance: string;
   confidence: number;
+  importance: number;
+  sourceReliability: number;
+  revisionNumber: number;
   verificationState: MemoryVerificationState;
   approvalState: MemoryApprovalState;
   retention: MemoryRetention;
   expiresAt: string | null;
+  lastRetrievedAt: string | null;
+  archivedAt: string | null;
   supersededBy: string | null;
   deletedAt: string | null;
   createdAt: string;
@@ -67,6 +91,8 @@ export interface MemoryAuditRecord {
 
 export interface CreateMemoryInput {
   category: MemoryCategory;
+  categoryDetail?: MemoryDetailCategory | null;
+  title?: string;
   content: string;
   attributes?: MemoryAttributes;
   sourceType?: MemorySourceType;
@@ -75,6 +101,8 @@ export interface CreateMemoryInput {
   sourceMessageId?: string | null;
   provenance: string;
   confidence?: number;
+  importance?: number;
+  sourceReliability?: number;
   verificationState?: MemoryVerificationState;
   approvalState?: MemoryApprovalState;
   retention?: MemoryRetention;
@@ -83,13 +111,18 @@ export interface CreateMemoryInput {
 
 export interface UpdateMemoryInput {
   category?: MemoryCategory;
+  categoryDetail?: MemoryDetailCategory | null;
+  title?: string;
   content?: string;
   attributes?: MemoryAttributes;
   confidence?: number;
+  importance?: number;
+  sourceReliability?: number;
   verificationState?: MemoryVerificationState;
   approvalState?: MemoryApprovalState;
   retention?: MemoryRetention;
   expiresAt?: string | null;
+  archived?: boolean;
   reason?: string;
 }
 
@@ -101,11 +134,14 @@ export interface SupersedeMemoryInput extends Omit<CreateMemoryInput, 'sourceTyp
 export interface MemoryQuery {
   query?: string;
   categories?: readonly MemoryCategory[];
+  categoryDetail?: MemoryDetailCategory;
   project?: string;
+  status?: MemoryApprovalState;
   limit?: number;
   offset?: number;
   includePending?: boolean;
   includeDeleted?: boolean;
+  includeArchived?: boolean;
 }
 
 export interface MemoryListResult {
@@ -166,4 +202,5 @@ export interface MemoryRepository {
   revisions(ownerId: string, memoryId: string): Promise<MemoryRevision[]>;
   audit(ownerId: string, limit?: number): Promise<MemoryAuditRecord[]>;
   findConflicts(ownerId: string, memoryId: string): Promise<MemoryConflict[]>;
+  expireDue(ownerId: string, at?: string): Promise<number>;
 }

@@ -5,7 +5,30 @@ import { useState } from 'react';
 import { api, ApiError } from '@/lib/client/api';
 import type { DocumentRecord } from '@/lib/modules/documents';
 import type { DriveStatus } from '@/lib/modules/google-drive';
-import type { MemoryCategory, MemoryRecord } from '@/lib/modules/memory';
+import type {
+  MemoryCategory,
+  MemoryConflict,
+  MemoryRecord,
+  MemoryRevision,
+} from '@/lib/modules/memory';
+
+import { KnowledgeSearch } from './KnowledgeSearch';
+
+const DETAIL_LABELS: Record<string, string> = {
+  personal_preference: 'Personal preference',
+  communication_preference: 'Communication preference',
+  long_term_goal: 'Long-term goal',
+  active_project: 'Active project',
+  project_decision: 'Project decision',
+  technical_architecture: 'Technical architecture',
+  important_constraint: 'Important constraint',
+  recurring_workflow: 'Recurring workflow',
+  business_context: 'Business context',
+  learning_preference: 'Learning preference',
+  reminder: 'Reminder',
+  important_date: 'Important date',
+  reference_information: 'Reference information',
+};
 
 const CATEGORIES: Array<{ value: MemoryCategory | ''; label: string }> = [
   { value: '', label: 'All categories' },
@@ -42,6 +65,11 @@ export function MemoryManager({
   const [total, setTotal] = useState(initialTotal);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<MemoryCategory | ''>('');
+  const [project, setProject] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>(
+    'all',
+  );
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -54,16 +82,33 @@ export function MemoryManager({
   const [drive, setDrive] = useState(initialDrive);
   const [documents, setDocuments] = useState(initialDocuments);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [driveFileId, setDriveFileId] = useState('');
+  const [driveIndexBusy, setDriveIndexBusy] = useState(false);
   const [documentBusy, setDocumentBusy] = useState<string | null>(null);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [history, setHistory] = useState<{
+    id: string;
+    revisions: MemoryRevision[];
+    conflicts: MemoryConflict[];
+  } | null>(null);
+  const [historyBusy, setHistoryBusy] = useState<string | null>(null);
 
-  async function loadMemories(nextQuery = query, nextCategory = category): Promise<void> {
+  async function loadMemories(
+    nextQuery = query,
+    nextCategory = category,
+    nextProject = project,
+    nextStatus = statusFilter,
+    nextArchived = showArchived,
+  ): Promise<void> {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ pending: '1', limit: '100' });
       if (nextQuery.trim()) params.set('q', nextQuery.trim());
       if (nextCategory) params.set('category', nextCategory);
+      if (nextProject.trim()) params.set('project', nextProject.trim());
+      if (nextStatus !== 'all') params.set('status', nextStatus);
+      if (nextArchived) params.set('archived', '1');
       const result = await api.get<{ items: MemoryRecord[]; total: number }>(
         `/api/memory?${params.toString()}`,
       );
@@ -184,6 +229,58 @@ export function MemoryManager({
     }
   }
 
+  async function setArchived(memory: MemoryRecord, archived: boolean): Promise<void> {
+    setLoading(true);
+    setError(null);
+    try {
+      await api.patch(`/api/memory/${memory.id}`, {
+        archived,
+        reason: archived ? 'Owner archived memory' : 'Owner restored memory',
+      });
+      setNotice(archived ? 'Memory archived.' : 'Memory restored.');
+      await loadMemories();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loadHistory(memory: MemoryRecord): Promise<void> {
+    setHistoryBusy(memory.id);
+    setError(null);
+    try {
+      const result = await api.get<{
+        memory: MemoryRecord;
+        revisions: MemoryRevision[];
+        conflicts: MemoryConflict[];
+      }>(`/api/memory/${memory.id}/history`);
+      setHistory({ id: memory.id, revisions: result.revisions, conflicts: result.conflicts });
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setHistoryBusy(null);
+    }
+  }
+
+  async function runCleanup(): Promise<void> {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await api.post<{ expired: number }>('/api/memory/cleanup');
+      setNotice(
+        result.expired === 0
+          ? 'No expired memories were due.'
+          : `${result.expired} expired memor${result.expired === 1 ? 'y was' : 'ies were'} archived.`,
+      );
+      await loadMemories();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function refreshDrive(): Promise<void> {
     const result = await api.get<{ status: DriveStatus }>('/api/integrations/google-drive/status');
     setDrive(result.status);
@@ -203,6 +300,27 @@ export function MemoryManager({
       await refreshDrive().catch(() => undefined);
     } finally {
       setDriveBusy(false);
+    }
+  }
+
+  async function indexDriveFile(): Promise<void> {
+    if (!driveFileId.trim()) return;
+    setDriveIndexBusy(true);
+    setError(null);
+    try {
+      const result = await api.post<{ status: string; detail: string }>('/api/knowledge/sources', {
+        sourceType: 'drive',
+        sourceId: driveFileId.trim(),
+      });
+      setDriveFileId('');
+      setNotice(result.detail);
+      const refreshed = await api.get<{ items: DocumentRecord[] }>('/api/documents');
+      setDocuments(refreshed.items);
+      await refreshDrive();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setDriveIndexBusy(false);
     }
   }
 
@@ -323,11 +441,62 @@ export function MemoryManager({
                 </option>
               ))}
             </select>
+            <label className="ae-sr-only" htmlFor="ae-memory-project">
+              Project filter
+            </label>
+            <input
+              id="ae-memory-project"
+              className="ae-input"
+              value={project}
+              onChange={(event) => setProject(event.target.value)}
+              placeholder="Project (optional)"
+              autoComplete="off"
+            />
+            <label className="ae-sr-only" htmlFor="ae-memory-status">
+              Approval status
+            </label>
+            <select
+              id="ae-memory-status"
+              className="ae-input"
+              value={statusFilter}
+              onChange={(event) => {
+                const value = event.target.value as typeof statusFilter;
+                setStatusFilter(value);
+                void loadMemories(query, category, project, value, showArchived);
+              }}
+            >
+              <option value="all">All statuses</option>
+              <option value="pending">Pending proposals</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </select>
+            <label className="ae-inline ae-fineprint" htmlFor="ae-memory-archived">
+              <input
+                id="ae-memory-archived"
+                type="checkbox"
+                checked={showArchived}
+                onChange={(event) => {
+                  setShowArchived(event.target.checked);
+                  void loadMemories(query, category, project, statusFilter, event.target.checked);
+                }}
+              />
+              Show archived
+            </label>
             <button type="submit" className="ae-button ae-button--sm" disabled={loading}>
               {loading ? 'Searching…' : 'Search'}
             </button>
           </form>
-          <span className="ae-fineprint">{total} retained</span>
+          <span className="ae-inline">
+            <span className="ae-fineprint">{total} retained</span>
+            <button
+              type="button"
+              className="ae-button ae-button--sm ae-button--quiet"
+              onClick={() => void runCleanup()}
+              disabled={loading}
+            >
+              Expire due
+            </button>
+          </span>
         </div>
 
         {error ? (
@@ -353,13 +522,20 @@ export function MemoryManager({
           {memories.map((memory) => (
             <article className="ae-memory__item" key={memory.id}>
               <div className="ae-memory__meta">
-                <span className="ae-pill ae-pill--neutral">{memory.category}</span>
+                <span className="ae-pill ae-pill--neutral">
+                  {memory.categoryDetail
+                    ? (DETAIL_LABELS[memory.categoryDetail] ?? memory.categoryDetail)
+                    : memory.category}
+                </span>
                 <span className="ae-fineprint">
-                  {memory.verificationState} · {Math.round(memory.confidence * 100)}% ·{' '}
-                  {when(memory.updatedAt)}
+                  {memory.verificationState} · {Math.round(memory.confidence * 100)}% · importance{' '}
+                  {Math.round(memory.importance * 100)}% · {when(memory.updatedAt)}
                 </span>
                 {memory.approvalState !== 'approved' ? (
                   <span className="ae-pill ae-pill--warning">{memory.approvalState}</span>
+                ) : null}
+                {memory.archivedAt ? (
+                  <span className="ae-pill ae-pill--neutral">archived</span>
                 ) : null}
                 {memory.approvalState === 'pending' ? (
                   <span className="ae-inline">
@@ -438,8 +614,14 @@ export function MemoryManager({
                   <p className="ae-memory__content">{memory.content}</p>
                   <p className="ae-fineprint">
                     Source: {memory.provenance}
-                    {memory.sourceConversationId
-                      ? ` · conversation ${memory.sourceConversationId.slice(0, 8)}`
+                    {memory.sourceConversationId ? (
+                      <>
+                        {' · '}
+                        <a href={`/chat/${memory.sourceConversationId}`}>open conversation</a>
+                      </>
+                    ) : null}
+                    {memory.lastRetrievedAt
+                      ? ` · last retrieved ${when(memory.lastRetrievedAt)}`
                       : ''}
                   </p>
                   <div className="ae-inline">
@@ -449,6 +631,22 @@ export function MemoryManager({
                       onClick={() => beginEdit(memory)}
                     >
                       Correct
+                    </button>
+                    <button
+                      type="button"
+                      className="ae-button ae-button--sm ae-button--quiet"
+                      onClick={() => void loadHistory(memory)}
+                      disabled={historyBusy === memory.id}
+                    >
+                      {historyBusy === memory.id ? 'Loading…' : 'History'}
+                    </button>
+                    <button
+                      type="button"
+                      className="ae-button ae-button--sm ae-button--quiet"
+                      onClick={() => void setArchived(memory, !memory.archivedAt)}
+                      disabled={loading}
+                    >
+                      {memory.archivedAt ? 'Restore' : 'Archive'}
                     </button>
                     {confirmDelete === memory.id ? (
                       <>
@@ -478,6 +676,35 @@ export function MemoryManager({
                       </button>
                     )}
                   </div>
+                  {history?.id === memory.id ? (
+                    <div className="ae-memory__editor">
+                      <p className="ae-fineprint">
+                        {history.revisions.length} revision
+                        {history.revisions.length === 1 ? '' : 's'} retained. Corrections never
+                        overwrite history.
+                      </p>
+                      {history.conflicts.length > 0 ? (
+                        <p className="ae-fineprint ae-fineprint--danger">
+                          {history.conflicts.length} competing record
+                          {history.conflicts.length === 1 ? '' : 's'} found. Resolve the conflict
+                          explicitly.
+                        </p>
+                      ) : null}
+                      {history.revisions.map((revision) => (
+                        <p className="ae-fineprint" key={revision.id}>
+                          v{revision.revision} · {revision.reason} · {when(revision.createdAt)} ·{' '}
+                          {revision.content}
+                        </p>
+                      ))}
+                      <button
+                        type="button"
+                        className="ae-button ae-button--sm ae-button--quiet"
+                        onClick={() => setHistory(null)}
+                      >
+                        Close history
+                      </button>
+                    </div>
+                  ) : null}
                 </>
               )}
             </article>
@@ -529,6 +756,8 @@ export function MemoryManager({
         </form>
       </div>
 
+      <KnowledgeSearch />
+
       <div className="ae-card">
         <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
           <h3 className="ae-card__title">Google Drive</h3>
@@ -566,6 +795,40 @@ export function MemoryManager({
             </button>
           ) : null}
         </div>
+        {drive.connected && drive.verified ? (
+          <form
+            className="ae-inline"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void indexDriveFile();
+            }}
+          >
+            <label className="ae-sr-only" htmlFor="ae-drive-file-id">
+              Google Drive file identifier
+            </label>
+            <input
+              id="ae-drive-file-id"
+              className="ae-input"
+              value={driveFileId}
+              onChange={(event) => setDriveFileId(event.target.value)}
+              placeholder="Owner-selected Drive file ID"
+              autoComplete="off"
+            />
+            <button
+              type="submit"
+              className="ae-button ae-button--sm ae-button--quiet"
+              disabled={driveIndexBusy || !driveFileId.trim()}
+            >
+              {driveIndexBusy ? 'Indexing…' : 'Index text file'}
+            </button>
+          </form>
+        ) : null}
+        {drive.connected && drive.verified ? (
+          <p className="ae-fineprint">
+            Only a file identifier you explicitly provide is downloaded. PDFs and office formats
+            remain metadata-only until an extraction pipeline exists.
+          </p>
+        ) : null}
         {drive.missing.length > 0 ? (
           <p className="ae-fineprint">Missing server configuration: {drive.missing.join(', ')}.</p>
         ) : null}

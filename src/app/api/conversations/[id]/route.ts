@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { requireSession } from '@/lib/identity/request-session';
+import { getAttachmentRepository } from '@/lib/modules/attachments';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { NotFoundError, toPublicError } from '@/lib/platform/errors';
 import { assertSameOrigin, noStoreJson, readJsonBody, requestId } from '@/lib/platform/http';
@@ -88,9 +89,18 @@ export async function DELETE(request: Request, context: RouteContext) {
     const { id: conversationId } = await context.params;
     const removed = await getConversationRepository().remove(session.subject, conversationId);
     if (!removed) throw new NotFoundError('Conversation not found.');
+    const attachments = await getAttachmentRepository().removeForConversation(
+      session.subject,
+      conversationId,
+    );
 
-    logger.info('conversation.deleted', { requestId: id, conversationId });
-    return noStoreJson({ deleted: true, conversationId, requestId: id });
+    logger.info('conversation.deleted', {
+      requestId: id,
+      conversationId,
+      attachments: attachments.attachments,
+      cleanupPending: attachments.cleanup.pending,
+    });
+    return noStoreJson({ deleted: true, conversationId, attachments, requestId: id });
   } catch (error) {
     const { status, body } = toPublicError(error);
     if (status >= 500) logger.error('conversation.delete_failed', { requestId: id, error });

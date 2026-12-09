@@ -259,7 +259,8 @@ export default async function SettingsPage() {
           </h2>
           <p className="ae-fineprint" style={{ marginBottom: 'var(--ae-space-3)' }}>
             Personal memory is separate from conversation history. Only owner-approved records enter
-            Gemini context, with provenance and bounded retrieval. Google Drive files are never
+            Gemini context, with provenance and bounded retrieval. Knowledge search covers memory,
+            projects, indexed documents and earlier conversations. Google Drive files are never
             deleted when a local index is removed.
           </p>
           <MemoryManager

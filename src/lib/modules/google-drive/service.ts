@@ -1,4 +1,5 @@
 import { getDocumentRepository, type DocumentRepository } from '@/lib/modules/documents';
+import { getServerEnv } from '@/lib/platform/env';
 
 import { createDriveClient, DriveError } from './client';
 import { getDriveConfiguration, getTokenEncryptionKey } from './config';
@@ -8,7 +9,13 @@ import {
   getDriveConnectionRepository,
   type DriveConnectionRepository,
 } from './repository';
-import type { DriveClient, DriveConfiguration, DriveStatus, DriveTokenSet } from './types';
+import type {
+  DriveClient,
+  DriveConfiguration,
+  DriveIndexResult,
+  DriveStatus,
+  DriveTokenSet,
+} from './types';
 
 function tokenSetFromCiphertext(ciphertext: string, key: string): DriveTokenSet {
   const parsed: unknown = JSON.parse(decryptSecret(ciphertext, key));
@@ -105,6 +112,7 @@ export interface DriveService {
   verify(ownerId: string): Promise<DriveStatus>;
   disconnect(ownerId: string): Promise<{ status: DriveStatus; revokedRemotely: boolean }>;
   syncMetadata(ownerId: string, pageSize?: number): Promise<{ indexed: number; files: number }>;
+  indexFile(ownerId: string, fileId: string): Promise<DriveIndexResult>;
 }
 
 export function createDriveService(options: DriveServiceOptions = {}): DriveService {
@@ -226,6 +234,81 @@ export function createDriveService(options: DriveServiceOptions = {}): DriveServ
         revokedRemotely,
       });
       return { status: await status(ownerId), revokedRemotely };
+    },
+
+    async indexFile(ownerId, fileId) {
+      const current = await status(ownerId);
+      if (!current.connected || !current.verified) {
+        throw new DriveError(
+          'drive_not_verified',
+          'Verify Google Drive before indexing an owner-selected file.',
+          409,
+        );
+      }
+      if (!client.downloadFile) {
+        throw new DriveError(
+          'drive_download_unavailable',
+          'The configured Drive client cannot download file content.',
+          501,
+        );
+      }
+      const token = await accessToken(ownerId);
+      const files = await client.listFiles(token, 100);
+      const file = files.find((entry) => entry.id === fileId);
+      if (!file) {
+        throw new DriveError('drive_file_not_found', 'The selected Drive file was not found.', 404);
+      }
+      if (file.mimeType.startsWith('text/') || file.mimeType === 'application/json') {
+        const content = await client.downloadFile(token, file.id);
+        if (content.bytes.length > getServerEnv().DOCUMENT_MAX_BYTES) {
+          throw new DriveError(
+            'drive_file_too_large',
+            'The selected Drive file is too large.',
+            413,
+          );
+        }
+        const result = await documents.ingest({
+          ownerId,
+          sourceType: 'drive',
+          sourceId: file.id,
+          name: file.name,
+          mimeType: file.mimeType,
+          bytes: content.bytes,
+          modifiedAt: file.modifiedTime,
+          metadata: {
+            md5Checksum: file.md5Checksum,
+            driveFileId: file.id,
+            ownerSelected: true,
+          },
+          provenance: `Owner-selected Google Drive file ${file.id}`,
+        });
+        await repository.recordEvent(ownerId, 'drive.file_indexed', { fileId: file.id });
+        return {
+          status: result.status === 'indexed' ? 'indexed' : 'failed',
+          documentId: result.document.id,
+          chunks: result.chunks,
+          detail: result.detail,
+        };
+      }
+      const document = await documents.registerMetadata({
+        ownerId,
+        sourceType: 'drive',
+        sourceId: file.id,
+        name: file.name,
+        mimeType: file.mimeType,
+        sizeBytes: file.size,
+        modifiedAt: file.modifiedTime,
+        metadata: { md5Checksum: file.md5Checksum, driveFileId: file.id, ownerSelected: true },
+        provenance: `Owner-selected Google Drive file ${file.id}`,
+      });
+      await repository.recordEvent(ownerId, 'drive.file_metadata_only', { fileId: file.id });
+      return {
+        status: 'unsupported',
+        documentId: document.id,
+        chunks: 0,
+        detail:
+          'This Drive format is metadata-only. A E does not extract or index its content locally.',
+      };
     },
 
     async syncMetadata(ownerId, pageSize = 20) {

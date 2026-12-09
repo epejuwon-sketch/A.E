@@ -33,6 +33,18 @@ export interface ConversationMessage {
   attachments?: AttachmentSummary[];
 }
 
+export interface ConversationMessageSearchResult {
+  messageId: string;
+  conversationId: string;
+  conversationTitle: string;
+  role: MessageRole;
+  content: string;
+  status: MessageStatus;
+  createdAt: string;
+  score: number;
+  verification: 'user_stated' | 'assistant_unverified' | 'system';
+}
+
 export interface ConversationDetail extends ConversationSummary {
   messages: ConversationMessage[];
 }
@@ -121,4 +133,9 @@ export interface ConversationRepository {
     saved: boolean,
   ): Promise<ConversationSummary | null>;
   remove(ownerId: string, conversationId: string): Promise<boolean>;
+  searchMessages(
+    ownerId: string,
+    query: string,
+    limit?: number,
+  ): Promise<ConversationMessageSearchResult[]>;
 }

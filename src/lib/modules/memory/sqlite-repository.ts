@@ -8,6 +8,7 @@ import type {
   MemoryAuditRecord,
   MemoryCategory,
   MemoryConflict,
+  MemoryDetailCategory,
   MemoryListResult,
   MemoryQuery,
   MemoryRecord,
@@ -19,7 +20,7 @@ import type {
   SupersedeMemoryInput,
   UpdateMemoryInput,
 } from './types';
-import { MEMORY_CATEGORIES } from './types';
+import { MEMORY_CATEGORIES, MEMORY_DETAIL_CATEGORIES } from './types';
 
 const MAX_CONTENT = 4_000;
 const DEFAULT_LIMIT = 50;
@@ -31,6 +32,8 @@ interface MemoryRow {
   id: string;
   owner_id: string;
   category: MemoryCategory;
+  category_detail: MemoryDetailCategory | null;
+  title: string | null;
   content: string;
   attributes_json: string;
   source_type: MemoryRecord['sourceType'];
@@ -39,10 +42,15 @@ interface MemoryRow {
   source_message_id: string | null;
   provenance: string;
   confidence: number;
+  importance: number;
+  source_reliability: number;
+  revision_number: number;
   verification_state: MemoryRecord['verificationState'];
   approval_state: MemoryRecord['approvalState'];
   retention: MemoryRecord['retention'];
   expires_at: string | null;
+  last_retrieved_at: string | null;
+  archived_at: string | null;
   superseded_by: string | null;
   deleted_at: string | null;
   created_at: string;
@@ -65,6 +73,8 @@ function toRecord(row: MemoryRow): MemoryRecord {
     id: row.id,
     ownerId: row.owner_id,
     category: row.category,
+    categoryDetail: row.category_detail,
+    title: row.title ?? row.content.slice(0, 80),
     content: row.content,
     attributes: parseAttributes(row.attributes_json),
     sourceType: row.source_type,
@@ -73,10 +83,15 @@ function toRecord(row: MemoryRow): MemoryRecord {
     sourceMessageId: row.source_message_id,
     provenance: row.provenance,
     confidence: row.confidence,
+    importance: row.importance,
+    sourceReliability: row.source_reliability,
+    revisionNumber: row.revision_number,
     verificationState: row.verification_state,
     approvalState: row.approval_state,
     retention: row.retention,
     expiresAt: row.expires_at,
+    lastRetrievedAt: row.last_retrieved_at,
+    archivedAt: row.archived_at,
     supersededBy: row.superseded_by,
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
@@ -103,6 +118,32 @@ function validateCategory(category: string): asserts category is MemoryCategory 
   if (!MEMORY_CATEGORIES.includes(category as MemoryCategory)) {
     throw new ValidationError('Unknown memory category.');
   }
+}
+
+function validateDetail(
+  category: string | null | undefined,
+): asserts category is MemoryDetailCategory | null | undefined {
+  if (
+    category !== null &&
+    category !== undefined &&
+    !MEMORY_DETAIL_CATEGORIES.includes(category as MemoryDetailCategory)
+  ) {
+    throw new ValidationError('Unknown memory detail category.');
+  }
+}
+
+function validateUnit(value: number | undefined, label: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new ValidationError(`${label} must be between 0 and 1.`);
+  }
+  return value;
+}
+
+function normaliseTitle(value: string | undefined, content: string): string {
+  const title = (value ?? content).trim().replace(/\s+/g, ' ');
+  if (title.length === 0) throw new ValidationError('A memory title cannot be empty.');
+  return title.slice(0, 120);
 }
 
 function validateContent(content: string): string {
@@ -136,7 +177,16 @@ function score(record: MemoryRecord, query: string, now: string): number {
       if (provenance.includes(term)) value += 1;
     }
   }
+  if (value === 0) return 0;
   value += record.confidence * 2;
+  value += record.importance * 3;
+  value += record.sourceReliability * 1.5;
+  if (record.verificationState === 'explicit' || record.verificationState === 'corrected') {
+    value += 1;
+  }
+  if (record.categoryDetail === 'technical_architecture') value += 1.2;
+  if (record.categoryDetail === 'important_constraint') value += 1.4;
+  if (record.categoryDetail === 'active_project') value += 1.6;
   if (record.category === 'instruction') value += 2;
   if (record.category === 'constraint') value += 1.8;
   if (record.category === 'preference') value += 1.4;
@@ -228,6 +278,8 @@ export function createSqliteMemoryRepository(
   function insert(input: {
     ownerId: string;
     category: MemoryCategory;
+    categoryDetail: MemoryDetailCategory | null;
+    title: string;
     content: string;
     attributes: Record<string, unknown>;
     sourceType: MemoryRecord['sourceType'];
@@ -236,6 +288,8 @@ export function createSqliteMemoryRepository(
     sourceMessageId: string | null;
     provenance: string;
     confidence: number;
+    importance: number;
+    sourceReliability: number;
     verificationState: MemoryRecord['verificationState'];
     approvalState: MemoryRecord['approvalState'];
     retention: MemoryRecord['retention'];
@@ -245,14 +299,17 @@ export function createSqliteMemoryRepository(
     const timestamp = now();
     db.prepare(
       `INSERT INTO memories (
-         id, owner_id, category, content, attributes_json, source_type, source_id,
-         source_conversation_id, source_message_id, provenance, confidence,
-         verification_state, approval_state, retention, expires_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         id, owner_id, category, category_detail, title, content, attributes_json, source_type, source_id,
+         source_conversation_id, source_message_id, provenance, confidence, importance,
+         source_reliability, revision_number, verification_state, approval_state, retention,
+         expires_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       input.ownerId,
       input.category,
+      input.categoryDetail,
+      input.title,
       input.content,
       JSON.stringify(input.attributes),
       input.sourceType,
@@ -261,6 +318,8 @@ export function createSqliteMemoryRepository(
       input.sourceMessageId,
       input.provenance,
       input.confidence,
+      input.importance,
+      input.sourceReliability,
       input.verificationState,
       input.approvalState,
       input.retention,
@@ -279,7 +338,17 @@ export function createSqliteMemoryRepository(
     const conditions = ['owner_id = ?'];
     const parameters: Array<string | number> = [ownerId];
     if (!query.includeDeleted) conditions.push('deleted_at IS NULL');
-    if (!query.includePending) conditions.push("approval_state = 'approved'");
+    if (!query.includeArchived) conditions.push('archived_at IS NULL');
+    if (query.status) {
+      conditions.push('approval_state = ?');
+      parameters.push(query.status);
+    } else if (!query.includePending) {
+      conditions.push("approval_state = 'approved'");
+    }
+    if (query.categoryDetail) {
+      conditions.push('category_detail = ?');
+      parameters.push(query.categoryDetail);
+    }
     if (query.categories && query.categories.length > 0) {
       conditions.push(`category IN (${query.categories.map(() => '?').join(', ')})`);
       parameters.push(...query.categories);
@@ -352,6 +421,8 @@ export function createSqliteMemoryRepository(
         const memory = insert({
           ownerId,
           category: input.category,
+          categoryDetail: input.categoryDetail ?? null,
+          title: normaliseTitle(input.title, content),
           content,
           attributes: input.attributes ?? {},
           sourceType: input.sourceType ?? 'manual',
@@ -360,6 +431,8 @@ export function createSqliteMemoryRepository(
           sourceMessageId: input.sourceMessageId ?? null,
           provenance: input.provenance.trim() || 'Owner-provided memory',
           confidence: clampConfidence(input.confidence),
+          importance: validateUnit(input.importance, 'Importance') ?? 0.5,
+          sourceReliability: validateUnit(input.sourceReliability, 'Source reliability') ?? 0.5,
           verificationState: input.verificationState ?? 'explicit',
           approvalState: input.approvalState ?? 'approved',
           retention: input.retention ?? 'durable',
@@ -392,6 +465,7 @@ export function createSqliteMemoryRepository(
       const current = selectById(ownerId, memoryId);
       if (!current || current.deleted_at) return null;
       if (input.category) validateCategory(input.category);
+      validateDetail(input.categoryDetail);
       const content =
         input.content === undefined ? current.content : validateContent(input.content);
       const attributes =
@@ -399,23 +473,40 @@ export function createSqliteMemoryRepository(
           ? parseAttributes(current.attributes_json)
           : input.attributes;
       const timestamp = now();
+      const archivedAt =
+        input.archived === undefined ? current.archived_at : input.archived ? timestamp : null;
       db.exec('BEGIN IMMEDIATE');
       try {
         db.prepare(
           `UPDATE memories SET
-             category = ?, content = ?, attributes_json = ?, confidence = ?,
-             verification_state = ?, approval_state = ?, retention = ?, expires_at = ?, updated_at = ?
+             category = ?, category_detail = ?, title = ?, content = ?, attributes_json = ?,
+             confidence = ?, importance = ?, source_reliability = ?, revision_number = ?,
+             verification_state = ?, approval_state = ?, retention = ?, expires_at = ?,
+             archived_at = ?, updated_at = ?
            WHERE id = ? AND owner_id = ? AND deleted_at IS NULL`,
         ).run(
           input.category ?? current.category,
+          input.categoryDetail === undefined ? current.category_detail : input.categoryDetail,
+          input.title === undefined
+            ? (current.title ?? current.content.slice(0, 80))
+            : normaliseTitle(input.title, content),
           content,
           JSON.stringify(attributes),
           input.confidence === undefined ? current.confidence : clampConfidence(input.confidence),
+          input.importance === undefined
+            ? current.importance
+            : (validateUnit(input.importance, 'Importance') ?? current.importance),
+          input.sourceReliability === undefined
+            ? current.source_reliability
+            : (validateUnit(input.sourceReliability, 'Source reliability') ??
+                current.source_reliability),
+          current.revision_number + 1,
           input.verificationState ??
             (input.content !== undefined ? 'corrected' : current.verification_state),
           input.approvalState ?? current.approval_state,
           input.retention ?? current.retention,
           input.expiresAt === undefined ? current.expires_at : input.expiresAt,
+          archivedAt,
           timestamp,
           memoryId,
           ownerId,
@@ -428,7 +519,17 @@ export function createSqliteMemoryRepository(
           input.reason?.trim() || 'owner update',
           timestamp,
         );
-        audit(ownerId, 'memory.updated', memoryId, { fields: Object.keys(input) }, timestamp);
+        audit(
+          ownerId,
+          input.archived === undefined
+            ? 'memory.updated'
+            : input.archived
+              ? 'memory.archived'
+              : 'memory.unarchived',
+          memoryId,
+          { fields: Object.keys(input) },
+          timestamp,
+        );
         db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');
@@ -449,6 +550,8 @@ export function createSqliteMemoryRepository(
         const replacement = insert({
           ownerId,
           category: input.category,
+          categoryDetail: input.categoryDetail ?? null,
+          title: normaliseTitle(input.title, content),
           content,
           attributes: { ...parseAttributes(current.attributes_json), ...(input.attributes ?? {}) },
           sourceType: input.sourceType ?? current.source_type,
@@ -457,6 +560,8 @@ export function createSqliteMemoryRepository(
           sourceMessageId: input.sourceMessageId ?? current.source_message_id,
           provenance: input.provenance.trim() || current.provenance,
           confidence: clampConfidence(input.confidence),
+          importance: validateUnit(input.importance, 'Importance') ?? 0.5,
+          sourceReliability: validateUnit(input.sourceReliability, 'Source reliability') ?? 0.5,
           verificationState: input.verificationState ?? 'explicit',
           approvalState: input.approvalState ?? 'approved',
           retention: input.retention ?? current.retention,
@@ -518,6 +623,7 @@ export function createSqliteMemoryRepository(
       }).filter(
         (record) =>
           !record.supersededBy &&
+          !record.archivedAt &&
           (!record.expiresAt || record.expiresAt > timestamp) &&
           record.approvalState === 'approved',
       );
@@ -532,6 +638,15 @@ export function createSqliteMemoryRepository(
         selected.push(record);
         seen.add(key);
         characters += record.content.length;
+      }
+      if (selected.length > 0) {
+        const mark = db.prepare(
+          'UPDATE memories SET last_retrieved_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL',
+        );
+        for (const record of selected) {
+          mark.run(timestamp, record.id, ownerId);
+          record.lastRetrievedAt = timestamp;
+        }
       }
       const conflicts: MemoryConflict[] = [];
       for (let left = 0; left < selected.length; left += 1) {
@@ -589,6 +704,31 @@ export function createSqliteMemoryRepository(
         metadata: parseAttributes(row.metadata_json),
         createdAt: row.created_at,
       }));
+    },
+
+    async expireDue(ownerId, at = now()): Promise<number> {
+      const due = db
+        .prepare(
+          `SELECT id FROM memories
+           WHERE owner_id = ? AND approval_state = 'approved' AND archived_at IS NULL
+             AND deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at <= ?`,
+        )
+        .all(ownerId, at) as Array<{ id: string }>;
+      if (due.length === 0) return 0;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const row of due) {
+          db.prepare(
+            'UPDATE memories SET archived_at = ?, updated_at = ? WHERE id = ? AND owner_id = ?',
+          ).run(at, at, row.id, ownerId);
+          audit(ownerId, 'memory.expired', row.id, {}, at);
+        }
+        db.exec('COMMIT');
+        return due.length;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
 
     async findConflicts(ownerId, memoryId): Promise<MemoryConflict[]> {

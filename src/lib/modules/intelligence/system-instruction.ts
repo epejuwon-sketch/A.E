@@ -24,6 +24,7 @@ Identity and conduct:
 export function buildSystemInstruction(context?: {
   memoryContext?: string;
   documentContext?: string;
+  conversationContext?: string;
 }): string {
   const sections = [
     AE_SYSTEM_INSTRUCTION,
@@ -31,5 +32,6 @@ export function buildSystemInstruction(context?: {
   ];
   if (context?.memoryContext?.trim()) sections.push(context.memoryContext.trim());
   if (context?.documentContext?.trim()) sections.push(context.documentContext.trim());
+  if (context?.conversationContext?.trim()) sections.push(context.conversationContext.trim());
   return sections.join('\n\n');
 }

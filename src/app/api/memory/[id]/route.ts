@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { requireSession } from '@/lib/identity/request-session';
-import { getMemoryRepository, getMemoryService, MEMORY_CATEGORIES } from '@/lib/modules/memory';
+import {
+  getMemoryRepository,
+  getMemoryService,
+  MEMORY_CATEGORIES,
+  MEMORY_DETAIL_CATEGORIES,
+} from '@/lib/modules/memory';
 import { NotFoundError, toPublicError } from '@/lib/platform/errors';
 import { assertSameOrigin, noStoreJson, readJsonBody, requestId } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
@@ -15,13 +20,18 @@ interface RouteContext {
 
 const updateSchema = z.object({
   category: z.enum(MEMORY_CATEGORIES).optional(),
+  categoryDetail: z.enum(MEMORY_DETAIL_CATEGORIES).nullable().optional(),
+  title: z.string().trim().min(1).max(120).optional(),
   content: z.string().trim().min(1).max(4_000).optional(),
   attributes: z.record(z.string(), z.unknown()).optional(),
   confidence: z.number().min(0).max(1).optional(),
+  importance: z.number().min(0).max(1).optional(),
+  sourceReliability: z.number().min(0).max(1).optional(),
   verificationState: z.enum(['explicit', 'inferred', 'unverified', 'corrected']).optional(),
   approvalState: z.enum(['approved', 'pending', 'rejected']).optional(),
   retention: z.enum(['durable', 'until', 'ephemeral']).optional(),
   expiresAt: z.iso.datetime().nullable().optional(),
+  archived: z.boolean().optional(),
   reason: z.string().trim().max(500).optional(),
 });
 

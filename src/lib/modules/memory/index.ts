@@ -13,8 +13,8 @@ export {
 export type { MemoryCandidate, MemoryCommand, MemoryCommandResult } from './extraction';
 export { buildMemoryContext, memorySummary } from './context';
 export { createMemoryService, getMemoryService } from './service';
-export type { MemoryService, MemoryServiceOptions } from './service';
-export { MEMORY_CATEGORIES } from './types';
+export type { MemoryService, MemoryServiceOptions, ProjectStatusInput } from './service';
+export { MEMORY_CATEGORIES, MEMORY_DETAIL_CATEGORIES } from './types';
 export type {
   CreateMemoryInput,
   MemoryApprovalState,
@@ -22,6 +22,7 @@ export type {
   MemoryAuditRecord,
   MemoryCategory,
   MemoryConflict,
+  MemoryDetailCategory,
   MemoryListResult,
   MemoryQuery,
   MemoryRecord,

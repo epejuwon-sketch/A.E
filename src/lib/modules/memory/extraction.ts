@@ -1,7 +1,14 @@
-import type { MemoryCategory, MemoryRepository, MemoryVerificationState } from './types';
+import type {
+  MemoryCategory,
+  MemoryDetailCategory,
+  MemoryRepository,
+  MemoryVerificationState,
+} from './types';
 
 export interface MemoryCandidate {
   category: MemoryCategory;
+  categoryDetail?: MemoryDetailCategory;
+  title?: string;
   content: string;
   confidence: number;
   verificationState: MemoryVerificationState;
@@ -46,6 +53,39 @@ function inferCategory(content: string): MemoryCategory {
   return 'reference';
 }
 
+function inferDetail(content: string, category: MemoryCategory): MemoryDetailCategory {
+  const value = content.toLowerCase();
+  if (/\b(answer|communicat|tone|concise|verbose|format|email style|reply)\b/.test(value)) {
+    return 'communication_preference';
+  }
+  if (/\b(learn|study|course|tutorial|reading)\b/.test(value)) return 'learning_preference';
+  if (/\b(deadline|appointment|birthday|anniversary|date)\b/.test(value)) return 'important_date';
+  if (/\b(remind|reminder|follow up)\b/.test(value)) return 'reminder';
+  if (/\b(architecture|stack|database|framework|api|infrastructure)\b/.test(value)) {
+    return 'technical_architecture';
+  }
+  if (/\b(business|client|customer|revenue|market|company)\b/.test(value)) {
+    return 'business_context';
+  }
+  if (category === 'project') return 'active_project';
+  if (category === 'decision') return 'project_decision';
+  if (category === 'constraint') return 'important_constraint';
+  if (category === 'workflow') return 'recurring_workflow';
+  if (category === 'goal') return 'long_term_goal';
+  if (category === 'preference') return 'personal_preference';
+  return 'reference_information';
+}
+
+function isSensitive(content: string): boolean {
+  return /\b(password|passcode|secret|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|private[ _-]?key|ssn|social security|bank account|card number|medical|diagnosis|prescription|religion|ethnicity|sexual orientation)\b/i.test(
+    content,
+  );
+}
+
+function isHypothetical(content: string): boolean {
+  return /\b(if|suppose|imagine|hypothetically|would|could|maybe|perhaps)\b/i.test(content);
+}
+
 function projectAttribute(content: string): Record<string, unknown> {
   const match = content.match(/\bproject\s+([A-Za-z0-9][A-Za-z0-9 _-]{1,40})/i);
   return match?.[1] ? { project: match[1].trim() } : {};
@@ -53,8 +93,11 @@ function projectAttribute(content: string): Record<string, unknown> {
 
 export function classifyMemoryStatement(content: string): MemoryCandidate {
   const cleaned = clean(content);
+  const category = inferCategory(cleaned);
   return {
-    category: inferCategory(cleaned),
+    category,
+    categoryDetail: inferDetail(cleaned, category),
+    title: cleaned.slice(0, 80),
     content: cleaned,
     confidence: 0.55,
     verificationState: 'inferred',
@@ -77,6 +120,7 @@ export function detectMemoryCandidates(text: string): MemoryCandidate[] {
     .map(clean)
     .filter((sentence) => sentence.length >= 8);
   for (const sentence of sentences) {
+    if (isSensitive(sentence) || isHypothetical(sentence)) continue;
     if (
       /^(i|my|we|our)\b/i.test(sentence) ||
       /\b(decided|decision|prefer|goal|constraint|must|never|always)\b/i.test(sentence)
@@ -96,12 +140,15 @@ export function detectMemoryCommand(text: string): MemoryCommand | null {
   );
   if (remember?.[1]) {
     const content = clean(remember[1]);
-    if (content.length > 0) {
+    if (content.length > 0 && !isSensitive(content)) {
+      const category = inferCategory(content);
       return {
         kind: 'remember',
         candidates: [
           {
-            category: inferCategory(content),
+            category,
+            categoryDetail: inferDetail(content, category),
+            title: content.slice(0, 80),
             content,
             confidence: 0.95,
             verificationState: 'explicit',
@@ -119,12 +166,15 @@ export function detectMemoryCommand(text: string): MemoryCommand | null {
   );
   if (saveForLater?.[1]) {
     const content = clean(saveForLater[1]);
-    if (content.length > 0) {
+    if (content.length > 0 && !isSensitive(content)) {
+      const category = inferCategory(content);
       return {
         kind: 'remember',
         candidates: [
           {
-            category: inferCategory(content),
+            category,
+            categoryDetail: inferDetail(content, category),
+            title: content.slice(0, 80),
             content,
             confidence: 0.95,
             verificationState: 'explicit',
@@ -142,12 +192,14 @@ export function detectMemoryCommand(text: string): MemoryCommand | null {
   );
   if (projectNote?.[1]) {
     const content = clean(projectNote[1]);
-    if (content.length > 0) {
+    if (content.length > 0 && !isSensitive(content)) {
       return {
         kind: 'remember',
         candidates: [
           {
             category: 'project',
+            categoryDetail: 'active_project',
+            title: content.slice(0, 80),
             content,
             confidence: 0.95,
             verificationState: 'explicit',
@@ -163,11 +215,15 @@ export function detectMemoryCommand(text: string): MemoryCommand | null {
   const update = value.match(/^update\s+what\s+you\s+remember\s+about\s+(.+?)\s+to\s+(.+)$/i);
   if (update?.[1] && update[2]) {
     const content = clean(update[2]);
+    if (isSensitive(content)) return null;
+    const category = inferCategory(content);
     return {
       kind: 'update',
       query: clean(update[1]),
       replacement: {
-        category: inferCategory(content),
+        category,
+        categoryDetail: inferDetail(content, category),
+        title: content.slice(0, 80),
         content,
         confidence: 0.95,
         verificationState: 'explicit',
@@ -222,6 +278,8 @@ export async function applyMemoryCommand(
       }
       const result = await repository.create(ownerId, {
         category: candidate.category,
+        categoryDetail: candidate.categoryDetail,
+        title: candidate.title,
         content: candidate.content,
         attributes: candidate.attributes,
         sourceType: 'conversation',
@@ -261,6 +319,8 @@ export async function applyMemoryCommand(
   if (!existing) {
     const result = await repository.create(ownerId, {
       category: command.replacement.category,
+      categoryDetail: command.replacement.categoryDetail,
+      title: command.replacement.title,
       content: command.replacement.content,
       attributes: command.replacement.attributes,
       sourceType: 'conversation',

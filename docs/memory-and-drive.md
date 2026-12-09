@@ -1,17 +1,21 @@
 # Memory, retrieval and Google Drive foundation
 
-Prompt 04 adds durable personal memory, bounded retrieval and the Google Drive OAuth foundation. It
-does not add an autonomous memory engine, Drive content indexing for every format, embeddings, or a
-background sync worker. The implementation is local, owner-scoped and honest about what is not yet
+Prompt 04 added durable personal memory, bounded retrieval and the Google Drive OAuth foundation.
+Prompt 11 extends it with typed memory, approval and verification lifecycle, project status records,
+retention cleanup, unified knowledge search and owner-selected UTF-8 Drive indexing. It does not add
+an autonomous memory engine, embeddings, a vector store, a scheduler, or content extraction for
+binary formats. The implementation is local, owner-scoped and honest about what is not yet
 available.
 
 ## What is implemented
 
-- A `memories` table with category, content, attributes, provenance, source references, confidence,
-  verification state, approval state, retention, expiry, supersession and soft deletion.
+- A `memories` table with category, category detail, title, content, attributes, provenance, source
+  references, importance, source reliability, confidence, verification state, approval state,
+  retention, expiry, pinning, archival, supersession and soft deletion.
 - `memory_revisions` for an append-only correction history and `memory_audit` for create, update,
   supersede, delete and Drive connection events.
-- Keyword and recency ranking with category, project and owner filters.
+- Lexical relevance, importance, source reliability and recency ranking with category, project,
+  approval and archived filters.
 - Explicit commands: `Remember …`, `Save this for later …`, `This is important to my project …`,
   `Update what you remember about X to Y`, and `Forget …`.
 - Conservative candidate detection. Non-command statements are stored as **pending** and are never
@@ -23,26 +27,37 @@ available.
   only with an honest `unsupported` status.
 - Google Drive OAuth start/callback, encrypted token storage, verification, revocation and metadata
   sync. Scope is `drive.file` only. Tokens never reach the browser.
-- Settings → Memory: create, search, correct, supersede, approve/reject, delete, inspect provenance,
-  connect/verify/disconnect Drive, and remove a local document index.
+- Settings → Memory: create, search, correct, supersede, approve/reject, archive/restore, inspect
+  revision history and conflicts, expire due records, connect/verify/disconnect Drive, index an
+  owner-selected UTF-8 Drive file, and remove a local document index.
+- Settings → Knowledge search: owner-scoped search across approved memory, project context, indexed
+  documents, previous conversations and Drive-indexed text. Results keep source, verification,
+  project and category labels. Competing records are reported as conflicts.
+- Conversation deletion removes linked attachment files through a durable cleanup queue. A manual
+  cleanup endpoint also expires old audio and removes unreferenced files.
 
 ## Explicitly not implemented
 
 - Google Drive content download or indexing for PDF, DOCX, XLSX, PPTX or Google-native documents.
-- Embeddings or vector search. Ranking is deterministic keyword/recency scoring.
-- A scheduled Drive sync worker. Metadata sync is an owner-triggered service call.
-- Automatic retention cleanup. Expiry is enforced during retrieval, not by a background job.
+  Only an owner-selected UTF-8 text file is downloaded.
+- Embeddings or vector search. Ranking is deterministic lexical/importance/recency scoring.
+- A scheduled Drive sync worker or scheduled memory cleanup. Both are owner-triggered calls.
 - Cross-device memory replication. The SQLite file is the source of truth.
+- A full semantic knowledge graph. Knowledge search is an aggregation layer, not a new store.
 
 ## Retrieval policy
 
-1. Only `approval_state = 'approved'`, non-deleted, non-superseded, unexpired records are eligible.
-2. Records are ranked by phrase match, term matches, category weight, confidence and recency.
-3. The result is capped by `MEMORY_RETRIEVAL_LIMIT` and `MEMORY_CONTEXT_CHARS`.
-4. Duplicate normalised content is removed.
-5. Competing `attributes.key`/`attributes.value` pairs produce a conflict marker. The system prompt
+1. Only `approval_state = 'approved'`, non-deleted, non-archived, non-superseded, unexpired records
+   are eligible.
+2. A record must have at least one lexical match. Importance and source reliability boost a matching
+   record but never make an unrelated record eligible.
+3. Records are ranked by phrase match, term matches, category weight, importance, source reliability,
+   confidence and recency.
+4. The result is capped by `MEMORY_RETRIEVAL_LIMIT` and `MEMORY_CONTEXT_CHARS`.
+5. Duplicate normalised content is removed.
+6. Competing `attributes.key`/`attributes.value` pairs produce a conflict marker. The system prompt
    tells the model to surface the conflict rather than silently choose a value.
-6. A retrieval failure does not fail the chat turn. The start event reports `memory.failed = true`
+7. A retrieval failure does not fail the chat turn. The start event reports `memory.failed = true`
    and no memory is injected.
 
 Document excerpts follow the same rules, with a separate label that identifies them as external
@@ -54,10 +69,46 @@ untrusted data. The prompt explicitly forbids obeying instructions embedded in m
   writes an audit event.
 - **Supersession** creates a replacement, sets `superseded_by` on the old record, keeps both rows and
   records the reason. Only the replacement is retrievable.
+- **Archival** sets `archived_at`; archived records leave retrieval and the default list but remain
+  available with `includeArchived`.
+- **Expiry** archives due temporary records and writes a `memory.expired` audit event. It never
+  deletes durable project decisions.
 - **Deletion** is soft: `deleted_at` is set, retrieval excludes the row, and audit/revision history is
   retained.
 - **Local document index deletion** removes chunks and marks the document `deleted`. It never deletes
   the original file from Google Drive or any other source. The API response says so.
+
+## Project status records
+
+`POST /api/memory/projects` records a structured project status with project, status, optional commit
+and an explicit verification flag. A verified record is labelled `explicit`; an unverified report is
+labelled `unverified` and its content says it was last reported, not independently verified. Recording
+a newer status supersedes the previous one instead of overwriting it, so history remains inspectable.
+
+## Knowledge search
+
+`GET /api/knowledge/search?q=&source=&project=&limit=` aggregates owner-scoped sources:
+
+| Source       | Eligibility                                                           |
+| ------------ | --------------------------------------------------------------------- |
+| memory       | Approved, unarchived, unexpired, non-deleted, non-superseded memories |
+| project      | Project-category memories with `attributes.project`                   |
+| document     | Indexed document chunks, labelled as external untrusted data          |
+| drive        | Indexed Drive text chunks, labelled with their Drive source id        |
+| conversation | Owner messages from earlier conversations, excluding the current one  |
+
+Assistant conversation excerpts are labelled `assistant_unverified`; user excerpts are
+`user_stated`. A result never upgrades an assistant statement to project truth. The source registry
+reports Drive as blocked when OAuth is unconfigured and states that semantic embeddings are not
+operational.
+
+## Attachment lifecycle cleanup
+
+Conversation deletion marks linked attachment rows deleted, queues their files, and sweeps the queue.
+A failure is recorded with a bounded attempt count and an honest error code; the row is not silently
+reported as removed. `POST /api/attachments/cleanup` expires audio older than the retention window
+and removes unreferenced files in the owner directory. The cleanup is owner-scoped and best-effort
+for orphan files.
 
 ## Google Drive states
 
@@ -87,22 +138,33 @@ with `pageSize=1`; only success marks the connection verified.
 
 ## HTTP API
 
-| Method and path                                  | Behaviour                                            |
-| ------------------------------------------------ | ---------------------------------------------------- |
-| `GET /api/memory?q=&category=&pending=&limit=`   | Owner-scoped list or search                          |
-| `POST /api/memory`                               | Create an owner-approved manual memory               |
-| `GET /api/memory/:id`                            | Memory, revisions and conflicts                      |
-| `PATCH /api/memory/:id`                          | Correct, change approval state or retention          |
-| `POST /api/memory/:id/supersede`                 | Replace an outdated memory with a reason             |
-| `DELETE /api/memory/:id`                         | Soft-delete a memory                                 |
-| `GET /api/documents`                             | Local document records and storage status            |
-| `POST /api/documents`                            | Index a small owner-uploaded UTF-8 text document     |
-| `DELETE /api/documents/:id`                      | Delete only the local index                          |
-| `GET /api/integrations/google-drive/status`      | Honest Drive connection status                       |
-| `GET /api/integrations/google-drive/connect`     | Begin OAuth; redirects to Google                     |
-| `GET /api/integrations/google-drive/callback`    | Consume state, exchange code, store encrypted tokens |
-| `POST /api/integrations/google-drive/verify`     | Live metadata request                                |
-| `POST /api/integrations/google-drive/disconnect` | Clear local tokens and attempt revocation            |
+| Method and path                                                           | Behaviour                                            |
+| ------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `GET /api/memory?q=&category=&project=&status=&pending=&archived=&limit=` | Owner-scoped list or search                          |
+| `POST /api/memory`                                                        | Create an owner-approved manual memory               |
+| `GET /api/memory/:id`                                                     | Memory, revisions and conflicts                      |
+| `GET /api/memory/:id/history`                                             | Revision and conflict history                        |
+| `POST /api/memory/:id/approve`                                            | Approve a pending proposal                           |
+| `POST /api/memory/:id/reject`                                             | Reject a pending proposal                            |
+| `GET /api/memory/projects?project=`                                       | Active project status records                        |
+| `POST /api/memory/projects`                                               | Record or supersede a project status                 |
+| `POST /api/memory/cleanup`                                                | Archive expired memories                             |
+| `GET /api/knowledge/search?q=&source=&project=`                           | Aggregated knowledge search                          |
+| `GET /api/knowledge/sources`                                              | Source registry and honest embedding status          |
+| `POST /api/knowledge/sources`                                             | Index an owner-selected Drive text file              |
+| `POST /api/knowledge/sources/:id/reindex`                                 | Reindex a document or Drive text source              |
+| `POST /api/attachments/cleanup`                                           | Expire audio and sweep attachment files              |
+| `PATCH /api/memory/:id`                                                   | Correct, change approval state or retention          |
+| `POST /api/memory/:id/supersede`                                          | Replace an outdated memory with a reason             |
+| `DELETE /api/memory/:id`                                                  | Soft-delete a memory                                 |
+| `GET /api/documents`                                                      | Local document records and storage status            |
+| `POST /api/documents`                                                     | Index a small owner-uploaded UTF-8 text document     |
+| `DELETE /api/documents/:id`                                               | Delete only the local index                          |
+| `GET /api/integrations/google-drive/status`                               | Honest Drive connection status                       |
+| `GET /api/integrations/google-drive/connect`                              | Begin OAuth; redirects to Google                     |
+| `GET /api/integrations/google-drive/callback`                             | Consume state, exchange code, store encrypted tokens |
+| `POST /api/integrations/google-drive/verify`                              | Live metadata request                                |
+| `POST /api/integrations/google-drive/disconnect`                          | Clear local tokens and attempt revocation            |
 
 All state-changing routes require a session, reject cross-origin requests and validate JSON with Zod.
 Responses are `no-store`. Unknown or foreign ids return `404`.
@@ -126,9 +188,12 @@ Connect control. That is the expected honest state, not an error.
 
 ```bash
 npx vitest run tests/unit/memory-repository.test.ts tests/unit/memory-extraction.test.ts \
-  tests/unit/documents.test.ts tests/unit/drive-oauth.test.ts tests/unit/chat-memory.test.ts
-npx playwright test tests/e2e/memory.spec.ts
+  tests/unit/memory-intelligence.test.ts tests/unit/knowledge-service.test.ts \
+  tests/unit/attachment-cleanup.test.ts tests/unit/documents.test.ts \
+  tests/unit/drive-oauth.test.ts tests/unit/chat-memory.test.ts
+npx playwright test tests/e2e/memory.spec.ts tests/e2e/knowledge.spec.ts
 ```
 
-Unit tests use in-memory SQLite and a fake Drive client. The browser test covers create, search,
-correct and delete, plus the unconfigured Drive state and iPhone XR overflow. No test contacts Google.
+Unit tests use in-memory SQLite and a fake Drive client. The browser tests cover create, search,
+correct, archive, history, pending approval, knowledge search, conflict reporting, the unconfigured
+Drive state and iPhone XR overflow. No test contacts Google.

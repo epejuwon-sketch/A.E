@@ -77,6 +77,10 @@ beforeEach(() => {
       client.listed += 1;
       return [FILE];
     },
+    downloadFile: async () => ({
+      bytes: new TextEncoder().encode('The quarterly plan includes a rollback review.'),
+      mimeType: 'text/plain',
+    }),
   };
   service = createDriveService({
     config: CONFIG,
@@ -195,6 +199,19 @@ describe('Google Drive OAuth foundation', () => {
       .prepare('SELECT token_ciphertext FROM drive_connections WHERE owner_id = ?')
       .get(OWNER) as { token_ciphertext: string };
     expect(row.token_ciphertext).toBe('');
+  });
+
+  it('indexes an owner-selected UTF-8 Drive file only after verification', async () => {
+    const state = await createDriveConnectionRepository({ db }).createState(OWNER, 'google-drive');
+    await service.completeConnection(OWNER, 'code', state);
+    await expect(service.indexFile(OWNER, FILE.id)).rejects.toMatchObject({
+      code: 'drive_not_verified',
+    });
+    await service.verify(OWNER);
+    const result = await service.indexFile(OWNER, FILE.id);
+    expect(result.status).toBe('indexed');
+    const hits = await documents.search(OWNER, 'rollback review');
+    expect(hits[0]?.document).toMatchObject({ sourceType: 'drive', sourceId: FILE.id });
   });
 
   it('syncs Drive metadata without claiming content indexing', async () => {

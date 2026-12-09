@@ -27,6 +27,8 @@ import {
 
 import { getAttachmentRepository, type AttachmentRepository } from '@/lib/modules/attachments';
 
+import { buildConversationKnowledgeContext } from '@/lib/modules/conversation';
+
 import { buildConversationContext } from './context';
 import { IntelligenceProviderError, isProviderError } from './errors';
 import { acquireGenerationSlot } from './limits';
@@ -54,6 +56,7 @@ export type ChatEvent =
         conflictCount: number;
         failed: boolean;
         documents: number;
+        conversations?: number;
       };
     }
   | { type: 'delta'; text: string }
@@ -238,7 +241,8 @@ export async function* streamAssistantReply(
 
   let memoryContext = '';
   let documentContext = '';
-  const memoryInfo = { count: 0, conflictCount: 0, failed: false, documents: 0 };
+  let conversationContext = '';
+  const memoryInfo = { count: 0, conflictCount: 0, failed: false, documents: 0, conversations: 0 };
 
   if (!options.retryOf && userMessage && memoryRepository) {
     try {
@@ -279,6 +283,8 @@ export async function* streamAssistantReply(
         for (const candidate of pending) {
           const result = await memoryRepository.create(options.ownerId, {
             category: candidate.category,
+            categoryDetail: candidate.categoryDetail,
+            title: candidate.title,
             content: candidate.content,
             attributes: candidate.attributes,
             sourceType: 'conversation',
@@ -324,6 +330,16 @@ export async function* streamAssistantReply(
     }
   } catch (error) {
     logger.warn('documents.retrieval_failed', { requestId: options.requestId, error });
+  }
+
+  try {
+    const hits = (await repository.searchMessages(options.ownerId, promptContent, 4)).filter(
+      (hit) => hit.conversationId !== options.conversationId,
+    );
+    conversationContext = buildConversationKnowledgeContext(hits.slice(0, 3));
+    memoryInfo.conversations = hits.slice(0, 3).length;
+  } catch (error) {
+    logger.warn('conversations.retrieval_failed', { requestId: options.requestId, error });
   }
 
   let assistant: ConversationMessage | null = null;
@@ -391,6 +407,7 @@ export async function* streamAssistantReply(
       systemInstruction: buildSystemInstruction({
         memoryContext,
         documentContext,
+        conversationContext,
       }),
       signal: options.signal,
       maxOutputTokens: getServerEnv().GEMINI_MAX_OUTPUT_TOKENS,

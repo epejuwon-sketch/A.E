@@ -8,6 +8,7 @@ import type {
   AppendMessageInput,
   ConversationDetail,
   ConversationMessage,
+  ConversationMessageSearchResult,
   ConversationPage,
   ConversationRepository,
   ConversationSummary,
@@ -573,6 +574,68 @@ export function createSqliteConversationRepository(
 
       if (Number(result.changes) === 0) return null;
       return findSummary(ownerId, conversationId);
+    },
+
+    async searchMessages(
+      ownerId: string,
+      query: string,
+      limit = 5,
+    ): Promise<ConversationMessageSearchResult[]> {
+      const phrase = query.toLowerCase().replace(/\s+/g, ' ').trim();
+      const terms = phrase
+        .replace(/[^\p{L}\p{N} ]/gu, ' ')
+        .split(/\s+/)
+        .filter((term) => term.length >= 2)
+        .slice(0, 12);
+      if (terms.length === 0) return [];
+      const rows = db
+        .prepare(
+          `SELECT m.id AS message_id, m.conversation_id, c.title AS conversation_title,
+                  m.role, m.content, m.status, m.created_at
+           FROM messages m
+           JOIN conversations c ON c.id = m.conversation_id
+           WHERE m.owner_id = ? AND c.owner_id = ? AND c.deleted_at IS NULL
+           ORDER BY m.created_at DESC LIMIT 500`,
+        )
+        .all(ownerId, ownerId) as Array<{
+        message_id: string;
+        conversation_id: string;
+        conversation_title: string;
+        role: ConversationMessageSearchResult['role'];
+        content: string;
+        status: ConversationMessageSearchResult['status'];
+        created_at: string;
+      }>;
+      return rows
+        .map((row) => {
+          const content = row.content.toLowerCase();
+          let score = content.includes(phrase) ? 8 : 0;
+          for (const term of terms) if (content.includes(term)) score += 2;
+          return { row, score };
+        })
+        .filter((entry) => entry.score > 0)
+        .sort(
+          (left, right) =>
+            right.score - left.score ||
+            Date.parse(right.row.created_at) - Date.parse(left.row.created_at),
+        )
+        .slice(0, Math.min(20, Math.max(1, limit)))
+        .map(({ row, score }) => ({
+          messageId: row.message_id,
+          conversationId: row.conversation_id,
+          conversationTitle: row.conversation_title,
+          role: row.role,
+          content: row.content,
+          status: row.status,
+          createdAt: row.created_at,
+          score,
+          verification:
+            row.role === 'user'
+              ? 'user_stated'
+              : row.role === 'assistant'
+                ? 'assistant_unverified'
+                : 'system',
+        }));
     },
 
     async remove(ownerId: string, conversationId: string): Promise<boolean> {

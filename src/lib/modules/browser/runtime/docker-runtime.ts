@@ -122,7 +122,7 @@ export class DockerBrowserRuntime {
       return {
         state: 'blocked',
         detail:
-          'Production browser sessions require an explicitly configured restricted Docker socket. A E will not launch a host browser.',
+          'Docker is unavailable: production browser sessions require an explicitly configured restricted Docker socket. A E will not launch a host browser.',
         image: this.image,
         browserVersion: null,
         isolation,

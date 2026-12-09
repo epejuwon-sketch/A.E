@@ -946,6 +946,54 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX attachments_owner_idx ON attachments (owner_id);
     `,
   },
+  {
+    version: 10,
+    name: 'memory_knowledge_lifecycle',
+    sql: `
+      ALTER TABLE memories ADD COLUMN title TEXT;
+      ALTER TABLE memories ADD COLUMN category_detail TEXT;
+      ALTER TABLE memories ADD COLUMN importance REAL NOT NULL DEFAULT 0.5
+        CHECK (importance >= 0 AND importance <= 1);
+      ALTER TABLE memories ADD COLUMN source_reliability REAL NOT NULL DEFAULT 0.5
+        CHECK (source_reliability >= 0 AND source_reliability <= 1);
+      ALTER TABLE memories ADD COLUMN last_retrieved_at TEXT;
+      ALTER TABLE memories ADD COLUMN archived_at TEXT;
+      ALTER TABLE memories ADD COLUMN revision_number INTEGER NOT NULL DEFAULT 1;
+
+      UPDATE memories
+      SET title = substr(content, 1, 80)
+      WHERE title IS NULL;
+      UPDATE memories
+      SET category_detail = category
+      WHERE category_detail IS NULL;
+
+      CREATE INDEX memories_owner_archived_idx
+        ON memories (owner_id, archived_at, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      CREATE INDEX memories_owner_category_detail_idx
+        ON memories (owner_id, category_detail)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE attachment_cleanup_queue (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE CASCADE,
+        storage_name TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'completed', 'failed')),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, attachment_id)
+      );
+
+      CREATE INDEX attachment_cleanup_queue_state_idx
+        ON attachment_cleanup_queue (state, created_at ASC);
+      CREATE INDEX attachment_cleanup_queue_owner_idx
+        ON attachment_cleanup_queue (owner_id, created_at ASC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

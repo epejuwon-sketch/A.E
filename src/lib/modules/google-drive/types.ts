@@ -51,12 +51,25 @@ export interface DriveFileMetadata {
   trashed: boolean;
 }
 
+export interface DriveFileContent {
+  bytes: Uint8Array;
+  mimeType: string;
+}
+
+export interface DriveIndexResult {
+  status: 'indexed' | 'unsupported' | 'failed';
+  documentId: string | null;
+  chunks: number;
+  detail: string;
+}
+
 export interface DriveClient {
   authorizationUrl(state: string): string;
   exchangeCode(code: string): Promise<DriveTokenSet>;
   refresh(refreshToken: string): Promise<DriveTokenSet>;
   revoke(token: string): Promise<void>;
   listFiles(accessToken: string, pageSize?: number): Promise<DriveFileMetadata[]>;
+  downloadFile?(accessToken: string, fileId: string): Promise<DriveFileContent>;
 }
 
 export interface DriveConnectionRecord {

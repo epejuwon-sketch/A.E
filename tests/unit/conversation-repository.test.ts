@@ -333,3 +333,33 @@ describe('streaming message lifecycle', () => {
     ).toBeNull();
   });
 });
+
+describe('conversation knowledge search', () => {
+  it('finds owner messages with honest role verification labels', async () => {
+    const conversation = await repository.create(OWNER, { title: 'Release review' });
+    await repository.appendMessage(OWNER, conversation.id, {
+      role: 'user',
+      content: 'The rollback plan is approved.',
+    });
+    await repository.appendMessage(OWNER, conversation.id, {
+      role: 'assistant',
+      content: 'I suggest keeping the rollback plan short.',
+    });
+    const hits = await repository.searchMessages(OWNER, 'rollback plan');
+    expect(hits).toHaveLength(2);
+    expect(hits.find((hit) => hit.role === 'user')?.verification).toBe('user_stated');
+    expect(hits.find((hit) => hit.role === 'assistant')?.verification).toBe('assistant_unverified');
+    expect(await repository.searchMessages(OTHER, 'rollback plan')).toHaveLength(0);
+  });
+
+  it('excludes deleted conversations and respects the result limit', async () => {
+    const conversation = await repository.create(OWNER, { title: 'Temporary' });
+    await repository.appendMessage(OWNER, conversation.id, {
+      role: 'user',
+      content: 'A temporary note about the launch.',
+    });
+    expect(await repository.searchMessages(OWNER, 'temporary launch', 1)).toHaveLength(1);
+    await repository.remove(OWNER, conversation.id);
+    expect(await repository.searchMessages(OWNER, 'temporary launch')).toHaveLength(0);
+  });
+});

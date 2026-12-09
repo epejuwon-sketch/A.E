@@ -30,7 +30,15 @@ export function buildMemoryContext(result: MemoryRetrievalResult): string {
 
   for (const record of result.records) {
     const content = safeLine(record.content).slice(0, MAX_RECORD_CHARS);
-    lines.push(`- [${record.category}; ${record.verificationState}; ${source(record)}] ${content}`);
+    const project =
+      typeof record.attributes.project === 'string' && record.attributes.project.trim()
+        ? `project ${safeLine(record.attributes.project)}; `
+        : '';
+    const reported =
+      record.verificationState === 'unverified' ? 'last reported, not currently verified; ' : '';
+    lines.push(
+      `- [${record.categoryDetail ?? record.category}; ${reported}${project}${record.verificationState}; ${source(record)}] ${safeLine(record.title)}: ${content}`,
+    );
   }
 
   if (result.conflicts.length > 0) {

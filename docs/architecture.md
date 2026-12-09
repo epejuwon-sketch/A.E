@@ -20,20 +20,21 @@ work later when load or isolation actually demands it.
 
 ## Boundaries
 
-| Boundary                | Responsibility                                                                        | Location                                                            | State                                           |
-| ----------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------- |
-| Frontend                | Rendering, navigation, input capture, local preferences                               | `src/app/(app)`, `src/components`, `src/design`                     | Implemented                                     |
-| Backend / API           | Request handling, validation, authn/authz checks, JSON contracts                      | `src/app/api`, `src/middleware.ts`                                  | Implemented                                     |
-| Intelligence provider   | Model access, verification, streaming, context, concurrency                           | `src/lib/modules/intelligence`                                      | Implemented; honest when unconfigured           |
-| Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, document index         | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; Drive content sync pending         |
-| Attachments             | Owner-scoped image, audio and document bytes, signatures, metadata and provider parts | `src/lib/modules/attachments`                                       | Implemented; provider verification required     |
-| Execution services      | Planning, task state, approval gating, workspace files, isolated commands             | `src/lib/modules/planning`, `src/lib/modules/development`           | Implemented; previews via Docker                |
-| Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                         | `src/lib/modules/google-drive`, `integrations` catalog              | Drive foundation implemented; others catalogued |
-| Security and governance | Sessions, roles, headers, audit-friendly logging                                      | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`         | Baseline implemented                            |
-| Background jobs         | Scheduled work, notifications                                                         | Waterflow events now; worker process later                          | Not implemented                                 |
-| Preview infrastructure  | Tokenized Docker previews, proxy routing and browser verification                     | `src/lib/modules/development/preview`                               | Implemented; Docker required                    |
-| Browser automation      | Isolated Chromium sessions, page inspection, workflows, approvals and evidence        | `src/lib/modules/browser`                                           | Implemented; Docker required                    |
-| Multimodal reasoning    | Bounded image/audio/document parts, screenshot analysis and provenance                | `src/lib/modules/intelligence`, `attachments`                       | Implemented; no speech output                   |
+| Boundary                | Responsibility                                                                                 | Location                                                            | State                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------- |
+| Frontend                | Rendering, navigation, input capture, local preferences                                        | `src/app/(app)`, `src/components`, `src/design`                     | Implemented                                     |
+| Backend / API           | Request handling, validation, authn/authz checks, JSON contracts                               | `src/app/api`, `src/middleware.ts`                                  | Implemented                                     |
+| Intelligence provider   | Model access, verification, streaming, context, concurrency                                    | `src/lib/modules/intelligence`                                      | Implemented; honest when unconfigured           |
+| Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, project status, document index  | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; scheduled cleanup pending          |
+| Knowledge aggregation   | Owner-scoped search across memory, projects, documents, Drive text and conversations           | `src/lib/modules/knowledge`                                         | Implemented; lexical retrieval only             |
+| Attachments             | Owner-scoped image, audio and document bytes, signatures, metadata, provider parts and cleanup | `src/lib/modules/attachments`                                       | Implemented; provider verification required     |
+| Execution services      | Planning, task state, approval gating, workspace files, isolated commands                      | `src/lib/modules/planning`, `src/lib/modules/development`           | Implemented; previews via Docker                |
+| Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                                  | `src/lib/modules/google-drive`, `integrations` catalog              | Drive foundation implemented; others catalogued |
+| Security and governance | Sessions, roles, headers, audit-friendly logging                                               | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`         | Baseline implemented                            |
+| Background jobs         | Scheduled work, notifications                                                                  | Waterflow events now; worker process later                          | Not implemented                                 |
+| Preview infrastructure  | Tokenized Docker previews, proxy routing and browser verification                              | `src/lib/modules/development/preview`                               | Implemented; Docker required                    |
+| Browser automation      | Isolated Chromium sessions, page inspection, workflows, approvals and evidence                 | `src/lib/modules/browser`                                           | Implemented; Docker required                    |
+| Multimodal reasoning    | Bounded image/audio/document parts, screenshot analysis and provenance                         | `src/lib/modules/intelligence`, `attachments`                       | Implemented; no speech output                   |
 
 The frontend never imports a module that holds credentials. Provider status is resolved on the
 server and passed down as plain data (`ProviderStatus`).
@@ -48,13 +49,14 @@ conversation/  ConversationRepository { describe(), list(), get(), create(), app
 capabilities/  listCapabilities({ provider, storageReady, memoryReady, documentsReady,
                  driveConfigured, driveState, development }) → status, runnable, evidence
 memory/        MemoryRepository { create(), update(), supersede(), remove(), list(), search(),
-                 retrieve(), revisions(), audit(), findConflicts(), describe() }
+                 retrieve(), revisions(), audit(), findConflicts(), expireDue(), projects(), describe() }
 documents/     DocumentRepository { ingest(), registerMetadata(), list(), search(),
                  removeLocalIndex(), describe() }
 attachments/   AttachmentRepository { create(), list(), get(), read(), providerParts(), link(),
-                 remove(), recordAnalysis(), markProcessed() }
+                 remove(), removeForConversation(), cleanup(), recordAnalysis(), markProcessed() }
 google-drive/  DriveClient + DriveService { status(), authorizationUrl(), completeConnection(),
-                 verify(), disconnect(), syncMetadata() }
+                 verify(), disconnect(), syncMetadata(), indexFile() }
+knowledge/     KnowledgeService { search(), status(), reindexSource() }
 planning/      PlanningService { createPlan(), getPlan(), listPlans(), approvePlan(), rejectPlan(),
                  cancelPlan(), updateTask(), decideTaskApproval(), status() }
                PlanRepository + createExecutionGateway() adapter boundary
@@ -87,10 +89,12 @@ chat service owns persistence, cancellation and partial-reply recovery.
 ### Memory and retrieval flow
 
 Before a Gemini request, the chat service applies any explicit memory command in the user turn, stores
-heuristic candidates as `pending`, retrieves only approved/unexpired/unsuperseded memory, and adds
-bounded document excerpts. Both blocks are appended to the system instruction as labelled untrusted
-context. A retrieval failure is reported in the `start` event and does not block the reply. The
-complete policy, deletion semantics and Drive state machine are in
+heuristic candidates as `pending`, retrieves only approved/unarchived/unexpired/unsuperseded memory,
+and adds bounded document and earlier-conversation excerpts. Every block is appended to the system
+instruction as labelled untrusted context; assistant conversation excerpts are marked unverified. A
+retrieval failure is reported in the `start` event and does not block the reply. Knowledge search
+uses the same owner-scoped eligibility rules and reports competing records rather than choosing one.
+The complete policy, deletion semantics and Drive state machine are in
 [`memory-and-drive.md`](memory-and-drive.md).
 
 ### Streaming conversation flow

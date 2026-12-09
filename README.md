@@ -119,6 +119,7 @@ src/
 │  │  ├─ development/      Workspaces, files, revisions, commands, adapters, isolated previews
 │  │  ├─ documents/        Local text extraction, chunking and document index
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
+│  │  ├─ knowledge/        Unified owner-scoped knowledge search and source registry
 │  │  ├─ tools/            Tool contract, registry, system.status tool
 │  │  ├─ integrations/     Integration catalog
 │  │  ├─ caravan/          CARAVAN HTTP client (the only channel)
@@ -130,7 +131,7 @@ src/
 
 Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
 Data, authentication and the conversation API: [`docs/data-and-auth.md`](docs/data-and-auth.md).
-Memory, retrieval and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
+Memory, knowledge search and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).
 Security posture: [`docs/security.md`](docs/security.md).
@@ -147,7 +148,7 @@ are generated with `node scripts/hash-passphrase.mjs`. `A_E_DATABASE_PATH` defau
 Set `GEMINI_API_KEY`, then use Settings → Intelligence → Verify connection. The verification is a
 bounded live request; until it succeeds, status stays `configured_unverified` and chat is disabled.
 Model, timeouts, context budget, concurrency and request rate are configurable in `.env.example`.
-Memory retrieval, document limits and planning bounds are configurable there too. Planning requires
+Memory retrieval, document limits, attachment retention and planning bounds are configurable there too. Planning requires
 verified Gemini; without it the API reports a blocked planning state instead of inventing a plan.
 Google Drive is optional and remains honestly `unconfigured` until OAuth credentials and an
 encryption key are supplied.
