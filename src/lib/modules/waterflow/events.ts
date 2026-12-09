@@ -260,6 +260,9 @@ export const WATERFLOW_TOPICS = {
   googleWorkspaceVerificationCompleted: 'google.workspace.verification.completed',
   googleWorkspaceDocumentIndexed: 'google.workspace.document.indexed',
   googleWorkspaceDocumentIndexRemoved: 'google.workspace.document.index_removed',
+  googlePersonalOperationCompleted: 'google.personal.operation.completed',
+  googlePersonalOperationFailed: 'google.personal.operation.failed',
+  googlePersonalBriefingCreated: 'google.personal.briefing.created',
 } as const;
 
 export type WaterflowTopic = (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS];

@@ -35,7 +35,9 @@ test('memory can be created, corrected, searched and deleted from Settings', asy
 test('Drive reports an honest unconfigured state and no fake connect control', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Google Drive', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Google Drive (legacy connection)', exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(/Google Drive OAuth is not configured/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Connect Google Drive' })).toHaveCount(0);
   await expect(page.getByText(/Missing server configuration/)).toBeVisible();

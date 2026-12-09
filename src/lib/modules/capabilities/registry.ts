@@ -1,5 +1,7 @@
 import type { ProviderStatus } from '@/lib/modules/intelligence';
 
+import { PERSONAL_OPERATIONS, personalServiceById } from '@/lib/modules/google-personal/catalog';
+
 import type { CapabilityRecord, CapabilityStatus } from './types';
 
 export interface CapabilityContext {
@@ -11,6 +13,10 @@ export interface CapabilityContext {
   driveState?: string;
   googleConfigured?: boolean;
   workspace?: {
+    readyServiceIds?: string[];
+    verifiedServiceIds?: string[];
+  };
+  personal?: {
     readyServiceIds?: string[];
     verifiedServiceIds?: string[];
   };
@@ -64,6 +70,8 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const googleConfigured = context.googleConfigured === true;
   const workspaceReady = new Set(context.workspace?.readyServiceIds ?? []);
   const workspaceVerified = new Set(context.workspace?.verifiedServiceIds ?? []);
+  const personalReady = new Set(context.personal?.readyServiceIds ?? []);
+  const personalVerified = new Set(context.personal?.verifiedServiceIds ?? []);
   const memoryStatus: CapabilityStatus = memoryReady ? 'operational' : 'unavailable';
   const planningStatus: CapabilityStatus = context.storageReady ? 'operational' : 'unavailable';
   const developmentStorage = context.development?.storageReady === true;
@@ -2636,6 +2644,48 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       approvalPolicy: 'none',
       verification: 'e2e',
     },
+    ...PERSONAL_OPERATIONS.map((operation): CapabilityRecord => {
+      const definition = personalServiceById(operation.serviceId);
+      const ready = personalReady.has(operation.serviceId);
+      const verified = personalVerified.has(operation.serviceId);
+      const risk: CapabilityRecord['risk'] =
+        operation.operation === 'google.gmail.send' ||
+        operation.operation.startsWith('google.calendar.event.')
+          ? 'high'
+          : operation.operation.startsWith('google.contacts.')
+            ? 'medium'
+            : operation.mutating
+              ? 'medium'
+              : 'low';
+      const readableName = operation.operation
+        .replace(/^google\./, '')
+        .split('.')
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
+      return {
+        id: operation.operation,
+        name: readableName,
+        description: operation.description,
+        status: ready ? (verified ? 'operational' : 'configured_unverified') : 'unavailable',
+        runnable: ready,
+        provider: 'google',
+        requirements: [
+          ...(definition?.requiredApis ?? []),
+          ...(operation.approvalRequired ? ['Explicit owner approval for the exact payload'] : []),
+        ],
+        evidence: [
+          'tests/unit/google-personal-adapters.test.ts',
+          'tests/unit/google-personal-service.test.ts',
+        ],
+        permission: 'member',
+        module: 'google-personal',
+        inputSchema: 'Operation-specific Google personal input',
+        outputSchema: 'PersonalOperationResult with verified provider state',
+        risk,
+        executionSupport: 'adapter',
+        approvalPolicy: operation.approvalRequired ? 'task' : 'none',
+      };
+    }),
     {
       id: 'notifications.email',
       name: 'Email notifications',

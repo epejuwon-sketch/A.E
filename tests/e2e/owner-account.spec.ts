@@ -84,7 +84,59 @@ test.describe.serial('owner account and Google hub', () => {
       page.locator('#workspace').getByRole('heading', { name: 'Google Workspace' }),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Verify APIs' })).toBeVisible();
+    await expect(
+      page.locator('#personal').getByRole('heading', { name: 'Gmail, Calendar, Tasks & Contacts' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Verify personal services' })).toBeVisible();
     await expectNoHorizontalOverflow(page);
+  });
+
+  test('reports personal workflow readiness without inventing a connection', async ({
+    request,
+  }) => {
+    const login = await request.post('/api/auth/login', {
+      data: { identifier: OWNER_EMAIL, password: OWNER_PASSWORD },
+    });
+    expect(login.status()).toBe(201);
+
+    const status = await request.get('/api/personal/status');
+    expect(status.status()).toBe(200);
+    const body = (await status.json()) as {
+      status: {
+        account: { connected: boolean };
+        services: Array<{
+          id: string;
+          runtimeAvailability: string;
+          verified: boolean;
+          missingScopes: string[];
+        }>;
+        readyOperations: unknown[];
+      };
+    };
+    expect(body.status.account.connected).toBe(false);
+    expect(body.status.services.map((service) => service.id)).toEqual([
+      'gmail',
+      'google-calendar',
+      'google-tasks',
+      'google-contacts',
+    ]);
+    for (const service of body.status.services) {
+      expect(service.verified).toBe(false);
+      expect(service.runtimeAvailability).toBe('blocked');
+      expect(service.missingScopes.length).toBeGreaterThan(0);
+    }
+    expect(body.status.readyOperations).toEqual([]);
+
+    const search = await request.get('/api/personal/gmail/search?query=is%3Aunread');
+    expect(search.status()).toBe(409);
+    const job = await request.post('/api/personal/jobs', {
+      headers: { origin: 'http://127.0.0.1:3000' },
+      data: {
+        operation: 'google.gmail.search',
+        input: { query: 'is:unread' },
+      },
+    });
+    expect(job.status()).toBe(409);
   });
 
   test('reports Workspace readiness without inventing a connection', async ({ request }) => {

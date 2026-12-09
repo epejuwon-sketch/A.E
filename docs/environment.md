@@ -130,6 +130,11 @@ Copy `.env.example` to `.env.local` for development. Never commit real values.
   rate limited and never runs automatically on a page render.
 - Google Drive remains `unconfigured` unless the OAuth client id, client secret and token encryption
   key are all present. A configured but unconnected Drive is not reported as connected.
+- Gmail, Calendar, Tasks and Contacts use the same Google OAuth client. Enable the Gmail, Calendar,
+  Tasks and People APIs in the Google Cloud project and grant `gmail.modify`, `gmail.send`,
+  `calendar.calendarlist.readonly`, `calendar.events`, `calendar.events.freebusy`, `tasks` and
+  `contacts`. A missing API or scope keeps the service blocked; OAuth consent alone is not
+  verification. See [`google-personal.md`](google-personal.md).
 - Planning requires verified Gemini. A missing or unverified key produces an honest blocked response,
   not a fabricated plan or a fallback provider.
 - Development file operations require the workspace storage tables to be migrated and the workspace

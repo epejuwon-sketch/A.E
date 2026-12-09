@@ -171,6 +171,12 @@ request classification → bounded memory/document/conversation context → veri
 Gemini JSON plan → schema/dependency/capability validation → transactional persistence → approval
 rows → Waterflow events. A missing provider returns `planningBlocked`, never a fabricated plan.
 
+**Google personal operations.** Personal reads call `/api/personal/*` with the owner session; the
+owner-only Google repository supplies the encrypted token. Every external change goes through
+`POST /api/personal/jobs` → capability/approval check → durable job → exact-payload approval →
+handler → provider API → confirmation read. The `google-personal` module owns provider adapters,
+operation contracts and verification; the jobs module only owns scheduling and approval state.
+
 **CARAVAN status.** `GET /api/caravan/status` → session read → `requireRole(admin)` → configuration
 status from the HTTP client → `no-store` JSON. No database is contacted; none exists.
 
@@ -188,3 +194,12 @@ The core baseline is complete. Prompts 16–30 add features without replacing th
 scheduled background work, a durable Waterflow transport, autonomous plan runners, full framework
 development servers, SKILLFORGE, VIGIL monitoring, CARAVAN funding data, payments, image generation,
 voice output and deployment automation. Their boundaries exist; their implementations do not.
+
+## Google personal boundary
+
+`src/lib/modules/google-personal` is separate from `google-workspace` because their risks and
+permissions differ. Workspace works on documents; personal works on mail, calendars, tasks and
+contacts. Both reuse the Google OAuth connection but request their own scopes and keep their own
+provider adapters. The service exposes reads directly and routes all external changes through the
+job registry and execution gateway. Calendar and task IDs are provider-owned; A E stores no shadow
+calendar or task database.

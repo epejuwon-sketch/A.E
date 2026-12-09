@@ -231,7 +231,7 @@ describe('Google integration service', () => {
     expect(driveAfter?.connectionState).toBe('revoked');
   });
 
-  it('keeps contract-only services connected but unverified', async () => {
+  it('keeps an implemented service connected but unverified until a real operation', async () => {
     const fetcher: typeof fetch = (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('oauth2.googleapis.com/token')) {
@@ -241,7 +241,7 @@ describe('Google integration service', () => {
             refresh_token: 'refresh-token-secret',
             expires_in: 3600,
             scope:
-              'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.readonly',
+              'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send',
             token_type: 'Bearer',
           }),
         );
@@ -265,7 +265,7 @@ describe('Google integration service', () => {
 
     expect(gmail).toMatchObject({
       connectionState: 'connected_unverified',
-      runtimeAvailability: 'unavailable',
+      runtimeAvailability: 'blocked',
     });
   });
 });

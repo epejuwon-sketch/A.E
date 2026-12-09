@@ -3,6 +3,7 @@ import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
 import { getDriveService } from '@/lib/modules/google-drive';
 import { getGoogleIntegrationService } from '@/lib/modules/google';
+import { getPersonalService, PERSONAL_OPERATIONS } from '@/lib/modules/google-personal';
 import { getWorkspaceService, WorkspaceError } from '@/lib/modules/google-workspace';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { getMemoryService } from '@/lib/modules/memory';
@@ -36,6 +37,7 @@ export interface JobHandlerDependencies {
   drive?: ReturnType<typeof getDriveService>;
   google?: ReturnType<typeof getGoogleIntegrationService>;
   workspace?: ReturnType<typeof getWorkspaceService>;
+  personal?: ReturnType<typeof getPersonalService>;
   development?: ReturnType<typeof getDevelopmentService>;
   browser?: ReturnType<typeof getBrowserService>;
   planning?: ReturnType<typeof getPlanningService>;
@@ -90,6 +92,33 @@ function requireWorkspaceApproval(job: {
   }
 }
 
+const PERSONAL_APPROVAL_JOBS = new Set(
+  PERSONAL_OPERATIONS.filter((operation) => operation.approvalRequired).map(
+    (operation) => operation.operation,
+  ),
+);
+
+function requirePersonalApproval(job: {
+  jobType: string;
+  approvalRequired: boolean;
+  approvalStatus: string;
+}): void {
+  if (!PERSONAL_APPROVAL_JOBS.has(job.jobType)) return;
+  if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+    throw new JobExecutionError(
+      'approval_required',
+      'This Google personal action requires explicit owner approval for its exact payload.',
+      false,
+    );
+  }
+}
+
+const PERSONAL_JOB_OPERATIONS = PERSONAL_OPERATIONS.map((operation) => ({
+  jobType: operation.operation,
+  operation: operation.operation,
+  mutating: operation.mutating,
+}));
+
 async function notify(
   deps: JobHandlerDependencies,
   input: Parameters<NotificationService['create']>[0],
@@ -119,6 +148,7 @@ export function createJobHandlers(
     drive: dependencies.drive ?? getDriveService(),
     google: dependencies.google ?? getGoogleIntegrationService(),
     workspace: dependencies.workspace ?? getWorkspaceService(),
+    personal: dependencies.personal ?? getPersonalService(),
     development: dependencies.development ?? getDevelopmentService(),
     browser: dependencies.browser ?? getBrowserService(),
     planning: dependencies.planning ?? getPlanningService(),
@@ -127,7 +157,95 @@ export function createJobHandlers(
     ...(dependencies.ownerTimeZone ? { ownerTimeZone: dependencies.ownerTimeZone } : {}),
   };
 
+  const personalBriefingHandler: JobHandler = {
+    jobType: 'google.personal.daily_briefing',
+    async execute({ ownerId, job }) {
+      try {
+        const result = await deps.personal!.execute(
+          ownerId,
+          'google.personal.daily_briefing',
+          record(job.payload),
+          { idempotencyKey: workspaceKey(job) },
+        );
+        const briefing = record(result.output.briefing) as {
+          windowStart?: string;
+          calendar?: { events?: unknown[] };
+          tasks?: { overdue?: unknown[]; dueSoon?: unknown[]; open?: unknown[] };
+          email?: { unreadImportant?: unknown[] };
+          unavailable?: string[];
+        };
+        const dateKey =
+          typeof briefing.windowStart === 'string'
+            ? briefing.windowStart.slice(0, 10)
+            : new Date().toISOString().slice(0, 10);
+        const lines = [
+          `Calendar: ${briefing.calendar?.events?.length ?? 0} event(s) in the next 24 hours.`,
+          `Tasks: ${briefing.tasks?.overdue?.length ?? 0} overdue, ${briefing.tasks?.dueSoon?.length ?? 0} due soon, ${briefing.tasks?.open?.length ?? 0} open.`,
+          `Email: ${briefing.email?.unreadImportant?.length ?? 0} unread important or starred message(s).`,
+          briefing.unavailable?.length
+            ? `Unavailable sources: ${briefing.unavailable.join(', ')}.`
+            : 'All briefing sources were available.',
+        ];
+        const notification = await notify(deps, {
+          ownerId,
+          category: 'briefing',
+          priority: 'normal',
+          title: `Daily briefing · ${dateKey}`,
+          message: lines.join('\n'),
+          relatedJobId: job.id,
+          actionHref: '/integrations#personal',
+          dedupeKey: `google.personal.briefing:${ownerId}:${dateKey}`,
+          metadata: { jobId: job.id, sources: briefing.unavailable ?? [] },
+        });
+        return {
+          status: 'completed',
+          summary: result.detail,
+          output: {
+            ...result.output,
+            notificationId: notification.notification?.id ?? null,
+          },
+          externalState: 'not_attempted',
+        };
+      } catch (error) {
+        workspaceFailure(error);
+      }
+    },
+  };
+
+  const personalHandlers: JobHandler[] = PERSONAL_JOB_OPERATIONS.filter(
+    (entry) => entry.jobType !== 'google.personal.daily_briefing',
+  ).map((entry) => ({
+    jobType: entry.jobType,
+    async execute({ ownerId, job }) {
+      requirePersonalApproval(job);
+      try {
+        const result = await deps.personal!.execute(ownerId, entry.operation, record(job.payload), {
+          idempotencyKey: workspaceKey(job),
+        });
+        return {
+          status: 'completed',
+          summary: result.detail,
+          output: {
+            ...result.output,
+            resourceId: result.resourceId,
+            resourceUrl: result.resourceUrl,
+            verified: result.verified,
+          },
+          externalState: entry.mutating
+            ? result.verified
+              ? 'confirmed'
+              : 'unknown'
+            : 'not_attempted',
+        };
+      } catch (error) {
+        workspaceFailure(error);
+      }
+    },
+  }));
+
   const handlers: JobHandler[] = [
+    personalBriefingHandler,
+    ...personalHandlers,
     {
       jobType: 'reminder.deliver',
       async execute({ ownerId, job }) {

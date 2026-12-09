@@ -1,5 +1,7 @@
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getPersonalService, personalCapabilityContext } from '@/lib/modules/google-personal';
 import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
+import { createPersonalExecutionAdapters } from '@/lib/modules/google-personal/execution';
 import { createWorkspaceExecutionAdapters } from '@/lib/modules/google-workspace/execution';
 import { NotImplementedError, NotFoundError, ValidationError } from '@/lib/platform/errors';
 import { ConflictError } from '@/lib/platform/errors';
@@ -141,15 +143,22 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
         // Development capabilities remain unavailable when the environment cannot be inspected.
       }
       let workspace: ReturnType<typeof workspaceCapabilityContext> | undefined;
+      let personal: ReturnType<typeof personalCapabilityContext> | undefined;
       try {
-        workspace = workspaceCapabilityContext(await getWorkspaceService().status(ownerId));
+        const [workspaceStatus, personalStatus] = await Promise.all([
+          getWorkspaceService().status(ownerId),
+          getPersonalService().status(ownerId),
+        ]);
+        workspace = workspaceCapabilityContext(workspaceStatus);
+        personal = personalCapabilityContext(personalStatus);
       } catch {
-        // Workspace capabilities remain unavailable when Google cannot be inspected.
+        // Google capabilities remain unavailable when the connection cannot be inspected.
       }
       const catalogue = capabilityCatalogue({
         provider,
         storageReady: storage.state === 'ready',
         ...(workspace ? { workspace } : {}),
+        ...(personal ? { personal } : {}),
         development,
       });
       if (task.capabilities.length !== 1) {
@@ -375,6 +384,7 @@ export function getExecutionGateway(): ExecutionGateway {
       ...createPreviewAdapters(),
       ...createProjectAdapters(),
       ...createWorkspaceExecutionAdapters(),
+      ...createPersonalExecutionAdapters(),
     ],
   });
   return gateway;

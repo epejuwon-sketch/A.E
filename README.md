@@ -37,6 +37,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Knowledge intelligence                                               | Owner-scoped contextual retrieval, freshness, conflicts, entities and optional embeddings                           |
 | Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence                         |
 | Google Workspace                                                     | Search, approved create/update, verification and bounded indexing for Drive, Docs, Sheets, Slides and Forms         |
+| Google personal workflow                                             | Gmail, Calendar, Tasks and Contacts with verified reads, durable jobs and exact approvals                           |
 | Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                                                         |
 | Multimodal attachments                                               | Owner-scoped image, audio and document uploads; validated signatures and bounded provider parts                     |
 | Image understanding                                                  | Gemini image input through the verified provider; bounded to two image parts per request                            |
@@ -144,6 +145,7 @@ Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
 Data, authentication and the conversation API: [`docs/data-and-auth.md`](docs/data-and-auth.md).
 Memory, knowledge search and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
 Operational Drive, Docs, Sheets, Slides and Forms integration: [`docs/google-workspace.md`](docs/google-workspace.md).
+Gmail, Calendar, Tasks, Contacts, approvals and briefings: [`docs/google-personal.md`](docs/google-personal.md).
 
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).
@@ -168,7 +170,9 @@ Model, timeouts, context budget, concurrency and request rate are configurable i
 Memory retrieval, document limits, attachment retention and planning bounds are configurable there too. Planning requires
 verified Gemini; without it the API reports a blocked planning state instead of inventing a plan.
 Google Drive is optional and remains honestly `unconfigured` until OAuth credentials and an
-encryption key are supplied. Research is internal-only by default. External web research requires
+encryption key are supplied. Gmail, Calendar, Tasks and Contacts use the same Google OAuth
+connection but request their own scopes; enable the Gmail, Calendar, Tasks and People APIs in the
+Google Cloud project. A service is not verified until a real provider call succeeds. Research is internal-only by default. External web research requires
 `A_E_SEARCH_PROVIDER=tavily` and `TAVILY_API_KEY`; until a live provider verification succeeds the
 status stays `configured_unverified` and hybrid runs are blocked rather than silently degraded.
 

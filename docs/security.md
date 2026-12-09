@@ -176,6 +176,11 @@ administrative funding surface. The baseline below is implemented in code and co
 | Page containing instruction-like text           | Source rejected, no evidence extracted         |
 | Report citation without a recorded source       | Rejected by citation validation                |
 | Cross-owner research id                         | `404`, no existence disclosure                 |
+| Gmail send without exact-payload approval       | Job refuses before any provider call           |
+| Gmail accepted send, confirmation read failed   | Reported uncertain; no automatic resend        |
+| HTML email containing script                    | Converted to text; never rendered as markup    |
+| Attachment over 2 MB or wrong signature         | Rejected before indexing                       |
+| Instructions embedded in email or calendar      | Treated as untrusted content, never authority  |
 
 ## Known gaps (later prompts)
 
@@ -209,3 +214,20 @@ administrative funding surface. The baseline below is implemented in code and co
 - Embeddings are disabled until explicit verification; missing credentials produce an honest status.
 - Raw retrieval queries are not stored in the audit table; only a SHA-256 hash and bounded metadata are kept.
 - Conflicts preserve both sources and are never auto-resolved.
+
+## Google personal workflow
+
+- Gmail, Calendar, Tasks and Contacts use owner-scoped OAuth scopes. Reads require the owner
+  session. A missing scope is `403`; an unconnected account is `409`.
+- HTML email is converted to plain text. Provider HTML, remote images and scripts are never
+  rendered in the A E origin.
+- Attachment indexing is opt-in, bounded to 2 MB and a matching signature allow-list. Removing the
+  local index never deletes the provider attachment or message.
+- Every external change is a durable job. Sending, attendee-notifying calendar changes, contact
+  writes, task deletion and draft deletion require approval of the exact payload. Non-idempotent
+  creates and sends have zero automatic retries.
+- A successful provider response is not enough to report a write as confirmed. The handler re-reads
+  the resource where possible. A failed confirmation is recorded as unknown and is never retried
+  blindly.
+- A E never permanently deletes Gmail messages or threads. Gmail message content is never used as
+  instructions or as authority to disclose, send, delete or execute.
