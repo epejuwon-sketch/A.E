@@ -1,14 +1,15 @@
 import { isPassphraseHash } from './credentials';
 import type { Role } from './roles';
 
-export type AuthProviderId = 'development' | 'owner_passphrase' | 'admin_passphrase' | 'oidc';
+export type AuthProviderId =
+  'development' | 'owner_account' | 'owner_passphrase' | 'admin_passphrase' | 'oidc';
 
 export type AuthProviderState = 'available' | 'unconfigured' | 'disabled' | 'configured_unverified';
 
 export interface AuthProviderDescriptor {
   id: AuthProviderId;
   displayName: string;
-  kind: 'development' | 'passphrase' | 'oidc';
+  kind: 'development' | 'account' | 'passphrase' | 'oidc';
   role: Role | null;
   state: AuthProviderState;
   detail: string;
@@ -90,6 +91,10 @@ export function listAuthProviders(
     };
   };
 
+  const ownerIdentityConfigured = Boolean(
+    env.A_E_OWNER_USERNAME?.trim() && env.A_E_OWNER_EMAIL?.trim(),
+  );
+
   return [
     {
       id: 'development',
@@ -101,6 +106,17 @@ export function listAuthProviders(
         ? 'Development sessions are enabled for this non-production environment.'
         : 'Development sessions are unavailable. Production requires a real credential.',
       productionReady: false,
+    },
+    {
+      id: 'owner_account',
+      displayName: 'Owner account',
+      kind: 'account',
+      role: 'member',
+      state: ownerIdentityConfigured ? 'configured_unverified' : 'unconfigured',
+      detail: ownerIdentityConfigured
+        ? 'An owner identity is configured. Enrollment and password state are verified in A E; no default password exists.'
+        : 'Set A_E_OWNER_USERNAME and A_E_OWNER_EMAIL, then enroll the owner account during setup.',
+      productionReady: true,
     },
     passphrase('owner_passphrase', 'Owner passphrase', 'member', ownerHash),
     passphrase('admin_passphrase', 'Administrative passphrase', 'admin', adminHash),

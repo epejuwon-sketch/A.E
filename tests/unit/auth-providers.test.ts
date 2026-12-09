@@ -24,6 +24,22 @@ describe('authentication provider inventory', () => {
     expect(production?.state).toBe('disabled');
   });
 
+  it('reports the owner account identity without claiming enrollment', () => {
+    const unconfigured = listAuthProviders(providerEnv()).find(
+      (provider) => provider.id === 'owner_account',
+    );
+    expect(unconfigured?.state).toBe('unconfigured');
+
+    const configured = listAuthProviders(
+      providerEnv({
+        A_E_OWNER_USERNAME: 'owner',
+        A_E_OWNER_EMAIL: 'owner@example.test',
+      }),
+    ).find((provider) => provider.id === 'owner_account');
+    expect(configured).toMatchObject({ state: 'configured_unverified', kind: 'account' });
+    expect(configured?.detail).toMatch(/no default password/i);
+  });
+
   it('reports unconfigured passphrases honestly', () => {
     const providers = listAuthProviders(providerEnv());
     const owner = providers.find((provider) => provider.id === 'owner_passphrase');

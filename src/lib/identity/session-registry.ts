@@ -2,7 +2,12 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import type { Role } from './roles';
 
-export const AUTH_METHODS = ['development', 'owner_passphrase', 'admin_passphrase'] as const;
+export const AUTH_METHODS = [
+  'development',
+  'owner_passphrase',
+  'admin_passphrase',
+  'owner_account',
+] as const;
 
 export type AuthMethod = (typeof AUTH_METHODS)[number];
 
@@ -34,6 +39,9 @@ export interface SessionRegistry {
   touch(id: string, now?: Date): void;
   revoke(id: string, now?: Date): boolean;
   revokeAllForSubject(subject: string, now?: Date): number;
+  revokeAllForSubjectExcept(subject: string, keepSessionId: string, now?: Date): number;
+  revokeForSubject(id: string, subject: string, now?: Date): boolean;
+  listActiveForSubject(subject: string, now?: Date): SessionRecord[];
   countActiveForSubject(subject: string, now?: Date): number;
   purgeExpired(now?: Date): number;
 }
@@ -118,6 +126,37 @@ export function createSessionRegistry(db: DatabaseSync): SessionRegistry {
         .prepare('UPDATE sessions SET revoked_at = ? WHERE subject = ? AND revoked_at IS NULL')
         .run(now.toISOString(), subject);
       return Number(result.changes);
+    },
+
+    revokeAllForSubjectExcept(subject, keepSessionId, now = new Date()) {
+      const result = db
+        .prepare(
+          `UPDATE sessions SET revoked_at = ?
+           WHERE subject = ? AND id <> ? AND revoked_at IS NULL`,
+        )
+        .run(now.toISOString(), subject, keepSessionId);
+      return Number(result.changes);
+    },
+
+    revokeForSubject(id, subject, now = new Date()) {
+      const result = db
+        .prepare(
+          `UPDATE sessions SET revoked_at = ?
+           WHERE id = ? AND subject = ? AND revoked_at IS NULL`,
+        )
+        .run(now.toISOString(), id, subject);
+      return Number(result.changes) > 0;
+    },
+
+    listActiveForSubject(subject, now = new Date()) {
+      const rows = db
+        .prepare(
+          `SELECT * FROM sessions
+           WHERE subject = ? AND revoked_at IS NULL AND expires_at > ?
+           ORDER BY last_seen_at DESC`,
+        )
+        .all(subject, now.toISOString()) as unknown as SessionRow[];
+      return rows.map(toRecord);
     },
 
     countActiveForSubject(subject: string, now: Date = new Date()): number {

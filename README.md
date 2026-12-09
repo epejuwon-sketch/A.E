@@ -8,11 +8,11 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–15 of 30: the completed core foundation**, including durable
+This repository contains **Prompts 01–16 of 30: the completed core foundation**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
-automation, multimodal attachments, research and investigations, and contextual knowledge
-intelligence. The interface,
+automation, multimodal attachments, research and investigations, contextual knowledge
+intelligence, the owner account experience, and the unified Google ecosystem integration hub. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -23,7 +23,9 @@ and the interface never claims a connection until a live verification succeeds.
 | Gemini provider                                                      | Only provider; honest status, explicit verification, no silent fallback                                             |
 | Chat sending                                                         | Verified Gemini streams Markdown replies; stop, retry and partial recovery                                          |
 | Conversation history                                                 | SQLite storage, owner-scoped; create, rename, save, delete, paginate                                                |
-| Authentication                                                       | Owner/admin passphrases, scrypt hashes, revocable signed sessions                                                   |
+| Authentication                                                       | Owner account (email/username + password), owner/admin passphrases, scrypt hashes, revocable signed sessions        |
+| Owner account                                                        | Profile, avatar, preferences, password change, session revocation and account activity; bootstrap token required    |
+| Google ecosystem                                                     | One OAuth application, 24 catalogued services, encrypted tokens, Drive verified; other APIs remain contracts        |
 | Capability registry                                                  | Every claimed capability carries status, requirements and test evidence                                             |
 | Personal memory                                                      | Durable, owner-scoped, approval workflow, revisions, audit, bounded retrieval                                       |
 | Planning                                                             | Classification, validated multi-step plans, payload-hash approvals, task lifecycle                                  |

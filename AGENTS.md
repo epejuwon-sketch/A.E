@@ -2,8 +2,8 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 12
-(advanced research, evidence and cited reports)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 16
+(owner account, secure account management and the unified Google ecosystem hub)**. Do not restart the project or replace completed work; build on it.
 
 ## Commands
 
@@ -30,8 +30,16 @@ npm run check:env
   Never add a third-party database driver. A E's own storage uses built-in `node:sqlite` in
   `src/lib/db` only.
 - Conversations and sessions are owner-scoped. Every repository query filters by `owner_id`.
-- Auth is passphrase-based (scrypt hashes in env) with revocable server-side sessions. Never log a
-  passphrase, hash or session token.
+- Auth supports the owner account (email/username + password) and owner/admin recovery passphrases,
+  all with revocable server-side sessions. First-owner enrollment requires a one-time
+  `A_E_OWNER_BOOTSTRAP_TOKEN`; no default password exists. Never log a passphrase, password, hash or
+  session token.
+- Owner account state lives in `owner_profiles`; security events in `account_events`. Identity
+  changes require the current password and password changes revoke other owner sessions.
+- Google integrations share one OAuth application. Client Secret and OAuth tokens are AES-256-GCM
+  encrypted with `A_E_TOKEN_ENCRYPTION_KEY`. Drive is the only implemented Google API operation;
+  every other catalogue entry is `contract_only` and the UI must say so. OAuth uses PKCE and a
+  single-use hashed state.
 - UI: use design tokens in `src/design/tokens.css`. Do not hard-code colours, spacing or motion.
 - New UI must work at 414 × 896 first, then tablet (768) and desktop (1024+).
 - Any control that is not functional must be disabled with a visible, honest explanation.

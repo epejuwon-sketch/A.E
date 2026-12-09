@@ -56,7 +56,7 @@ describe('sign-in panel', () => {
       />,
     );
 
-    expect(screen.getByText('No production sign-in is configured')).toBeInTheDocument();
+    expect(screen.getByText('No server passphrase is configured')).toBeInTheDocument();
     expect(screen.getByText('A_E_OWNER_PASSPHRASE_HASH')).toBeInTheDocument();
     expect(screen.queryByLabelText('Passphrase')).not.toBeInTheDocument();
   });
@@ -76,12 +76,38 @@ describe('sign-in panel', () => {
     );
 
     await userEvent.type(screen.getByLabelText('Passphrase'), 'correct horse battery staple');
-    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with passphrase' }));
 
     await waitFor(() => expect(refreshMock).toHaveBeenCalled());
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/auth/login');
     expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as unknown as string)).toEqual({
       passphrase: 'correct horse battery staple',
+    });
+  });
+
+  it('signs in with an owner account', async () => {
+    const fetchMock = vi
+      .fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(jsonResponse({ authenticated: true }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <SignInPanel
+        providers={[provider(), development]}
+        devSessionEnabled={false}
+        devAdminEnabled={false}
+      />,
+    );
+
+    await userEvent.type(screen.getByLabelText('Email or username'), 'owner@example.test');
+    await userEvent.type(screen.getByLabelText('Password'), 'a long owner password');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/auth/login');
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as unknown as string)).toEqual({
+      identifier: 'owner@example.test',
+      password: 'a long owner password',
     });
   });
 
@@ -105,7 +131,7 @@ describe('sign-in panel', () => {
     );
 
     await userEvent.type(screen.getByLabelText('Passphrase'), 'wrong passphrase');
-    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with passphrase' }));
 
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('Authentication required.'),

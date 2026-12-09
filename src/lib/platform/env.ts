@@ -172,6 +172,13 @@ const envSchema = z.object({
   A_E_DATABASE_PATH: optionalString(1),
   A_E_OWNER_PASSPHRASE_HASH: optionalString(16),
   A_E_ADMIN_PASSPHRASE_HASH: optionalString(16),
+  A_E_OWNER_USERNAME: z.preprocess(emptyToUndefined, z.string().min(1).max(80).optional()),
+  A_E_OWNER_EMAIL: z.preprocess(emptyToUndefined, z.email().max(320).optional()),
+  A_E_OWNER_DISPLAY_NAME: z.preprocess(emptyToUndefined, z.string().min(1).max(120).optional()),
+  A_E_OWNER_PREFERRED_NAME: z.preprocess(emptyToUndefined, z.string().min(1).max(120).optional()),
+  A_E_OWNER_BOOTSTRAP_TOKEN: optionalString(32),
+  A_E_OWNER_TIME_ZONE: z.preprocess(emptyToUndefined, z.string().min(1).default('UTC')),
+  A_E_OWNER_LANGUAGE: z.preprocess(emptyToUndefined, z.string().min(2).default('en')),
   A_E_AUTH_OIDC_ISSUER: optionalString(1),
   A_E_CHAT_RATE_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).optional()),
 });
@@ -202,6 +209,7 @@ export interface EnvStatus {
     devSession: boolean;
     conversationDatabase: 'configured';
     ownerAuthentication: boolean;
+    ownerAccountBootstrap: boolean;
     adminAuthentication: boolean;
     oidcBoundary: boolean;
   };
@@ -275,6 +283,7 @@ export function getEnvStatus(): EnvStatus {
         devSession: false,
         conversationDatabase: 'configured',
         ownerAuthentication: false,
+        ownerAccountBootstrap: false,
         adminAuthentication: false,
         oidcBoundary: false,
       },
@@ -316,10 +325,16 @@ export function getEnvStatus(): EnvStatus {
     warnings.push({ variable: 'APP_URL', message: 'Production should be served over HTTPS.' });
   }
 
-  if (isProduction && !env.A_E_OWNER_PASSPHRASE_HASH && !env.A_E_ADMIN_PASSPHRASE_HASH) {
+  const ownerIdentityConfigured = Boolean(env.A_E_OWNER_USERNAME && env.A_E_OWNER_EMAIL);
+  if (
+    isProduction &&
+    !env.A_E_OWNER_PASSPHRASE_HASH &&
+    !env.A_E_ADMIN_PASSPHRASE_HASH &&
+    !ownerIdentityConfigured
+  ) {
     issues.push({
       variable: 'A_E_OWNER_PASSPHRASE_HASH',
-      message: 'At least one owner or admin passphrase hash is required in production.',
+      message: 'Configure an owner account identity or at least one passphrase hash in production.',
     });
   }
 
@@ -343,7 +358,8 @@ export function getEnvStatus(): EnvStatus {
       sessionSigning,
       devSession: env.A_E_ALLOW_DEV_SESSION && !isProduction,
       conversationDatabase: 'configured',
-      ownerAuthentication: Boolean(env.A_E_OWNER_PASSPHRASE_HASH),
+      ownerAuthentication: Boolean(env.A_E_OWNER_PASSPHRASE_HASH || ownerIdentityConfigured),
+      ownerAccountBootstrap: Boolean(env.A_E_OWNER_USERNAME && env.A_E_OWNER_EMAIL),
       adminAuthentication: Boolean(env.A_E_ADMIN_PASSPHRASE_HASH),
       oidcBoundary: Boolean(env.A_E_AUTH_OIDC_ISSUER),
     },

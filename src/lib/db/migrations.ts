@@ -1512,6 +1512,116 @@ export const MIGRATIONS: readonly Migration[] = [
         ON knowledge_retrieval_audit (owner_id, created_at DESC);
     `,
   },
+  {
+    version: 14,
+    name: 'owner_accounts_and_google_integrations',
+    sql: `
+      CREATE TABLE owner_profiles (
+        owner_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        username_normalized TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL,
+        email_normalized TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        preferred_name TEXT,
+        avatar_data_url TEXT,
+        time_zone TEXT NOT NULL DEFAULT 'UTC',
+        language TEXT NOT NULL DEFAULT 'en',
+        date_format TEXT NOT NULL DEFAULT 'auto' CHECK (date_format IN ('auto', 'iso', 'dmy', 'mdy')),
+        time_format TEXT NOT NULL DEFAULT 'auto' CHECK (time_format IN ('auto', '12h', '24h')),
+        notification_preferences_json TEXT NOT NULL DEFAULT '{}',
+        security_preferences_json TEXT NOT NULL DEFAULT '{}',
+        password_hash TEXT,
+        role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner')),
+        status TEXT NOT NULL DEFAULT 'pending_enrollment' CHECK (status IN (
+          'pending_enrollment', 'active', 'suspended'
+        )),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_login_at TEXT,
+        password_changed_at TEXT
+      );
+
+      CREATE TABLE account_events (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failure', 'denied', 'info')),
+        request_id TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX account_events_owner_idx
+        ON account_events (owner_id, created_at DESC);
+
+      CREATE TABLE google_oauth_config (
+        id TEXT PRIMARY KEY CHECK (id = 'default'),
+        client_id TEXT NOT NULL,
+        client_secret_ciphertext TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'configured_unverified', 'verified', 'invalid'
+        )),
+        last_verified_at TEXT,
+        last_error_code TEXT,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE google_connections (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL UNIQUE,
+        account_subject TEXT NOT NULL,
+        account_email TEXT,
+        account_name TEXT,
+        account_picture TEXT,
+        scopes TEXT NOT NULL,
+        token_ciphertext TEXT NOT NULL,
+        token_expires_at TEXT,
+        connected_at TEXT NOT NULL,
+        last_verified_at TEXT,
+        last_error_code TEXT,
+        revoked_at TEXT
+      );
+
+      CREATE INDEX google_connections_owner_idx
+        ON google_connections (owner_id, revoked_at);
+
+      CREATE TABLE google_service_connections (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        connection_id TEXT NOT NULL REFERENCES google_connections (id) ON DELETE CASCADE,
+        service_id TEXT NOT NULL,
+        scopes TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'connected_unverified', 'connected', 'permission_insufficient', 'expired', 'revoked', 'error'
+        )),
+        connected_at TEXT NOT NULL,
+        last_verified_at TEXT,
+        last_error_code TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        UNIQUE (owner_id, service_id)
+      );
+
+      CREATE INDEX google_service_connections_owner_idx
+        ON google_service_connections (owner_id, status);
+
+      CREATE TABLE google_oauth_states (
+        state_hash TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        service_id TEXT NOT NULL,
+        code_verifier TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        scopes TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT
+      );
+
+      CREATE INDEX google_oauth_states_owner_idx
+        ON google_oauth_states (owner_id, service_id, expires_at);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { SessionControls } from '@/components/auth/SessionControls';
+import { OwnerAccountPanel } from '@/components/settings/OwnerAccountPanel';
 import { MemoryManager } from '@/components/settings/MemoryManager';
 import { WorkspaceManager } from '@/components/settings/WorkspaceManager';
 import { BrowserAutomationPanel } from '@/components/settings/BrowserAutomationPanel';
@@ -11,9 +12,18 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusPill } from '@/components/ui/StatusPill';
 
 import { getPageAuth } from '@/lib/identity/page-auth';
+import {
+  getOwnerService,
+  OWNER_ID,
+  type AccountEvent,
+  type OwnerBootstrapStatus,
+  type OwnerProfile,
+  type OwnerSessionView,
+} from '@/lib/modules/account';
 import { listCapabilities } from '@/lib/modules/capabilities';
 import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
+import { getGoogleOAuthConfigView } from '@/lib/modules/google';
 import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
 import { getPlanningService, type PlanningStatus } from '@/lib/modules/planning';
 import { getResearchService, type ResearchStatusSummary } from '@/lib/modules/research';
@@ -85,6 +95,19 @@ export default async function SettingsPage() {
   let development: DevelopmentStatus | null = null;
   let research: ResearchStatusSummary | null = null;
   let browserRuntimeReady = false;
+  let ownerProfile: OwnerProfile | null = null;
+  let ownerSessions: OwnerSessionView[] = [];
+  let ownerActivity: AccountEvent[] = [];
+  let ownerBootstrap: OwnerBootstrapStatus = {
+    ownerExists: false,
+    status: null,
+    enrollmentRequired: true,
+    bootstrapTokenConfigured: Boolean(process.env.A_E_OWNER_BOOTSTRAP_TOKEN),
+    usernamePrefill: null,
+    emailPrefill: null,
+    displayNamePrefill: null,
+  };
+  let googleConfigured = false;
   let drive: DriveStatus = {
     state: 'unconfigured',
     configured: false,
@@ -108,6 +131,7 @@ export default async function SettingsPage() {
         developmentStatus,
         browserStatus,
         researchStatus,
+        googleConfig,
       ] = await Promise.all([
         getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
         getDriveService().status(auth.session.subject),
@@ -116,6 +140,7 @@ export default async function SettingsPage() {
         getDevelopmentService().status(),
         getBrowserService().status(),
         getResearchService().status(auth.session.subject),
+        getGoogleOAuthConfigView(),
       ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
@@ -125,8 +150,24 @@ export default async function SettingsPage() {
       development = developmentStatus;
       browserRuntimeReady = browserStatus.state === 'ready';
       research = researchStatus;
+      googleConfigured = googleConfig.configured;
     } catch {
       // Settings must remain readable when an optional store is unavailable.
+    }
+  }
+
+  if (auth.session?.subject === OWNER_ID) {
+    try {
+      const ownerService = getOwnerService();
+      await ownerService.ensureProfile();
+      [ownerProfile, ownerSessions, ownerActivity, ownerBootstrap] = await Promise.all([
+        ownerService.getProfile(),
+        ownerService.sessions(auth.session.sessionId),
+        ownerService.activity(25),
+        ownerService.bootstrapStatus(),
+      ]);
+    } catch {
+      // The account panel reports the missing state rather than blocking Settings.
     }
   }
 
@@ -137,6 +178,7 @@ export default async function SettingsPage() {
     documentsReady: storage.state === 'ready',
     driveConfigured: drive.configured,
     driveState: drive.state,
+    googleConfigured,
     development: development
       ? {
           storageReady: development.storage.state === 'ready',
@@ -161,6 +203,22 @@ export default async function SettingsPage() {
         <PageHeader eyebrow="Control" title="Settings">
           Configuration, access and environment. A E reports what is true now, not what is planned.
         </PageHeader>
+
+        <section className="ae-section" aria-labelledby="settings-owner">
+          <h2 className="ae-section__title" id="settings-owner">
+            Owner account
+          </h2>
+          <p className="ae-fineprint">
+            Profile, password, sessions and account activity. Identity changes require the current
+            password; ordinary members cannot reach this owner surface.
+          </p>
+          <OwnerAccountPanel
+            initialProfile={ownerProfile}
+            initialSessions={ownerSessions}
+            initialActivity={ownerActivity}
+            bootstrap={ownerBootstrap}
+          />
+        </section>
 
         <section className="ae-section" aria-labelledby="settings-intelligence">
           <h2 className="ae-section__title" id="settings-intelligence">

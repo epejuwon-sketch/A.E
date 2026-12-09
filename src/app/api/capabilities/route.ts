@@ -7,6 +7,7 @@ import { getServiceRuntime } from '@/lib/modules/development/services/docker-run
 import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { getKnowledgeIntelligenceService } from '@/lib/modules/knowledge';
+import { getGoogleOAuthConfigView } from '@/lib/modules/google';
 import { getResearchService } from '@/lib/modules/research';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
@@ -29,6 +30,7 @@ export async function GET(request: Request) {
       browser,
       research,
       knowledge,
+      googleConfig,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -38,11 +40,13 @@ export async function GET(request: Request) {
       getBrowserService().status(),
       getResearchService().status(session.subject),
       getKnowledgeIntelligenceService().embeddingStatus(session.subject),
+      getGoogleOAuthConfigView(),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
         provider,
         storageReady: storage.state === 'ready',
+        googleConfigured: googleConfig.configured,
         development: {
           storageReady: development.storage.state === 'ready',
           commandReady: development.commandRunner.state === 'ready',

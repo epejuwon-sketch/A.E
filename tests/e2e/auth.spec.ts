@@ -13,7 +13,7 @@ test('private pages show the sign-in panel when no session exists', async ({ pag
 test('a wrong passphrase is rejected without a session', async ({ page }) => {
   await page.goto('/chat');
   await page.getByLabel('Passphrase').fill('this is not the passphrase');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign in with passphrase' }).click();
 
   await expect(page.getByText('Authentication required.')).toBeVisible();
   await expect(page.getByLabel('Message A E')).toHaveCount(0);

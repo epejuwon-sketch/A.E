@@ -3,8 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import type { AuthProviderDescriptor } from '@/lib/identity/auth-providers';
 import { ApiError, api } from '@/lib/client/api';
+import type { AuthProviderDescriptor } from '@/lib/identity/auth-providers';
 
 export interface SignInPanelProps {
   providers: AuthProviderDescriptor[];
@@ -24,8 +24,11 @@ export function SignInPanel({
   headingLevel = 'h1',
 }: SignInPanelProps) {
   const router = useRouter();
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [passphrase, setPassphrase] = useState('');
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<'account' | 'passphrase' | 'development' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const Heading = headingLevel;
 
@@ -34,11 +37,29 @@ export function SignInPanel({
   );
   const oidc = providers.find((provider) => provider.id === 'oidc');
 
+  async function signInWithAccount(event: React.FormEvent) {
+    event.preventDefault();
+    if (pending || identifier.trim().length === 0 || password.length === 0) return;
+
+    setPending('account');
+    setError(null);
+    try {
+      await api.post('/api/auth/login', { identifier, password });
+      setIdentifier('');
+      setPassword('');
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'Sign-in failed.');
+    } finally {
+      setPending(null);
+    }
+  }
+
   async function signInWithPassphrase(event: React.FormEvent) {
     event.preventDefault();
     if (pending || passphrase.trim().length === 0) return;
 
-    setPending(true);
+    setPending('passphrase');
     setError(null);
     try {
       await api.post('/api/auth/login', { passphrase });
@@ -47,13 +68,13 @@ export function SignInPanel({
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Sign-in failed.');
     } finally {
-      setPending(false);
+      setPending(null);
     }
   }
 
   async function startDevelopmentSession(role: 'member' | 'admin') {
     if (pending) return;
-    setPending(true);
+    setPending('development');
     setError(null);
     try {
       await api.post('/api/session', { role });
@@ -61,7 +82,7 @@ export function SignInPanel({
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Session creation failed.');
     } finally {
-      setPending(false);
+      setPending(null);
     }
   }
 
@@ -73,8 +94,88 @@ export function SignInPanel({
           <Heading className="ae-title">{title}</Heading>
           <p className="ae-lede">{description}</p>
 
+          <form className="ae-card ae-auth__form" onSubmit={signInWithAccount}>
+            <div>
+              <p className="ae-card__title">Owner account</p>
+              <p className="ae-card__body">Use the email or username registered to A E.</p>
+            </div>
+            <label className="ae-field">
+              <span className="ae-field__label">Email or username</span>
+              <input
+                className="ae-input"
+                type="text"
+                name="identifier"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={identifier}
+                onChange={(event) => setIdentifier(event.target.value)}
+                disabled={pending !== null}
+                required
+              />
+            </label>
+            <div className="ae-field">
+              <label className="ae-field__label" htmlFor="ae-signin-password">
+                Password
+              </label>
+              <span className="ae-auth__password">
+                <input
+                  id="ae-signin-password"
+                  className="ae-input"
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  disabled={pending !== null}
+                  required
+                />
+                <button
+                  type="button"
+                  className="ae-auth__reveal"
+                  onClick={() => setShowPassword((current) => !current)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </span>
+            </div>
+            <div className="ae-card__footer">
+              <button
+                type="submit"
+                className="ae-button ae-button--primary"
+                disabled={
+                  pending !== null || identifier.trim().length === 0 || password.length === 0
+                }
+              >
+                {pending === 'account' ? 'Signing in…' : 'Sign in'}
+              </button>
+              <a className="ae-button ae-button--sm ae-button--quiet" href="/setup">
+                First-time setup
+              </a>
+            </div>
+            <p className="ae-fineprint">
+              Account recovery delivery is not configured. If you cannot sign in, use the server
+              bootstrap credential to enroll again.
+            </p>
+          </form>
+
+          {error ? (
+            <p className="ae-form-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+
           {passphraseProviders.length > 0 ? (
             <form className="ae-card ae-auth__form" onSubmit={signInWithPassphrase}>
+              <div>
+                <p className="ae-card__title">Server passphrase</p>
+                <p className="ae-card__body">
+                  Legacy and recovery access configured on the server. The owner passphrase grants
+                  member access; the administrative passphrase grants CARAVAN access.
+                </p>
+              </div>
               <label className="ae-field">
                 <span className="ae-field__label">Passphrase</span>
                 <input
@@ -84,44 +185,29 @@ export function SignInPanel({
                   autoComplete="current-password"
                   value={passphrase}
                   onChange={(event) => setPassphrase(event.target.value)}
-                  disabled={pending}
+                  disabled={pending !== null}
                   required
                 />
               </label>
-              <p className="ae-fineprint">
-                {passphraseProviders.some((provider) => provider.role === 'admin')
-                  ? 'The owner passphrase grants member access. The administrative passphrase grants CARAVAN access.'
-                  : 'The owner passphrase grants access to your conversations.'}
-              </p>
-              {error ? (
-                <p className="ae-form-error" role="alert">
-                  {error}
-                </p>
-              ) : null}
               <div className="ae-card__footer">
                 <button
                   type="submit"
-                  className="ae-button ae-button--primary"
-                  disabled={pending || passphrase.trim().length === 0}
+                  className="ae-button"
+                  disabled={pending !== null || passphrase.trim().length === 0}
                 >
-                  {pending ? 'Signing in…' : 'Sign in'}
+                  {pending === 'passphrase' ? 'Signing in…' : 'Sign in with passphrase'}
                 </button>
               </div>
             </form>
           ) : (
             <div className="ae-card ae-auth__form">
-              <p className="ae-card__title">No production sign-in is configured</p>
+              <p className="ae-card__title">No server passphrase is configured</p>
               <p className="ae-card__body">
                 Set <code className="ae-code">A_E_OWNER_PASSPHRASE_HASH</code> (member access) or{' '}
                 <code className="ae-code">A_E_ADMIN_PASSPHRASE_HASH</code> (CARAVAN access) on the
                 server. Generate a hash with <code className="ae-code">npm run auth:hash</code>. No
                 passphrase is stored in this repository.
               </p>
-              {error ? (
-                <p className="ae-form-error" role="alert">
-                  {error}
-                </p>
-              ) : null}
             </div>
           )}
 
@@ -137,7 +223,7 @@ export function SignInPanel({
                   type="button"
                   className="ae-button"
                   onClick={() => startDevelopmentSession('member')}
-                  disabled={pending}
+                  disabled={pending !== null}
                 >
                   Start development session
                 </button>
@@ -146,7 +232,7 @@ export function SignInPanel({
                     type="button"
                     className="ae-button ae-button--quiet"
                     onClick={() => startDevelopmentSession('admin')}
-                    disabled={pending}
+                    disabled={pending !== null}
                   >
                     Start administrative session
                   </button>

@@ -1,3 +1,4 @@
+import { readStoredGoogleOAuthCredentialsSync } from '@/lib/modules/google/config';
 import { getServerEnv } from '@/lib/platform/env';
 
 import { DRIVE_SCOPES } from './types';
@@ -5,8 +6,9 @@ import type { DriveConfiguration } from './types';
 
 export function getDriveConfiguration(): DriveConfiguration {
   const env = getServerEnv();
-  const clientId = env.GOOGLE_OAUTH_CLIENT_ID ?? null;
-  const clientSecret = env.GOOGLE_OAUTH_CLIENT_SECRET ?? null;
+  const stored = readStoredGoogleOAuthCredentialsSync();
+  const clientId = stored?.clientId ?? env.GOOGLE_OAUTH_CLIENT_ID ?? null;
+  const clientSecret = stored?.clientSecret ?? env.GOOGLE_OAUTH_CLIENT_SECRET ?? null;
   const redirectUri =
     env.GOOGLE_OAUTH_REDIRECT_URI ??
     `${env.APP_URL.replace(/\/$/, '')}/api/integrations/google-drive/callback`;

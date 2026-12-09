@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import { GoogleIntegrationHub } from '@/components/integrations/GoogleIntegrationHub';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusPill, type StatusTone } from '@/components/ui/StatusPill';
 import { integrationCatalog } from '@/lib/modules/integrations';
@@ -7,6 +8,8 @@ import type { IntegrationCategory, IntegrationStatus } from '@/lib/modules/integ
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getPageAuth } from '@/lib/identity/page-auth';
+import { getGoogleIntegrationService, type GoogleIntegrationStatus } from '@/lib/modules/google';
+import { OWNER_ID } from '@/lib/modules/account';
 
 export const metadata: Metadata = { title: 'Integrations' };
 export const dynamic = 'force-dynamic';
@@ -33,9 +36,34 @@ function statusTone(status: IntegrationStatus): StatusTone {
   return 'neutral';
 }
 
-export default async function IntegrationsPage() {
+export default async function IntegrationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const caravanLink = readCaravanLinkStatus();
   const auth = await getPageAuth();
+  const params = await searchParams;
+  let googleStatus: GoogleIntegrationStatus | null = null;
+  if (auth.session?.subject === OWNER_ID) {
+    try {
+      googleStatus = await getGoogleIntegrationService().status(auth.session.subject);
+    } catch {
+      googleStatus = null;
+    }
+  }
+  const googleParam = typeof params.google === 'string' ? params.google : null;
+  const googleReason = typeof params.reason === 'string' ? params.reason : null;
+  const googleBanner =
+    googleParam === 'connected'
+      ? 'Google returned from consent. Review the actual service state below.'
+      : googleParam === 'denied'
+        ? 'Google consent was cancelled or denied. No access was granted.'
+        : googleParam === 'error'
+          ? `Google connection failed: ${googleReason ?? 'unknown reason'}.`
+          : googleParam === 'signin_required'
+            ? 'Sign in again before completing Google consent.'
+            : null;
   let driveStatus: DriveStatus | null = null;
   if (auth.session) {
     try {
@@ -100,6 +128,17 @@ export default async function IntegrationsPage() {
           Everything A E can reach, with the honest state of each connection. Capabilities appear
           here as they are built, not before.
         </PageHeader>
+
+        {googleStatus ? (
+          <GoogleIntegrationHub initialStatus={googleStatus} connectedBanner={googleBanner} />
+        ) : (
+          <div className="ae-card">
+            <h2 className="ae-card__title">Google Integrations</h2>
+            <p className="ae-card__body">
+              Sign in as the owner to configure the Google OAuth application and connect services.
+            </p>
+          </div>
+        )}
 
         {[...grouped.entries()].map(([category, entries]) => (
           <section className="ae-section" key={category} aria-labelledby={`category-${category}`}>

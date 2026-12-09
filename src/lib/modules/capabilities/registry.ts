@@ -9,6 +9,7 @@ export interface CapabilityContext {
   documentsReady?: boolean;
   driveConfigured?: boolean;
   driveState?: string;
+  googleConfigured?: boolean;
   development?: {
     storageReady: boolean;
     commandReady: boolean;
@@ -52,6 +53,7 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const documentsReady = context.documentsReady ?? context.storageReady;
   const driveConfigured = context.driveConfigured === true;
   const driveConnected = context.driveState === 'connected';
+  const googleConfigured = context.googleConfigured === true;
   const memoryStatus: CapabilityStatus = memoryReady ? 'operational' : 'unavailable';
   const planningStatus: CapabilityStatus = context.storageReady ? 'operational' : 'unavailable';
   const developmentStorage = context.development?.storageReady === true;
@@ -1694,6 +1696,45 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       requirements: ['Writable attachment root and SQLite store'],
       evidence: ['tests/unit/attachment-cleanup.test.ts'],
       permission: 'member',
+    },
+    {
+      id: 'account.owner',
+      name: 'Owner account and sessions',
+      description:
+        'Owner profile, password enrollment, preferences, revocable sessions and account activity. First enrollment requires a one-time server bootstrap token.',
+      status: context.storageReady ? 'operational' : 'unavailable',
+      runnable: context.storageReady,
+      provider: 'internal',
+      requirements: [
+        'A_E_OWNER_BOOTSTRAP_TOKEN for first enrollment',
+        'SQLite owner profile and session store',
+      ],
+      evidence: ['tests/unit/owner-account.test.ts', 'tests/e2e/owner-account.spec.ts'],
+      permission: 'member',
+      module: 'account',
+      inputSchema: '{ token, password, username?, email?, displayName? }',
+      outputSchema: 'OwnerProfile without password material',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+    },
+    {
+      id: 'google.ecosystem_hub',
+      name: 'Unified Google ecosystem hub',
+      description:
+        'One OAuth application, per-service consent, encrypted token storage and honest service status. Google Drive is the only API operation implemented in this milestone.',
+      status: googleConfigured ? 'configured_unverified' : 'unavailable',
+      runnable: googleConfigured,
+      provider: 'internal',
+      requirements: ['Google OAuth client credentials', 'A_E_TOKEN_ENCRYPTION_KEY'],
+      evidence: ['tests/unit/google-integrations.test.ts', 'tests/e2e/owner-account.spec.ts'],
+      permission: 'member',
+      module: 'google',
+      inputSchema: '{ serviceId } or OAuth application credentials',
+      outputSchema: 'GoogleIntegrationStatus with per-service state',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
     },
     {
       id: 'drive.oauth',
