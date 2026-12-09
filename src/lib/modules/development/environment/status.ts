@@ -71,7 +71,7 @@ export function createDevelopmentEnvironment(
         commandRunner,
         preview,
         limits,
-        executionAdapters: 21,
+        executionAdapters: 36,
       };
     },
     limits() {

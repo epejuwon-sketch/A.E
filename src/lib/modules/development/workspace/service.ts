@@ -96,6 +96,7 @@ export interface DevelopmentService {
       taskId?: string | null;
       idempotencyKey?: string | null;
       correlationId?: string | null;
+      projectPath?: string | null;
     },
   ): Promise<ProcessRecord>;
   inspectProcess(ownerId: string, processId: string): Promise<ProcessRecord | null>;
@@ -794,11 +795,20 @@ export function createDevelopmentService(
       const processId = randomUUID();
       const correlationId = input.correlationId ?? randomUUID();
       let definition: CommandDefinition;
+      const projectPath = input.projectPath?.trim().replaceAll('\\', '/') ?? '';
+      if (
+        projectPath.length > 200 ||
+        projectPath.startsWith('/') ||
+        projectPath.split('/').some((part) => part === '..' || part === '.')
+      ) {
+        throw new ValidationError('The command project path is not safe.');
+      }
       try {
         definition = commandDefinition(input.commandId);
         if (definition.script) {
           const root = environment.workspaceRoot(ownerId, workspace.id);
-          const packageFile = await resolveWorkspacePath(root, 'package.json');
+          const manifestPath = projectPath ? `${projectPath}/package.json` : 'package.json';
+          const packageFile = await resolveWorkspacePath(root, manifestPath);
           const packageJson = JSON.parse(await readFile(packageFile.absolute, 'utf8')) as unknown;
           assertProjectScriptAllowed(input.commandId, packageJson);
         }
@@ -904,6 +914,7 @@ export function createDevelopmentService(
           workspaceRoot: environment.workspaceRoot(ownerId, workspace.id),
           executable: definition.executable,
           args: definition.args,
+          workdir: projectPath || undefined,
           timeoutMs: created.timeoutMs,
           memoryMb: created.memoryMb,
           cpuLimit: created.cpuLimit,

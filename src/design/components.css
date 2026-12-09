@@ -2348,3 +2348,32 @@ html[data-motion='reduced'] *::after {
   font-size: var(--ae-text-sm);
   line-height: var(--ae-leading-normal);
 }
+
+.ae-project__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  align-items: end;
+  margin-block: var(--ae-space-4);
+}
+
+.ae-project__actions .ae-field {
+  min-width: min(18rem, 100%);
+  flex: 1 1 18rem;
+}
+
+.ae-project__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--ae-space-4);
+  margin-top: var(--ae-space-4);
+}
+
+.ae-project__grid section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ae-project .ae-list li {
+  overflow-wrap: anywhere;
+}

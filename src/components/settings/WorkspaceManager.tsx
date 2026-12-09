@@ -18,6 +18,7 @@ import type { PreviewDetail } from '@/lib/modules/development/preview/service';
 import { PROJECT_TYPES } from '@/lib/modules/development/types';
 
 import { StatusPill } from '@/components/ui/StatusPill';
+import { ProjectWorkspacePanel } from './ProjectWorkspacePanel';
 
 const PROJECT_LABELS: Record<ProjectType, string> = {
   website: 'Website',
@@ -469,6 +470,11 @@ export function WorkspaceManager({ authenticated }: { authenticated: boolean }) 
                   fresh approval and the isolated Docker runner.
                 </p>
               </div>
+
+              <ProjectWorkspacePanel
+                workspaceId={selected.id}
+                active={selected.status === 'active'}
+              />
 
               <div className="ae-card ae-preview">
                 <div className="ae-inline" style={{ justifyContent: 'space-between' }}>

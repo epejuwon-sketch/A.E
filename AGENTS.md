@@ -74,6 +74,11 @@ npm run check:env
   integrity, dependency inspection, allowlisted commands and process records. The workspace root
   defaults to `.data/workspaces`; paths reject traversal, protected names, binary files and symlink
   escapes.
+- Framework projects (schema v7) add detection, five pinned scaffold templates, two-step dependency
+  installation, isolated build/test and debug evidence. Project commands accept `projectPath`; the
+  runner uses it as the Docker workdir. Node 24's test reporter prints `ℹ pass N`, so test parsing
+  must accept both `# pass` and `ℹ pass`. Preview output detection checks the filesystem after a
+  build; a built Vite project must not preview the source root or `node_modules` symlinks.
 - The execution gateway installs development adapters. A ready task still requires a fresh task
   approval, which is consumed before execution. `POST /api/plans/:id/tasks/:taskId/execute` is the
   only execution entry point. Never claim a task ran without adapter and verification success.

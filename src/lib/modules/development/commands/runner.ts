@@ -13,6 +13,7 @@ export interface CommandRunRequest {
   workspaceRoot: string;
   executable: string;
   args: string[];
+  workdir?: string;
   timeoutMs: number;
   memoryMb: number;
   cpuLimit: number;
@@ -185,6 +186,14 @@ export class DockerCommandRunner implements CommandRunner {
       throw new ConfigurationError('The workspace mount path is not safe for Docker.');
     }
 
+    const workdir = request.workdir?.replaceAll('\\', '/') ?? '';
+    if (
+      workdir.length > 200 ||
+      workdir.startsWith('/') ||
+      workdir.split('/').some((part) => part === '..' || part === '.')
+    ) {
+      throw new ConfigurationError('The command working directory is not safe for Docker.');
+    }
     const containerName = `ae-dev-${request.processId.replace(/[^a-zA-Z0-9_.-]/g, '-')}`;
     const uid = typeof process.getuid === 'function' ? process.getuid() : 10001;
     const gid = typeof process.getgid === 'function' ? process.getgid() : 10001;
@@ -215,7 +224,7 @@ export class DockerCommandRunner implements CommandRunner {
       '--volume',
       `${request.workspaceRoot}:/workspace:rw`,
       '--workdir',
-      '/workspace',
+      workdir ? `/workspace/${workdir}` : '/workspace',
       '--env',
       'HOME=/tmp',
       '--env',

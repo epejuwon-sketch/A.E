@@ -100,7 +100,7 @@ describe('WorkspaceManager', () => {
                 fileLimit: 50,
                 fileSizeLimitBytes: 100_000,
               },
-              executionAdapters: 21,
+              executionAdapters: 36,
             },
           });
         }

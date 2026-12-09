@@ -144,6 +144,7 @@ export interface PreviewRuntime {
   workspaceRoot: string;
   outputDir: string;
   limits: PreviewResourceLimits;
+  serviceSocketPath?: string | null;
 }
 
 export interface PreviewProviderStatus {
@@ -160,6 +161,7 @@ export interface PreviewProviderCreateInput {
   workspaceRoot: string;
   outputDir: string;
   limits: PreviewResourceLimits;
+  serviceSocketPath?: string | null;
 }
 
 export interface PreviewProviderHealth {
@@ -192,6 +194,8 @@ export interface PreviewCreateInput {
   expiresMinutes?: number | null;
   build?: boolean;
   allowDuplicate?: boolean;
+  serviceId?: string | null;
+  serviceSocketPath?: string | null;
 }
 
 export interface PreviewCreateResult {

@@ -11,6 +11,7 @@ import type { PlanRepository } from './types';
 import { getPlanRepository } from './sqlite-repository';
 import { createDevelopmentAdapters } from '@/lib/modules/development/adapters';
 import { createPreviewAdapters } from '@/lib/modules/development/preview/adapters';
+import { createProjectAdapters } from '@/lib/modules/development/projects/adapters';
 import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
 
 export interface ExecutionAdapterContext {
@@ -360,7 +361,11 @@ let gateway: ExecutionGateway | null = null;
 /** Production gateway installs the development adapters; other capabilities remain uninstalled. */
 export function getExecutionGateway(): ExecutionGateway {
   gateway ??= createExecutionGateway({
-    adapters: [...createDevelopmentAdapters(), ...createPreviewAdapters()],
+    adapters: [
+      ...createDevelopmentAdapters(),
+      ...createPreviewAdapters(),
+      ...createProjectAdapters(),
+    ],
   });
   return gateway;
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { getServerEnv } from '@/lib/platform/env';
@@ -225,11 +225,32 @@ export function createPreviewService(options: PreviewServiceOptions = {}): Previ
     }
     const detected = detectOutputFromFiles(workspace.files);
     const scripts = packageScripts(manifest);
-    const outputDir = normalizeOutputDir(requestedOutput ?? detected.outputDir);
+    const root = environment.workspaceRoot(ownerId, workspace.id);
+    let outputDir = normalizeOutputDir(requestedOutput ?? detected.outputDir);
+    if (!requestedOutput && scripts.build) {
+      const built = await Promise.all(
+        (['dist', 'out', 'build'] as const).map(async (candidate) => {
+          try {
+            return (await stat(path.join(root, candidate, 'index.html'))).isFile()
+              ? candidate
+              : null;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const candidate = built.find((entry) => entry !== null);
+      if (!candidate) {
+        throw new ConflictError(
+          'This project needs a build before previewing. Run it through the approved development.preview.build task.',
+        );
+      }
+      outputDir = candidate;
+    }
     const indexPath = outputDir ? `${outputDir}/index.html` : 'index.html';
-    const hasIndex = workspace.files.some(
-      (file) => file.kind === 'file' && file.path === indexPath,
-    );
+    const hasIndex = await stat(path.join(root, indexPath))
+      .then((info) => info.isFile())
+      .catch(() => false);
     if (!hasIndex) {
       if (scripts.build) {
         throw new ConflictError(
@@ -511,6 +532,7 @@ export function createPreviewService(options: PreviewServiceOptions = {}): Previ
         workspaceRoot: environment.workspaceRoot(ownerId, workspace.id),
         outputDir,
         limits,
+        serviceSocketPath: input.serviceSocketPath ?? null,
       });
     } catch (error) {
       const detail =

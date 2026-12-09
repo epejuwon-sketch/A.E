@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { requireSession } from '@/lib/identity/request-session';
 import { getPreviewService } from '@/lib/modules/development/preview';
+import { getServiceManager } from '@/lib/modules/development/services/manager';
 import { PREVIEW_STATES } from '@/lib/modules/development/preview/types';
 import { publicPreview } from '@/lib/modules/development/preview/view';
 import { toPublicError } from '@/lib/platform/errors';
@@ -17,6 +18,7 @@ const createSchema = z.object({
   expiresMinutes: z.number().int().min(5).max(1_440).optional(),
   idempotencyKey: z.string().min(8).max(128).optional(),
   build: z.boolean().optional().default(false),
+  serviceId: z.uuid().optional(),
 });
 
 export async function GET(request: Request) {
@@ -70,12 +72,23 @@ export async function POST(request: Request) {
         { status: 403 },
       );
     }
+    let serviceSocketPath: string | null = null;
+    if (payload.serviceId) {
+      const attached = await getServiceManager().serviceForPreview(
+        session.subject,
+        payload.workspaceId,
+        payload.serviceId,
+      );
+      serviceSocketPath = attached.socketPath;
+    }
     const result = await getPreviewService().create(session.subject, {
       workspaceId: payload.workspaceId,
       outputDir: payload.outputDir ?? null,
       expiresMinutes: payload.expiresMinutes ?? null,
       idempotencyKey: payload.idempotencyKey ?? null,
       build: false,
+      serviceId: payload.serviceId ?? null,
+      serviceSocketPath,
     });
     logger.info('preview.created', {
       requestId: id,

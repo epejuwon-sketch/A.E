@@ -18,13 +18,14 @@ const OUTPUT_LIMIT = 64 * 1024;
 const SOCKET_FILE = 'preview.sock';
 
 const PREVIEW_SERVER = String.raw`
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 const root = await realpath(process.env.AE_PREVIEW_ROOT);
 const socket = process.env.AE_PREVIEW_SOCKET;
+const serviceSocket = process.env.AE_PREVIEW_SERVICE_SOCKET || '';
 const mime = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -45,6 +46,38 @@ function fail(res, status, message) {
   res.end(message);
 }
 
+function proxyService(req, res, pathname) {
+  if (!serviceSocket) return false;
+  if (!pathname.startsWith('/api/')) return false;
+  const upstream = request({
+    socketPath: serviceSocket,
+    path: req.url,
+    method: req.method,
+    timeout: 15000,
+    headers: { host: 'service', accept: req.headers.accept || 'application/json', connection: 'close' },
+  }, (response) => {
+    let bytes = 0;
+    const headers = { ...response.headers, 'cache-control': 'no-store, max-age=0' };
+    delete headers['transfer-encoding'];
+    res.writeHead(response.statusCode || 502, headers);
+    response.on('data', (chunk) => {
+      bytes += chunk.length;
+      if (bytes > 5 * 1024 * 1024) {
+        response.destroy(new Error('Service response too large'));
+        res.destroy();
+        return;
+      }
+      res.write(chunk);
+    });
+    response.on('end', () => res.end());
+    response.on('error', () => res.destroy());
+  });
+  upstream.on('timeout', () => upstream.destroy(new Error('Service request timed out')));
+  upstream.on('error', () => fail(res, 502, 'The associated service is unavailable'));
+  upstream.end();
+  return true;
+}
+
 const server = createServer(async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'Method not allowed');
   let pathname;
@@ -53,6 +86,7 @@ const server = createServer(async (req, res) => {
   } catch {
     return fail(res, 400, 'Malformed path');
   }
+  if (proxyService(req, res, pathname)) return;
   if (pathname.includes('\0') || pathname.includes('\\')) return fail(res, 400, 'Malformed path');
   const segments = pathname.split('/').filter(Boolean);
   if (segments.some((segment) => segment === '..' || segment === '.')) return fail(res, 400, 'Path not allowed');
@@ -254,6 +288,13 @@ export class DockerPreviewProvider implements PreviewProvider {
     const socketDir = path.join(runtimeRoot, 'socket');
     const harness = path.join(runtimeRoot, 'server.mjs');
     const socketPath = path.join(socketDir, SOCKET_FILE);
+    const serviceSocketPath = input.serviceSocketPath ?? null;
+    if (serviceSocketPath) {
+      if (!path.isAbsolute(serviceSocketPath) || /[\n\r,:]/.test(serviceSocketPath)) {
+        throw new ConfigurationError('The associated service socket path is not safe.');
+      }
+      assertSafeMount(path.dirname(serviceSocketPath));
+    }
     await mkdir(socketDir, { recursive: true, mode: 0o700 });
     await writeFile(harness, PREVIEW_SERVER, { encoding: 'utf8', mode: 0o600 });
     const name = containerName(input.previewId);
@@ -295,6 +336,14 @@ export class DockerPreviewProvider implements PreviewProvider {
       `AE_PREVIEW_ROOT=${output}`,
       '--env',
       'AE_PREVIEW_SOCKET=/run/ae-preview/preview.sock',
+      ...(serviceSocketPath
+        ? [
+            '--volume',
+            `${path.dirname(serviceSocketPath)}:/run/ae-service:ro`,
+            '--env',
+            `AE_PREVIEW_SERVICE_SOCKET=/run/ae-service/${path.basename(serviceSocketPath)}`,
+          ]
+        : []),
       env.A_E_DEVELOPMENT_IMAGE,
       'node',
       '/opt/ae-preview/server.mjs',
@@ -313,6 +362,7 @@ export class DockerPreviewProvider implements PreviewProvider {
       workspaceRoot: input.workspaceRoot,
       outputDir: input.outputDir,
       limits: input.limits,
+      serviceSocketPath,
     };
     const deadline = Date.now() + input.limits.startupTimeoutMs;
     while (Date.now() < deadline) {
@@ -362,6 +412,7 @@ export class DockerPreviewProvider implements PreviewProvider {
       workspaceRoot: runtime.workspaceRoot,
       outputDir: runtime.outputDir,
       limits: runtime.limits,
+      serviceSocketPath: runtime.serviceSocketPath ?? null,
     });
   }
 
@@ -383,6 +434,7 @@ export class DockerPreviewProvider implements PreviewProvider {
       workspaceRoot: runtime.workspaceRoot,
       outputDir: runtime.outputDir,
       limits: runtime.limits,
+      serviceSocketPath: runtime.serviceSocketPath ?? null,
     });
   }
 

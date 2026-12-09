@@ -2,6 +2,8 @@ import { requireSession } from '@/lib/identity/request-session';
 import { listCapabilities } from '@/lib/modules/capabilities';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
+import { getDependencyInstaller } from '@/lib/modules/development/dependencies/installer';
+import { getServiceRuntime } from '@/lib/modules/development/services/docker-runtime';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
@@ -15,10 +17,12 @@ export async function GET(request: Request) {
 
   try {
     await requireSession();
-    const [provider, storage, development] = await Promise.all([
+    const [provider, storage, development, dependency, serviceRuntime] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
       getDevelopmentService().status(),
+      getDependencyInstaller().status(),
+      getServiceRuntime().status(),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
@@ -28,6 +32,8 @@ export async function GET(request: Request) {
           storageReady: development.storage.state === 'ready',
           commandReady: development.commandRunner.state === 'ready',
           previewState: development.preview.state,
+          dependencyReady: dependency.state === 'ready',
+          serviceReady: serviceRuntime.state === 'ready',
         },
       }),
       requestId: id,

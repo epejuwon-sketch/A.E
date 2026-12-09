@@ -648,6 +648,148 @@ export const MIGRATIONS: readonly Migration[] = [
         ON development_preview_verification (preview_id, created_at DESC);
     `,
   },
+
+  {
+    version: 7,
+    name: 'framework_projects_services_and_debugging',
+    sql: `
+      CREATE TABLE development_project_profiles (
+        workspace_id TEXT PRIMARY KEY REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        framework_id TEXT,
+        framework_version TEXT,
+        package_manager TEXT NOT NULL DEFAULT 'npm',
+        inspection_json TEXT NOT NULL DEFAULT '{}',
+        template_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX development_project_profiles_owner_idx
+        ON development_project_profiles (owner_id, updated_at DESC);
+
+      CREATE TABLE development_dependency_installs (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN ('planned', 'blocked', 'running', 'completed', 'failed', 'cancelled')),
+        package_manager TEXT NOT NULL,
+        registry TEXT NOT NULL,
+        project_path TEXT NOT NULL DEFAULT '.',
+        plan_json TEXT NOT NULL DEFAULT '{}',
+        process_id TEXT REFERENCES development_processes (id) ON DELETE SET NULL,
+        lockfile_hash TEXT,
+        stdout TEXT NOT NULL DEFAULT '',
+        stderr TEXT NOT NULL DEFAULT '',
+        error_code TEXT,
+        error_detail TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX development_dependency_installs_workspace_idx
+        ON development_dependency_installs (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE development_services (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        service_type TEXT NOT NULL CHECK (service_type IN ('frontend', 'backend', 'worker')),
+        framework_id TEXT NOT NULL,
+        project_path TEXT NOT NULL DEFAULT '.',
+        start_command_id TEXT NOT NULL,
+        socket_path TEXT,
+        internal_port INTEGER,
+        state TEXT NOT NULL CHECK (state IN ('created', 'starting', 'running', 'healthy', 'unhealthy', 'stopping', 'stopped', 'failed', 'blocked', 'expired')),
+        health_status TEXT NOT NULL CHECK (health_status IN ('pending', 'healthy', 'degraded', 'unhealthy', 'unavailable')),
+        runtime_identifier TEXT,
+        resource_limits_json TEXT NOT NULL DEFAULT '{}',
+        dependencies_json TEXT NOT NULL DEFAULT '[]',
+        failure_reason TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        started_at TEXT,
+        stopped_at TEXT,
+        expires_at TEXT NOT NULL,
+        UNIQUE (owner_id, workspace_id, name)
+      );
+
+      CREATE INDEX development_services_workspace_idx
+        ON development_services (owner_id, workspace_id, created_at DESC);
+
+      CREATE INDEX development_services_state_idx
+        ON development_services (owner_id, state, updated_at DESC);
+
+      CREATE TABLE development_service_health (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        service_id TEXT NOT NULL REFERENCES development_services (id) ON DELETE CASCADE,
+        checked_at TEXT NOT NULL,
+        state TEXT NOT NULL,
+        http_status INTEGER,
+        latency_ms INTEGER,
+        detail TEXT NOT NULL
+      );
+
+      CREATE INDEX development_service_health_service_idx
+        ON development_service_health (service_id, checked_at DESC);
+
+      CREATE TABLE development_databases (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        engine TEXT NOT NULL CHECK (engine IN ('sqlite', 'postgres')),
+        state TEXT NOT NULL CHECK (state IN ('created', 'ready', 'stopped', 'failed', 'blocked')),
+        relative_path TEXT,
+        credential_ref TEXT,
+        connection_kind TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, workspace_id, engine)
+      );
+
+      CREATE TABLE development_test_runs (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        process_id TEXT REFERENCES development_processes (id) ON DELETE SET NULL,
+        command_id TEXT NOT NULL,
+        framework_id TEXT,
+        status TEXT NOT NULL CHECK (status IN ('passed', 'failed', 'blocked', 'unavailable')),
+        exit_code INTEGER,
+        passed_count INTEGER,
+        failed_count INTEGER,
+        skipped_count INTEGER,
+        duration_ms INTEGER,
+        output TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX development_test_runs_workspace_idx
+        ON development_test_runs (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE development_debug_reports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        service_id TEXT REFERENCES development_services (id) ON DELETE SET NULL,
+        source TEXT NOT NULL,
+        category TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        evidence_json TEXT NOT NULL DEFAULT '{}',
+        analysis_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL CHECK (status IN ('observed', 'analysed', 'repair_proposed', 'repaired', 'dismissed')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX development_debug_reports_workspace_idx
+        ON development_debug_reports (owner_id, workspace_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {
