@@ -60,7 +60,7 @@ describe('development environment status', () => {
     });
     const status = await environment.status();
     expect(status.state).toBe('ready');
-    expect(status.executionAdapters).toBe(12);
+    expect(status.executionAdapters).toBe(21);
     expect(status.preview.state).toBe('unavailable');
   });
 

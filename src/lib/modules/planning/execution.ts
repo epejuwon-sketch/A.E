@@ -10,6 +10,7 @@ import { assertPlanTransition, assertTaskTransition } from './lifecycle';
 import type { PlanRepository } from './types';
 import { getPlanRepository } from './sqlite-repository';
 import { createDevelopmentAdapters } from '@/lib/modules/development/adapters';
+import { createPreviewAdapters } from '@/lib/modules/development/preview/adapters';
 import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
 
 export interface ExecutionAdapterContext {
@@ -358,7 +359,9 @@ let gateway: ExecutionGateway | null = null;
 
 /** Production gateway installs the development adapters; other capabilities remain uninstalled. */
 export function getExecutionGateway(): ExecutionGateway {
-  gateway ??= createExecutionGateway({ adapters: createDevelopmentAdapters() });
+  gateway ??= createExecutionGateway({
+    adapters: [...createDevelopmentAdapters(), ...createPreviewAdapters()],
+  });
   return gateway;
 }
 

@@ -13,6 +13,8 @@ import type {
   WorkspaceDetail,
   WorkspaceRecord,
 } from '@/lib/modules/development/types';
+import type { PreviewRecord } from '@/lib/modules/development/preview/types';
+import type { PreviewDetail } from '@/lib/modules/development/preview/service';
 import { PROJECT_TYPES } from '@/lib/modules/development/types';
 
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -54,9 +56,15 @@ export function WorkspaceManager({ authenticated }: { authenticated: boolean }) 
   const [projectType, setProjectType] = useState<ProjectType>('website');
   const [newPath, setNewPath] = useState('index.html');
   const [newContent, setNewContent] = useState('');
+  const [previews, setPreviews] = useState<PreviewRecord[]>([]);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewDetail, setPreviewDetail] = useState<PreviewDetail | null>(null);
   const [busy, setBusy] = useState(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const refreshList = useCallback(async () => {
     try {
@@ -83,6 +91,12 @@ export function WorkspaceManager({ authenticated }: { authenticated: boolean }) 
       setFile(null);
       setContent('');
       setRevisions([]);
+      setPreviewUrl(null);
+      setPreviewDetail(null);
+      const previewsResult = await api.get<{ items: PreviewRecord[] }>(
+        `/api/previews?workspaceId=${workspaceId}`,
+      );
+      setPreviews(previewsResult.items);
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -216,6 +230,98 @@ export function WorkspaceManager({ authenticated }: { authenticated: boolean }) 
       setError(errorMessage(caught));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function createPreview() {
+    if (!selectedId || previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    try {
+      const result = await api.post<{ preview: PreviewRecord; previewUrl: string }>(
+        '/api/previews',
+        { workspaceId: selectedId, expiresMinutes: 30 },
+      );
+      setPreviewUrl(result.previewUrl);
+      setPreviewNotice(
+        'Temporary preview started. Treat the link as a secret: anyone with it can view the preview until it expires or is stopped.',
+      );
+      await refreshWorkspace(selectedId);
+    } catch (caught) {
+      setPreviewError(errorMessage(caught));
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
+  async function openPreview(previewId: string) {
+    if (previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    try {
+      const result = await api.get<{ previewUrl: string }>(`/api/previews/${previewId}/open`);
+      setPreviewUrl(result.previewUrl);
+      window.open(result.previewUrl, '_blank', 'noopener,noreferrer');
+    } catch (caught) {
+      setPreviewError(errorMessage(caught));
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
+  async function stopPreview(previewId: string) {
+    if (previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    try {
+      await api.post(`/api/previews/${previewId}/stop`, {});
+      setPreviewUrl(null);
+      setPreviewDetail(null);
+      if (selectedId) await refreshWorkspace(selectedId);
+      setPreviewNotice('Preview stopped. Its access token was revoked.');
+    } catch (caught) {
+      setPreviewError(errorMessage(caught));
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
+  async function restartPreview(previewId: string) {
+    if (previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    try {
+      const result = await api.post<{ preview: PreviewRecord; previewUrl: string }>(
+        `/api/previews/${previewId}/restart`,
+        {},
+      );
+      setPreviewUrl(result.previewUrl);
+      if (selectedId) await refreshWorkspace(selectedId);
+      setPreviewNotice('Preview restarted with a new runtime and access token.');
+    } catch (caught) {
+      setPreviewError(errorMessage(caught));
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
+  async function verifyPreview(previewId: string) {
+    if (previewBusy) return;
+    setPreviewBusy(true);
+    setPreviewError(null);
+    try {
+      const result = await api.post<PreviewDetail>(`/api/previews/${previewId}/verify`, {});
+      setPreviewDetail(result);
+      setPreviewNotice(
+        result.verification?.status === 'passed'
+          ? 'Browser verification passed. Screenshot evidence was captured.'
+          : 'Browser verification did not pass. Review the reported issues.',
+      );
+      if (selectedId) await refreshWorkspace(selectedId);
+    } catch (caught) {
+      setPreviewError(errorMessage(caught));
+    } finally {
+      setPreviewBusy(false);
     }
   }
 
@@ -362,6 +468,138 @@ export function WorkspaceManager({ authenticated }: { authenticated: boolean }) 
                   Commands are not run from this panel. They run only through a plan task with a
                   fresh approval and the isolated Docker runner.
                 </p>
+              </div>
+
+              <div className="ae-card ae-preview">
+                <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <h3 className="ae-card__title">Preview</h3>
+                    <p className="ae-fineprint">
+                      Static HTML and verified static build output only. The link is a temporary
+                      capability URL: anyone with it can view the preview until it expires or is
+                      stopped.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="ae-button ae-button--sm"
+                    onClick={() => void createPreview()}
+                    disabled={previewBusy || selected.status !== 'active'}
+                  >
+                    {previewBusy ? 'Working…' : 'Create preview'}
+                  </button>
+                </div>
+                {previewNotice ? <p className="ae-notice">{previewNotice}</p> : null}
+                {previewError ? (
+                  <p className="ae-error" role="alert">
+                    {previewError}
+                  </p>
+                ) : null}
+                {previewUrl ? (
+                  <p className="ae-fineprint">
+                    Preview link:{' '}
+                    <a href={previewUrl} target="_blank" rel="noopener noreferrer">
+                      Open private preview
+                    </a>
+                  </p>
+                ) : null}
+                {previews.length === 0 ? (
+                  <p className="ae-fineprint">No preview has been started for this workspace.</p>
+                ) : (
+                  <ul className="ae-list ae-list--tight">
+                    {previews.map((preview) => {
+                      const active = [
+                        'queued',
+                        'building',
+                        'starting',
+                        'running',
+                        'healthy',
+                        'unhealthy',
+                      ].includes(preview.state);
+                      return (
+                        <li key={preview.id}>
+                          <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
+                            <span>
+                              {preview.state} · health {preview.healthStatus} · expires{' '}
+                              {new Date(preview.expiresAt).toLocaleString()}
+                            </span>
+                            <span className="ae-inline">
+                              {active ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="ae-message__action"
+                                    onClick={() => void openPreview(preview.id)}
+                                    disabled={previewBusy}
+                                  >
+                                    Open
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ae-message__action"
+                                    onClick={() => void verifyPreview(preview.id)}
+                                    disabled={previewBusy}
+                                  >
+                                    Verify
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ae-message__action"
+                                    onClick={() => void stopPreview(preview.id)}
+                                    disabled={previewBusy}
+                                  >
+                                    Stop
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="ae-message__action"
+                                  onClick={() => void restartPreview(preview.id)}
+                                  disabled={previewBusy}
+                                >
+                                  Start again
+                                </button>
+                              )}
+                            </span>
+                          </div>
+                          {preview.failureReason ? (
+                            <span className="ae-fineprint"> {preview.failureReason}</span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {previewDetail?.verification ? (
+                  <div className="ae-preview__verification">
+                    <h4 className="ae-dev__subhead">
+                      Verification · {previewDetail.verification.status}
+                    </h4>
+                    {previewDetail.verification.report.issues.length > 0 ? (
+                      <ul className="ae-list ae-list--tight">
+                        {previewDetail.verification.report.issues.slice(0, 6).map((issue) => (
+                          <li key={`${issue.kind}-${issue.message}`}>
+                            {issue.message}
+                            {issue.suggestedAction ? ` — ${issue.suggestedAction}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="ae-fineprint">
+                        No browser, console or asset errors were detected in the tested viewports.
+                      </p>
+                    )}
+                    {previewDetail.verification.screenshotPath ? (
+                      <img
+                        className="ae-preview__shot"
+                        src={`/api/previews/${previewDetail.preview.id}/screenshot`}
+                        alt="Latest preview verification screenshot"
+                        loading="lazy"
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               <div className="ae-card ae-card--flush">

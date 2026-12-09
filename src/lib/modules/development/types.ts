@@ -254,10 +254,11 @@ export interface CommandRunnerStatus {
 }
 
 export interface PreviewStatus {
-  state: 'unavailable' | 'blocked';
+  state: 'ready' | 'unavailable' | 'blocked';
   provider: string;
   detail: string;
   url: string | null;
+  capabilities?: string[];
 }
 
 export interface DevelopmentStatus {

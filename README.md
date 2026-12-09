@@ -28,7 +28,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Execution                                                            | Approval-gated adapters for workspace files and isolated commands                  |
 | Development workspaces                                               | Owner-scoped files, hash revisions, path policy, artifact integrity                |
 | Isolated commands                                                    | Allowlisted Docker runner, no network, read-only root, timeout and resource caps   |
-| Previews                                                             | Contract only; honestly unavailable until an isolated runtime is implemented       |
+| Previews                                                             | Tokenized Docker runtimes, proxy routing, five-viewport browser verification       |
 | Google Drive                                                         | OAuth foundation, encrypted tokens, honest unconfigured state; no content sync yet |
 | Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                        |
 | Voice, research, image generation                                    | Catalogued as planned, not implemented                                             |
@@ -110,7 +110,7 @@ src/
 │  │  ├─ conversation/     Repository contract plus SQLite implementation
 │  │  ├─ memory/           Durable memory, extraction, retrieval and revisions
 │  │  ├─ planning/         Request understanding, plan validation, approvals, execution gate
-│  │  ├─ development/      Workspaces, files, revisions, commands, adapters, preview contract
+│  │  ├─ development/      Workspaces, files, revisions, commands, adapters, isolated previews
 │  │  ├─ documents/        Local text extraction, chunking and document index
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ tools/            Tool contract, registry, system.status tool

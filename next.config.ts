@@ -35,6 +35,12 @@ const nextConfig: NextConfig = {
         source: '/api/:path*',
         headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }],
       },
+      {
+        // The preview document runs in a sandboxed opaque origin, so its own
+        // subresources need cross-origin CORP even though they are same-host.
+        source: '/api/preview/:path*',
+        headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
+      },
     ];
   },
 };

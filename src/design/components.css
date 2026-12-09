@@ -2305,3 +2305,46 @@ html[data-motion='reduced'] *::after {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.ae-preview {
+  border-color: var(--ae-line);
+}
+
+.ae-preview__verification {
+  margin-top: var(--ae-space-4);
+  padding-top: var(--ae-space-4);
+  border-top: 1px solid var(--ae-line-faint);
+}
+
+.ae-preview__shot {
+  width: 100%;
+  max-height: 22rem;
+  margin-top: var(--ae-space-3);
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-sm);
+  object-fit: contain;
+  object-position: top center;
+  background: var(--ae-surface-sunken);
+}
+
+.ae-error {
+  margin: var(--ae-space-3) 0 0;
+  padding: var(--ae-space-3);
+  border: 1px solid rgba(214, 132, 132, 0.28);
+  border-radius: var(--ae-radius-sm);
+  background: rgba(120, 32, 32, 0.12);
+  color: #e2b4b4;
+  font-size: var(--ae-text-sm);
+  line-height: var(--ae-leading-normal);
+}
+
+.ae-notice {
+  margin: var(--ae-space-3) 0 0;
+  padding: var(--ae-space-3);
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-sm);
+  background: var(--ae-surface-raised);
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-sm);
+  line-height: var(--ae-leading-normal);
+}

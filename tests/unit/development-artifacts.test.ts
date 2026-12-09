@@ -33,7 +33,7 @@ function environment(root: string): DevelopmentEnvironment {
       },
       preview: { state: 'unavailable', provider: 'none', detail: 'none', url: null },
       limits: { storageLimitBytes: 1_000_000, fileLimit: 50, fileSizeLimitBytes: 100_000 },
-      executionAdapters: 12,
+      executionAdapters: 21,
     }),
     limits: () => ({ storageLimitBytes: 1_000_000, fileLimit: 50, fileSizeLimitBytes: 100_000 }),
     workspaceRoot: (ownerId, workspaceId) => path.join(root, ownerId, workspaceId),

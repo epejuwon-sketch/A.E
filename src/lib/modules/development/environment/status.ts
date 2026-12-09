@@ -4,14 +4,15 @@ import path from 'node:path';
 import { getServerEnv } from '@/lib/platform/env';
 
 import { getCommandRunner, type CommandRunner } from '../commands/runner';
-import { UnavailablePreviewProvider, type PreviewProvider } from './preview';
+import type { PreviewStatus } from '../types';
+import { getPreviewProvider } from '../preview/provider';
 import { getDevelopmentRepository } from '../sqlite-repository';
 import type { DevelopmentRepository, DevelopmentStatus, WorkspaceLimits } from '../types';
 
 export interface DevelopmentEnvironmentOptions {
   repository?: DevelopmentRepository;
   runner?: CommandRunner;
-  preview?: PreviewProvider;
+  preview?: { status(): Promise<PreviewStatus> };
   now?: () => Date;
 }
 
@@ -30,7 +31,7 @@ export function createDevelopmentEnvironment(
 ): DevelopmentEnvironment {
   const repository = options.repository ?? getDevelopmentRepository();
   const runner = options.runner ?? getCommandRunner();
-  const previewProvider = options.preview ?? new UnavailablePreviewProvider();
+  const previewProvider = options.preview ?? getPreviewProvider();
   const env = getServerEnv();
   const root = path.resolve(env.A_E_WORKSPACES_ROOT);
   const limits: WorkspaceLimits = {
@@ -42,7 +43,16 @@ export function createDevelopmentEnvironment(
   return {
     async status(): Promise<DevelopmentStatus> {
       const [storage, commandRunner] = await Promise.all([repository.describe(), runner.status()]);
-      const preview = await previewProvider.status();
+      const rawPreview = await previewProvider.status();
+      const preview: PreviewStatus = {
+        state: rawPreview.state,
+        provider: rawPreview.provider,
+        detail: rawPreview.detail,
+        url: 'url' in rawPreview ? rawPreview.url : null,
+        ...('capabilities' in rawPreview && rawPreview.capabilities
+          ? { capabilities: rawPreview.capabilities }
+          : {}),
+      };
       const state =
         storage.state !== 'ready'
           ? 'unavailable'
@@ -61,7 +71,7 @@ export function createDevelopmentEnvironment(
         commandRunner,
         preview,
         limits,
-        executionAdapters: 12,
+        executionAdapters: 21,
       };
     },
     limits() {

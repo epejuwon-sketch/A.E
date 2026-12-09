@@ -86,6 +86,31 @@ npx vitest run tests/unit/development-docker.integration.test.ts
 
 The integration test is skipped unless `A_E_DEVELOPMENT_DOCKER_HOST` is set.
 
+## Isolated previews
+
+`development.preview.*` builds a private, tokenized preview from a workspace. The Docker
+provider serves static output from a read-only bind mount with no network, a non-root user,
+memory/CPU/PID limits and a TTL. The app proxies preview requests through
+`/api/preview/[token]/...`; preview documents run in a sandboxed opaque origin with a strict
+CSP. Access tokens are capability URLs with an expiry, and verification grants are separate.
+
+Browser verification runs Playwright against five viewports (iPhone XR, Android phone, iPad,
+desktop and landscape), records screenshots, and reports page errors, console errors and
+failed local assets. It is evidence of a rendered page at that moment, not feature or
+accessibility certification.
+
+```bash
+A_E_DEVELOPMENT_DOCKER_HOST=unix:///tmp/ae-docker.sock A_E_PREVIEW_PROVIDER=docker npx vitest run tests/unit/preview-docker.integration.test.ts
+```
+
+The preview E2E suite is opt-in because it needs Docker:
+
+```bash
+PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 \
+A_E_PREVIEW_E2E=1 \
+npx playwright test tests/e2e/preview.spec.ts
+```
+
 ## Execution adapters
 
 Installed capability adapters:

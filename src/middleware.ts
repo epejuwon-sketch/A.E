@@ -47,7 +47,8 @@ export function middleware(request: NextRequest): NextResponse {
 export const config = {
   matcher: [
     {
-      source: '/((?!_next/static|_next/image|favicon.ico|icons/|manifest.webmanifest).*)',
+      source:
+        '/((?!_next/static|_next/image|favicon.ico|icons/|manifest.webmanifest|api/preview).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

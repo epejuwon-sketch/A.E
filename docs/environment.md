@@ -35,7 +35,19 @@ Copy `.env.example` to `.env.local` for development. Never commit real values.
 | `A_E_DEVELOPMENT_COMMAND_TIMEOUT_MS`  | No          | `120000`                | Wall-clock limit for a command container (5s–300s).                                                                    |
 | `A_E_DEVELOPMENT_COMMAND_MEMORY_MB`   | No          | `512`                   | Container memory limit (64–4,096 MB).                                                                                  |
 | `A_E_DEVELOPMENT_COMMAND_CPUS`        | No          | `1`                     | Container CPU limit (0.1–4).                                                                                           |
-| `A_E_DEVELOPMENT_PREVIEW_PROVIDER`    | No          | —                       | Reserved preview provider id. Empty keeps previews honestly unavailable.                                               |
+| `A_E_PREVIEW_PROVIDER`                | No          | `docker`                | Preview provider id. Only `docker` is implemented; unsupported ids report honestly.                                    |
+| `A_E_PREVIEW_ROOT`                    | No          | `.data/previews`        | Owner-scoped root for preview metadata, screenshots and runtime state. Keep outside the source tree in production.     |
+| `A_E_PREVIEW_TTL_MINUTES`             | No          | `60`                    | Default preview lifetime (5–1,440 minutes).                                                                            |
+| `A_E_PREVIEW_MAX_ACTIVE_PER_OWNER`    | No          | `2`                     | Maximum concurrent running previews per owner (1–10).                                                                  |
+| `A_E_PREVIEW_MEMORY_MB`               | No          | `256`                   | Preview container memory limit (64–2,048 MB).                                                                          |
+| `A_E_PREVIEW_CPUS`                    | No          | `0.5`                   | Preview container CPU limit (0.1–4).                                                                                   |
+| `A_E_PREVIEW_PIDS_LIMIT`              | No          | `64`                    | Preview container PID limit (16–512).                                                                                  |
+| `A_E_PREVIEW_DISK_MB`                 | No          | `256`                   | Preview container writable-layer limit (32–4,096 MB).                                                                  |
+| `A_E_PREVIEW_STARTUP_TIMEOUT_MS`      | No          | `20000`                 | Maximum time to start a preview container (2s–120s).                                                                   |
+| `A_E_PREVIEW_HEALTH_TIMEOUT_MS`       | No          | `5000`                  | Health-check budget after startup (1s–30s).                                                                            |
+| `A_E_PREVIEW_VERIFY_TIMEOUT_MS`       | No          | `30000`                 | Browser verification navigation timeout (5s–120s).                                                                     |
+| `A_E_PREVIEW_GRANT_TTL_SECONDS`       | No          | `300`                   | Lifetime of a browser verification grant (60–3,600 seconds).                                                           |
+| `A_E_PREVIEW_RATE_LIMIT`              | No          | `120`                   | Preview proxy requests per minute per preview (10–1,000).                                                              |
 | `GOOGLE_OAUTH_CLIENT_ID`              | No          | —                       | Google OAuth client id. Absence keeps Drive `unconfigured`.                                                            |
 | `GOOGLE_OAUTH_CLIENT_SECRET`          | No          | —                       | Google OAuth client secret. Server-only.                                                                               |
 | `GOOGLE_OAUTH_REDIRECT_URI`           | No          | `APP_URL` + callback    | Optional callback override; must match the Google console exactly.                                                     |

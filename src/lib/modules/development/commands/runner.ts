@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { stat } from 'node:fs/promises';
 
 import { ConfigurationError } from '@/lib/platform/errors';
 import { getServerEnv } from '@/lib/platform/env';
@@ -106,6 +107,43 @@ export class DockerCommandRunner implements CommandRunner {
       'cpu-limit',
       'workspace-only-mount',
     ];
+    if (env.NODE_ENV === 'production' && !env.A_E_DEVELOPMENT_DOCKER_HOST) {
+      return {
+        state: 'blocked',
+        provider: 'docker',
+        detail:
+          'Production command execution requires an explicitly configured restricted Docker socket. A E will not use the default unrestricted socket.',
+        image,
+        network: 'none',
+        isolation,
+      };
+    }
+    if (env.A_E_DEVELOPMENT_DOCKER_HOST?.startsWith('unix://')) {
+      const socketPath = env.A_E_DEVELOPMENT_DOCKER_HOST.slice('unix://'.length);
+      try {
+        const info = await stat(socketPath);
+        if ((info.mode & 0o002) !== 0) {
+          return {
+            state: 'blocked',
+            provider: 'docker',
+            detail:
+              'The configured Docker socket is world-writable. Use a rootless or group-restricted broker socket.',
+            image,
+            network: 'none',
+            isolation,
+          };
+        }
+      } catch {
+        return {
+          state: 'blocked',
+          provider: 'docker',
+          detail: 'The configured Docker socket does not exist or is not accessible.',
+          image,
+          network: 'none',
+          isolation,
+        };
+      }
+    }
     const version = await runQuick(['version', '--format', '{{.Server.Version}}']);
     if (version.code !== 0) {
       return {

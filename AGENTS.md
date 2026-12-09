@@ -79,7 +79,9 @@ npm run check:env
   only execution entry point. Never claim a task ran without adapter and verification success.
 - Commands run only through the allowlisted Docker runner (`--network none`, read-only root,
   non-root user, resource/time limits). Missing Docker records `blocked`; there is no host fallback.
-  Preview remains a contract only and reports `unavailable`.
+  Previews use a tokenized Docker runtime with no network, TTL and a strict CSP; the app proxy
+  serves them at `/api/preview/[token]/...`. Browser verification runs Playwright at five viewports
+  and stores screenshots. A preview token is a capability URL, not a session substitute.
 - Docker integration test is skipped unless `A_E_DEVELOPMENT_DOCKER_HOST` is set. Local Docker in
   this workspace requires `sudo -n dockerd ... --host unix:///tmp/ae-docker.sock` and a permissive
   socket, then `node:24-alpine`.

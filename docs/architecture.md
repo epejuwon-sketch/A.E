@@ -26,11 +26,11 @@ work later when load or isolation actually demands it.
 | Backend / API           | Request handling, validation, authn/authz checks, JSON contracts              | `src/app/api`, `src/middleware.ts`                                  | Implemented                                     |
 | Intelligence provider   | Model access, verification, streaming, context, concurrency                   | `src/lib/modules/intelligence`                                      | Implemented; honest when unconfigured           |
 | Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, document index | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; Drive content sync pending         |
-| Execution services      | Planning, task state, approval gating, workspace files, isolated commands     | `src/lib/modules/planning`, `src/lib/modules/development`           | Development adapters installed; preview pending |
+| Execution services      | Planning, task state, approval gating, workspace files, isolated commands     | `src/lib/modules/planning`, `src/lib/modules/development`           | Implemented; previews via Docker                |
 | Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                 | `src/lib/modules/google-drive`, `integrations` catalog              | Drive foundation implemented; others catalogued |
 | Security and governance | Sessions, roles, headers, audit-friendly logging                              | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`         | Baseline implemented                            |
 | Background jobs         | Scheduled work, notifications                                                 | Waterflow events now; worker process later                          | Not implemented                                 |
-| Preview infrastructure  | Interactive previews of generated work                                        | `development/environment/preview.ts`                                | Contract only; unavailable                      |
+| Preview infrastructure  | Tokenized Docker previews, proxy routing and browser verification             | `src/lib/modules/development/preview`                               | Implemented; Docker required                    |
 
 The frontend never imports a module that holds credentials. Provider status is resolved on the
 server and passed down as plain data (`ProviderStatus`).
@@ -119,8 +119,9 @@ size limits. Every write creates a hash-addressed revision; edits use optimistic
 checks. Commands are fixed allowlisted definitions, never arbitrary shell strings. The Docker runner
 uses `--network none`, a read-only root, a non-root user, memory/CPU/PID limits, a wall-clock timeout
 and a single read-write workspace mount. If Docker is unavailable the command is recorded as blocked
-and is not executed. The preview provider is a contract that honestly reports `unavailable`; no
-preview server is started in this prompt.
+and is not executed. Previews are built from the workspace into a private tokenized runtime,
+served through the app proxy and verified in Playwright at five viewports. The preview document
+runs in a sandboxed opaque origin; previews have no outbound network and expire.
 
 ### Waterflow
 
@@ -164,9 +165,9 @@ database driver is imported anywhere in `src/`, and A E's own storage layer is c
 `src/lib/db` and the conversation repository. That keeps the separation structural rather than
 aspirational.
 
-## Deliberate non-goals after Prompt 05
+## Deliberate non-goals after Prompt 07
 
 Drive content download for binary or Google-native files, embeddings/vector search, scheduled Drive
-sync, automatic retention cleanup, installed execution adapters, autonomous plan runners, previews,
-SKILLFORGE, VIGIL monitoring, a durable Waterflow transport, CARAVAN funding data, payments and
-deployment automation. Their boundaries exist; their implementations do not.
+sync, automatic retention cleanup, autonomous plan runners, full framework dev servers, SKILLFORGE,
+VIGIL monitoring, a durable Waterflow transport, CARAVAN funding data, payments and deployment
+automation. Their boundaries exist; their implementations do not.

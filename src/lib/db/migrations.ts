@@ -557,6 +557,97 @@ export const MIGRATIONS: readonly Migration[] = [
         ON development_audit (owner_id, workspace_id, created_at DESC);
     `,
   },
+  {
+    version: 6,
+    name: 'isolated_project_previews',
+    sql: `
+      CREATE TABLE development_previews (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES development_workspaces (id) ON DELETE CASCADE,
+        project_identifier TEXT NOT NULL,
+        task_id TEXT REFERENCES task_steps (id) ON DELETE SET NULL,
+        plan_id TEXT REFERENCES task_plans (id) ON DELETE SET NULL,
+        provider_id TEXT NOT NULL,
+        runtime_identifier TEXT,
+        internal_port INTEGER,
+        public_route TEXT,
+        access_policy_json TEXT NOT NULL DEFAULT '{}',
+        state TEXT NOT NULL CHECK (state IN (
+          'unavailable', 'queued', 'building', 'starting', 'running', 'healthy',
+          'unhealthy', 'stopping', 'stopped', 'expired', 'failed', 'blocked'
+        )),
+        health_status TEXT NOT NULL CHECK (health_status IN (
+          'pending', 'healthy', 'degraded', 'unhealthy', 'unavailable'
+        )),
+        build_json TEXT NOT NULL DEFAULT '{}',
+        verification_json TEXT NOT NULL DEFAULT '{}',
+        resource_limits_json TEXT NOT NULL DEFAULT '{}',
+        failure_reason TEXT,
+        idempotency_key TEXT,
+        correlation_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        started_at TEXT,
+        stopped_at TEXT,
+        expires_at TEXT NOT NULL,
+        cleaned_at TEXT,
+        UNIQUE (owner_id, idempotency_key)
+      );
+
+      CREATE INDEX development_previews_owner_created_idx
+        ON development_previews (owner_id, created_at DESC);
+
+      CREATE INDEX development_previews_owner_state_idx
+        ON development_previews (owner_id, state, updated_at DESC);
+
+      CREATE INDEX development_previews_workspace_idx
+        ON development_previews (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE development_preview_access (
+        token_hash TEXT PRIMARY KEY,
+        preview_id TEXT NOT NULL REFERENCES development_previews (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT
+      );
+
+      CREATE INDEX development_preview_access_preview_idx
+        ON development_preview_access (preview_id, created_at DESC);
+
+      CREATE TABLE development_preview_health (
+        id TEXT PRIMARY KEY,
+        preview_id TEXT NOT NULL REFERENCES development_previews (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN (
+          'pending', 'healthy', 'degraded', 'unhealthy', 'unavailable'
+        )),
+        http_status INTEGER,
+        latency_ms INTEGER,
+        detail TEXT NOT NULL
+      );
+
+      CREATE INDEX development_preview_health_preview_idx
+        ON development_preview_health (preview_id, checked_at DESC);
+
+      CREATE TABLE development_preview_verification (
+        id TEXT PRIMARY KEY,
+        preview_id TEXT NOT NULL REFERENCES development_previews (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('passed', 'failed', 'unavailable')),
+        report_json TEXT NOT NULL,
+        screenshot_path TEXT,
+        screenshot_hash TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX development_preview_verification_preview_idx
+        ON development_preview_verification (preview_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {
