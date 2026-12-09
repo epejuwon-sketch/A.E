@@ -133,6 +133,8 @@ src/
 Architecture and boundaries: [`docs/architecture.md`](docs/architecture.md).
 Data, authentication and the conversation API: [`docs/data-and-auth.md`](docs/data-and-auth.md).
 Memory, knowledge search and the Google Drive foundation: [`docs/memory-and-drive.md`](docs/memory-and-drive.md).
+
+Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).

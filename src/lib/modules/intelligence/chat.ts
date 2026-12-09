@@ -28,6 +28,12 @@ import {
 import { getAttachmentRepository, type AttachmentRepository } from '@/lib/modules/attachments';
 
 import { buildConversationKnowledgeContext } from '@/lib/modules/conversation';
+import {
+  buildKnowledgeContextText,
+  createKnowledgeIntelligenceService,
+  type KnowledgeIntelligenceService,
+} from '@/lib/modules/knowledge';
+import { getResearchRepository } from '@/lib/modules/research';
 
 import { buildConversationContext } from './context';
 import { IntelligenceProviderError, isProviderError } from './errors';
@@ -57,6 +63,13 @@ export type ChatEvent =
         failed: boolean;
         documents: number;
         conversations?: number;
+        knowledge?: {
+          records: number;
+          conflicts: number;
+          missing: number;
+          semantic: boolean;
+          failed: boolean;
+        };
       };
     }
   | { type: 'delta'; text: string }
@@ -99,6 +112,7 @@ export interface StreamAssistantOptions {
   memoryRepository?: MemoryRepository | null;
   memoryService?: MemoryService | null;
   documentRepository?: DocumentRepository | null;
+  knowledgeService?: KnowledgeIntelligenceService | null;
   attachmentRepository?: AttachmentRepository;
   attachmentIds?: string[];
 }
@@ -134,6 +148,19 @@ export async function* streamAssistantReply(
     (memoryRepository ? createMemoryService({ repository: memoryRepository, bus }) : null);
   const documentRepository =
     options.documentRepository === undefined ? getDocumentRepository() : options.documentRepository;
+  const knowledgeService =
+    options.knowledgeService === null
+      ? null
+      : (options.knowledgeService ??
+        (memoryRepository && documentRepository
+          ? createKnowledgeIntelligenceService({
+              memory: memoryRepository,
+              documents: documentRepository,
+              conversations: repository,
+              research: getResearchRepository(),
+              bus,
+            })
+          : null));
   const attachmentRepository = options.attachmentRepository ?? getAttachmentRepository();
 
   const initial = await repository.get(options.ownerId, options.conversationId);
@@ -242,7 +269,21 @@ export async function* streamAssistantReply(
   let memoryContext = '';
   let documentContext = '';
   let conversationContext = '';
-  const memoryInfo = { count: 0, conflictCount: 0, failed: false, documents: 0, conversations: 0 };
+  let knowledgeContext = '';
+  const memoryInfo: {
+    count: number;
+    conflictCount: number;
+    failed: boolean;
+    documents: number;
+    conversations: number;
+    knowledge?: {
+      records: number;
+      conflicts: number;
+      missing: number;
+      semantic: boolean;
+      failed: boolean;
+    };
+  } = { count: 0, conflictCount: 0, failed: false, documents: 0, conversations: 0 };
 
   if (!options.retryOf && userMessage && memoryRepository) {
     try {
@@ -342,6 +383,34 @@ export async function* streamAssistantReply(
     logger.warn('conversations.retrieval_failed', { requestId: options.requestId, error });
   }
 
+  if (knowledgeService) {
+    try {
+      const bundle = await knowledgeService.context(options.ownerId, promptContent, {
+        maxRecords: getServerEnv().A_E_KNOWLEDGE_CONTEXT_RECORDS,
+        maxChars: getServerEnv().A_E_KNOWLEDGE_CONTEXT_CHARS,
+        maxPerCategory: getServerEnv().A_E_KNOWLEDGE_CONTEXT_PER_CATEGORY,
+        conversationId: options.conversationId,
+      });
+      knowledgeContext = buildKnowledgeContextText(bundle);
+      memoryInfo.knowledge = {
+        records: bundle.items.length,
+        conflicts: bundle.conflicts.length,
+        missing: bundle.missing.length,
+        semantic: bundle.semantic.operational,
+        failed: false,
+      };
+    } catch (error) {
+      memoryInfo.knowledge = {
+        records: 0,
+        conflicts: 0,
+        missing: 0,
+        semantic: false,
+        failed: true,
+      };
+      logger.warn('knowledge.context_failed', { requestId: options.requestId, error });
+    }
+  }
+
   let assistant: ConversationMessage | null = null;
   let partial = '';
   let usage: GenerationUsage | null = null;
@@ -408,6 +477,7 @@ export async function* streamAssistantReply(
         memoryContext,
         documentContext,
         conversationContext,
+        knowledgeContext,
       }),
       signal: options.signal,
       maxOutputTokens: getServerEnv().GEMINI_MAX_OUTPUT_TOKENS,

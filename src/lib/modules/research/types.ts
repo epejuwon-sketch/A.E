@@ -364,6 +364,17 @@ export interface ResearchReportRecord {
   createdAt: string;
 }
 
+export interface ResearchReportIndexEntry {
+  report: ResearchReportRecord;
+  project: ResearchProjectRecord;
+}
+
+export interface ResearchEvidenceIndexEntry {
+  evidence: ResearchEvidenceRecord;
+  project: ResearchProjectRecord;
+  source: ResearchSourceRecord | null;
+}
+
 export interface ResearchEventRecord {
   id: string;
   researchId: string;
@@ -808,6 +819,8 @@ export interface ResearchRepository {
   createReport(input: CreateReportRecordInput): Promise<ResearchReportRecord>;
   listReports(ownerId: string, researchId: string): Promise<ResearchReportRecord[]>;
   searchReports(ownerId: string, query: string, limit?: number): Promise<ResearchReportRecord[]>;
+  listRecentReports(ownerId: string, limit?: number): Promise<ResearchReportIndexEntry[]>;
+  listRecentEvidence(ownerId: string, limit?: number): Promise<ResearchEvidenceIndexEntry[]>;
   appendEvent(input: CreateEventRecordInput): Promise<ResearchEventRecord>;
   listEvents(ownerId: string, researchId: string, limit?: number): Promise<ResearchEventRecord[]>;
   createStages(

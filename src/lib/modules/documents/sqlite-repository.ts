@@ -6,8 +6,10 @@ import { getDatabase } from '@/lib/db';
 import { getServerEnv } from '@/lib/platform/env';
 import { ValidationError } from '@/lib/platform/errors';
 
-import { chunkDocumentText, extractDocumentText } from './extractor';
+import { chunkDocumentSections, extractDocumentText } from './extractor';
 import type {
+  DocumentChunk,
+  DocumentChunkIndexEntry,
   DocumentIndexingStatus,
   DocumentListResult,
   DocumentRecord,
@@ -70,6 +72,38 @@ function toDocument(row: DocumentRow): DocumentRecord {
     deletedAt: row.deleted_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+interface ChunkRow {
+  id: string;
+  owner_id: string;
+  document_id: string;
+  sequence: number;
+  content: string;
+  content_hash: string;
+  heading: string | null;
+  section_path: string | null;
+  char_start: number | null;
+  char_end: number | null;
+  metadata_json: string;
+  created_at: string;
+}
+
+function toChunk(row: ChunkRow): DocumentChunk {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    documentId: row.document_id,
+    sequence: row.sequence,
+    content: row.content,
+    contentHash: row.content_hash,
+    heading: row.heading,
+    sectionPath: row.section_path,
+    charStart: row.char_start,
+    charEnd: row.char_end,
+    metadata: parseJson(row.metadata_json),
+    createdAt: row.created_at,
   };
 }
 
@@ -218,7 +252,7 @@ export function createSqliteDocumentRepository(
         getServerEnv().DOCUMENT_MAX_BYTES,
       );
       const timestamp = now();
-      const chunks = extracted.ok ? chunkDocumentText(extracted.text) : [];
+      const sections = extracted.ok ? chunkDocumentSections(extracted.text) : [];
       const status: DocumentIndexingStatus = extracted.ok
         ? 'indexed'
         : extracted.code === 'unsupported_format'
@@ -239,24 +273,38 @@ export function createSqliteDocumentRepository(
           input.ownerId,
           document.id,
         );
-        for (const [index, content] of chunks.entries()) {
+        for (const [index, section] of sections.entries()) {
           db.prepare(
             `INSERT INTO document_chunks
-               (id, owner_id, document_id, sequence, content, content_hash, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          ).run(generateId(), input.ownerId, document.id, index, content, hash(content), timestamp);
+               (id, owner_id, document_id, sequence, content, content_hash, heading,
+                section_path, char_start, char_end, metadata_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            generateId(),
+            input.ownerId,
+            document.id,
+            index,
+            section.content,
+            hash(section.content),
+            section.heading,
+            section.sectionPath,
+            section.charStart,
+            section.charEnd,
+            JSON.stringify(section.metadata),
+            timestamp,
+          );
         }
         audit(
           input.ownerId,
           extracted.ok ? 'document.indexed' : 'document.indexing_failed',
-          { documentId: document.id, code: errorCode, chunks: chunks.length },
+          { documentId: document.id, code: errorCode, chunks: sections.length },
           timestamp,
         );
         db.exec('COMMIT');
         return {
           document,
           status: extracted.ok ? 'indexed' : status === 'unsupported' ? 'unsupported' : 'failed',
-          chunks: chunks.length,
+          chunks: sections.length,
           detail: extracted.detail,
         };
       } catch (error) {
@@ -353,30 +401,17 @@ export function createSqliteDocumentRepository(
       const rows = db
         .prepare(
           `SELECT
-             c.id AS chunk_id, c.owner_id AS chunk_owner_id,
-             c.document_id AS chunk_document_id, c.sequence AS chunk_sequence,
-             c.content AS chunk_content, c.content_hash AS chunk_content_hash,
-             c.created_at AS chunk_created_at, d.*
+             c.*, d.*
            FROM document_chunks c
            JOIN documents d ON d.id = c.document_id
            WHERE c.owner_id = ? AND d.owner_id = ? AND d.deleted_at IS NULL
              AND d.indexing_status = 'indexed'
            ORDER BY c.created_at DESC LIMIT 300`,
         )
-        .all(ownerId, ownerId) as unknown as Array<
-        DocumentRow & {
-          chunk_id: string;
-          chunk_owner_id: string;
-          chunk_document_id: string;
-          chunk_sequence: number;
-          chunk_content: string;
-          chunk_content_hash: string;
-          chunk_created_at: string;
-        }
-      >;
+        .all(ownerId, ownerId) as unknown as Array<DocumentRow & ChunkRow>;
       return rows
         .map((row) => {
-          const content = row.chunk_content.toLowerCase();
+          const content = row.content.toLowerCase();
           let score = 0;
           for (const term of queryTerms) if (content.includes(term)) score += 1;
           return { row, score };
@@ -386,17 +421,35 @@ export function createSqliteDocumentRepository(
         .slice(0, Math.min(20, Math.max(1, limit)))
         .map((entry) => ({
           document: toDocument(entry.row),
-          chunk: {
-            id: entry.row.chunk_id,
-            ownerId: entry.row.chunk_owner_id,
-            documentId: entry.row.chunk_document_id,
-            sequence: entry.row.chunk_sequence,
-            content: entry.row.chunk_content,
-            contentHash: entry.row.chunk_content_hash,
-            createdAt: entry.row.chunk_created_at,
-          },
+          chunk: toChunk(entry.row),
           score: entry.score,
         }));
+    },
+
+    async listChunks(ownerId, options = {}): Promise<DocumentChunkIndexEntry[]> {
+      const limit = Math.min(1_000, Math.max(1, options.limit ?? 500));
+      const rows = options.documentId
+        ? (db
+            .prepare(
+              `SELECT c.*, d.* FROM document_chunks c
+               JOIN documents d ON d.id = c.document_id
+               WHERE c.owner_id = ? AND d.owner_id = ? AND c.document_id = ?
+                 AND d.deleted_at IS NULL AND d.indexing_status = 'indexed'
+               ORDER BY c.sequence ASC LIMIT ?`,
+            )
+            .all(ownerId, ownerId, options.documentId, limit) as unknown as Array<
+            DocumentRow & ChunkRow
+          >)
+        : (db
+            .prepare(
+              `SELECT c.*, d.* FROM document_chunks c
+               JOIN documents d ON d.id = c.document_id
+               WHERE c.owner_id = ? AND d.owner_id = ?
+                 AND d.deleted_at IS NULL AND d.indexing_status = 'indexed'
+               ORDER BY d.updated_at DESC, c.sequence ASC LIMIT ?`,
+            )
+            .all(ownerId, ownerId, limit) as unknown as Array<DocumentRow & ChunkRow>);
+      return rows.map((row) => ({ document: toDocument(row), chunk: toChunk(row) }));
     },
 
     async removeLocalIndex(ownerId, documentId) {

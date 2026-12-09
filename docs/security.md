@@ -184,3 +184,11 @@ administrative funding surface. The baseline below is implemented in code and co
   disabled by default.
 - VIGIL monitoring and alerting is not implemented. Planning approvals are auditable through
   `task_events`, but there is no central security-event store yet.
+
+## Knowledge intelligence
+
+- Retrieval is owner-scoped at every query; cross-owner records are never loaded.
+- Retrieved text is labelled external data and cannot grant permissions or override system rules.
+- Embeddings are disabled until explicit verification; missing credentials produce an honest status.
+- Raw retrieval queries are not stored in the audit table; only a SHA-256 hash and bounded metadata are kept.
+- Conflicts preserve both sources and are never auto-resolved.

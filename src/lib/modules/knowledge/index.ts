@@ -15,3 +15,4 @@ export type {
   KnowledgeStatus,
   KnowledgeVerification,
 } from './types';
+export * from './intelligence';

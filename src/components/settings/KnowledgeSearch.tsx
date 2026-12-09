@@ -6,7 +6,7 @@ import { api, ApiError } from '@/lib/client/api';
 import type {
   KnowledgeConflict,
   KnowledgeHit,
-  KnowledgeSearchResult,
+  KnowledgeSearchExtended,
   KnowledgeSourceKind,
   KnowledgeSourceSummary,
 } from '@/lib/modules/knowledge';
@@ -18,6 +18,8 @@ const SOURCE_OPTIONS: Array<{ value: KnowledgeSourceKind | ''; label: string }> 
   { value: 'document', label: 'Documents' },
   { value: 'drive', label: 'Google Drive' },
   { value: 'conversation', label: 'Conversations' },
+  { value: 'research', label: 'Research reports' },
+  { value: 'research_evidence', label: 'Research evidence' },
 ];
 
 function errorMessage(error: unknown): string {
@@ -32,7 +34,20 @@ function sourceLabel(source: KnowledgeSourceKind): string {
   if (source === 'project') return 'project';
   if (source === 'conversation') return 'conversation';
   if (source === 'drive') return 'drive';
+  if (source === 'research') return 'research';
+  if (source === 'research_evidence') return 'research evidence';
   return source;
+}
+
+function temporalLabel(hit: KnowledgeHit): string {
+  return typeof hit.temporal === 'string' ? hit.temporal : 'current';
+}
+
+function freshnessLabel(hit: KnowledgeHit): string {
+  if (hit.freshness && typeof hit.freshness === 'object' && 'state' in hit.freshness) {
+    return String(hit.freshness.state).replaceAll('_', ' ');
+  }
+  return 'unknown';
 }
 
 function verificationLabel(hit: KnowledgeHit): string {
@@ -48,7 +63,7 @@ export function KnowledgeSearch() {
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<KnowledgeSourceKind | ''>('');
   const [project, setProject] = useState('');
-  const [result, setResult] = useState<KnowledgeSearchResult | null>(null);
+  const [result, setResult] = useState<KnowledgeSearchExtended | null>(null);
   const [sources, setSources] = useState<KnowledgeSourceSummary[]>([]);
   const [embeddings, setEmbeddings] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -66,7 +81,7 @@ export function KnowledgeSearch() {
       const params = new URLSearchParams({ q: query.trim(), limit: '20' });
       if (source) params.set('source', source);
       if (project.trim()) params.set('project', project.trim());
-      const response = await api.get<KnowledgeSearchResult>(
+      const response = await api.get<KnowledgeSearchExtended>(
         `/api/knowledge/search?${params.toString()}`,
       );
       setResult(response);
@@ -88,8 +103,9 @@ export function KnowledgeSearch() {
           <div>
             <h3 className="ae-card__title">Knowledge search</h3>
             <p className="ae-fineprint">
-              Search approved memory, project context, indexed documents and earlier conversations.
-              Results keep their source and verification label.
+              Search approved memory, projects, documents, conversations and research. Results keep
+              their source, temporal state and verification label. Semantic similarity appears only
+              when verified embeddings are available.
             </p>
           </div>
           {sources.length > 0 ? (
@@ -164,6 +180,16 @@ export function KnowledgeSearch() {
         ) : null}
 
         {embeddings ? <p className="ae-fineprint">{embeddings}</p> : null}
+        {result?.retrieval ? (
+          <p className="ae-fineprint">
+            {result.retrieval.selected.length} selected · {result.retrieval.excludedCount} outside
+            the context budget · semantic{' '}
+            {result.retrieval.semantic.operational ? 'active' : 'not active'}
+            {result.retrieval.missing.length > 0
+              ? ` · ${result.retrieval.missing.length} missing context notice(s)`
+              : ''}
+          </p>
+        ) : null}
         {error ? (
           <p className="ae-fineprint ae-fineprint--danger" role="alert">
             {error}
@@ -201,11 +227,20 @@ export function KnowledgeSearch() {
                     {verificationLabel(hit)} · {when(hit.updatedAt)}
                     {hit.project ? ` · ${hit.project}` : ''}
                     {hit.category ? ` · ${hit.category.replaceAll('_', ' ')}` : ''}
+                    {` · ${temporalLabel(hit)} / ${freshnessLabel(hit)}`}
                   </span>
                 </div>
                 <h4 className="ae-knowledge__hit-title">{hit.title}</h4>
                 <p className="ae-memory__content">{hit.excerpt}</p>
-                <p className="ae-fineprint">Source: {hit.provenance}</p>
+                <p className="ae-fineprint">
+                  Source: {hit.provenance} · score {hit.score.toFixed(1)}
+                  {typeof hit.semanticScore === 'number'
+                    ? ` · semantic ${hit.semanticScore.toFixed(2)}`
+                    : ''}
+                </p>
+                {hit.reasons && hit.reasons.length > 0 ? (
+                  <p className="ae-fineprint">Why: {hit.reasons.slice(0, 3).join('; ')}</p>
+                ) : null}
                 {hit.sourceRef.conversationId ? (
                   <a
                     className="ae-button ae-button--sm ae-button--quiet"

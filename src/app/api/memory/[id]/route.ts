@@ -7,6 +7,7 @@ import {
   MEMORY_CATEGORIES,
   MEMORY_DETAIL_CATEGORIES,
 } from '@/lib/modules/memory';
+import { getKnowledgeIntelligenceRepository } from '@/lib/modules/knowledge';
 import { NotFoundError, toPublicError } from '@/lib/platform/errors';
 import { assertSameOrigin, noStoreJson, readJsonBody, requestId } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
@@ -77,6 +78,16 @@ export async function DELETE(request: Request, context: RouteContext) {
     const { id: memoryId } = await context.params;
     const removed = await getMemoryService().remove(session.subject, memoryId);
     if (!removed) throw new NotFoundError('Memory not found.');
+    for (const kind of ['memory', 'project'] as const) {
+      try {
+        await getKnowledgeIntelligenceRepository().markEmbeddingStale(session.subject, {
+          kind,
+          id: memoryId,
+        });
+      } catch (error) {
+        logger.warn('memory.embedding_stale_failed', { requestId: id, error });
+      }
+    }
     return noStoreJson({ removed: true, requestId: id });
   } catch (error) {
     const { status, body } = toPublicError(error);

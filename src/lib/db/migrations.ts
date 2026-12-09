@@ -1334,6 +1334,184 @@ export const MIGRATIONS: readonly Migration[] = [
         ON research_source_relations (owner_id, research_id, relation);
     `,
   },
+
+  {
+    version: 13,
+    name: 'knowledge_intelligence',
+    sql: `
+      ALTER TABLE document_chunks ADD COLUMN heading TEXT;
+      ALTER TABLE document_chunks ADD COLUMN section_path TEXT;
+      ALTER TABLE document_chunks ADD COLUMN char_start INTEGER;
+      ALTER TABLE document_chunks ADD COLUMN char_end INTEGER;
+      ALTER TABLE document_chunks ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}';
+
+      CREATE TABLE knowledge_relationships (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        source_kind TEXT NOT NULL CHECK (source_kind IN (
+          'memory', 'project', 'document', 'drive', 'conversation', 'research', 'research_evidence'
+        )),
+        source_id TEXT NOT NULL,
+        target_kind TEXT NOT NULL CHECK (target_kind IN (
+          'memory', 'project', 'document', 'drive', 'conversation', 'research', 'research_evidence'
+        )),
+        target_id TEXT NOT NULL,
+        relationship_type TEXT NOT NULL CHECK (relationship_type IN (
+          'supports', 'contradicts', 'updates', 'supersedes', 'references',
+          'belongs_to_project', 'derived_from', 'related_to', 'depends_on',
+          'historical_version_of'
+        )),
+        provenance TEXT NOT NULL,
+        verification_state TEXT NOT NULL CHECK (verification_state IN (
+          'inferred', 'confirmed', 'rejected'
+        )),
+        evidence_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, source_kind, source_id, target_kind, target_id, relationship_type)
+      );
+
+      CREATE INDEX knowledge_relationships_source_idx
+        ON knowledge_relationships (owner_id, source_kind, source_id);
+      CREATE INDEX knowledge_relationships_target_idx
+        ON knowledge_relationships (owner_id, target_kind, target_id);
+      CREATE INDEX knowledge_relationships_type_idx
+        ON knowledge_relationships (owner_id, relationship_type);
+
+      CREATE TABLE knowledge_entities (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL CHECK (entity_type IN (
+          'project', 'organisation', 'product', 'person', 'document', 'research_topic',
+          'technology', 'funding_programme', 'concept'
+        )),
+        canonical_name TEXT NOT NULL,
+        normalized_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('provisional', 'confirmed', 'merged', 'rejected')),
+        attributes_json TEXT NOT NULL DEFAULT '{}',
+        provenance TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, entity_type, normalized_name)
+      );
+
+      CREATE INDEX knowledge_entities_owner_idx
+        ON knowledge_entities (owner_id, entity_type, status);
+      CREATE INDEX knowledge_entities_name_idx
+        ON knowledge_entities (owner_id, normalized_name);
+
+      CREATE TABLE knowledge_entity_aliases (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        entity_id TEXT NOT NULL REFERENCES knowledge_entities (id) ON DELETE CASCADE,
+        alias TEXT NOT NULL,
+        normalized_alias TEXT NOT NULL,
+        provenance TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, normalized_alias, entity_id)
+      );
+
+      CREATE INDEX knowledge_entity_aliases_lookup_idx
+        ON knowledge_entity_aliases (owner_id, normalized_alias);
+      CREATE INDEX knowledge_entity_aliases_entity_idx
+        ON knowledge_entity_aliases (owner_id, entity_id);
+
+      CREATE TABLE knowledge_entity_links (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        entity_id TEXT NOT NULL REFERENCES knowledge_entities (id) ON DELETE CASCADE,
+        source_kind TEXT NOT NULL CHECK (source_kind IN (
+          'memory', 'project', 'document', 'drive', 'conversation', 'research', 'research_evidence'
+        )),
+        source_id TEXT NOT NULL,
+        relationship TEXT NOT NULL CHECK (relationship IN ('mentions', 'about', 'belongs_to')),
+        provenance TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, entity_id, source_kind, source_id, relationship)
+      );
+
+      CREATE INDEX knowledge_entity_links_source_idx
+        ON knowledge_entity_links (owner_id, source_kind, source_id);
+      CREATE INDEX knowledge_entity_links_entity_idx
+        ON knowledge_entity_links (owner_id, entity_id);
+
+      CREATE TABLE knowledge_embeddings (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        source_kind TEXT NOT NULL CHECK (source_kind IN (
+          'memory', 'project', 'document', 'drive', 'conversation', 'research', 'research_evidence'
+        )),
+        source_id TEXT NOT NULL,
+        chunk_id TEXT,
+        model TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        dimensions INTEGER NOT NULL,
+        vector_json TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'ready', 'failed', 'stale')),
+        error_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE UNIQUE INDEX knowledge_embeddings_identity_idx
+        ON knowledge_embeddings (
+          owner_id, source_kind, source_id, COALESCE(chunk_id, ''), model
+        );
+      CREATE INDEX knowledge_embeddings_owner_idx
+        ON knowledge_embeddings (owner_id, model, status);
+
+      CREATE TABLE knowledge_conflicts (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        left_kind TEXT NOT NULL CHECK (left_kind IN (
+          'memory', 'project', 'document', 'drive', 'conversation', 'research', 'research_evidence'
+        )),
+        left_id TEXT NOT NULL,
+        right_kind TEXT NOT NULL CHECK (right_kind IN (
+          'memory', 'project', 'document', 'drive', 'conversation', 'research', 'research_evidence'
+        )),
+        right_id TEXT NOT NULL,
+        conflict_type TEXT NOT NULL CHECK (conflict_type IN (
+          'direct_contradiction', 'competing_value', 'different_period',
+          'different_definition', 'updated_information', 'unresolved_disagreement',
+          'apparent_missing_context'
+        )),
+        subject TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'resolved', 'dismissed')),
+        provenance TEXT NOT NULL,
+        evidence_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, left_kind, left_id, right_kind, right_id, conflict_type)
+      );
+
+      CREATE INDEX knowledge_conflicts_owner_idx
+        ON knowledge_conflicts (owner_id, status, conflict_type);
+      CREATE INDEX knowledge_conflicts_left_idx
+        ON knowledge_conflicts (owner_id, left_kind, left_id);
+
+      CREATE TABLE knowledge_retrieval_audit (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        conversation_id TEXT,
+        request_id TEXT,
+        query_hash TEXT NOT NULL,
+        query_length INTEGER NOT NULL,
+        strategy TEXT NOT NULL,
+        source_counts_json TEXT NOT NULL DEFAULT '{}',
+        result_count INTEGER NOT NULL,
+        context_chars INTEGER NOT NULL,
+        conflict_count INTEGER NOT NULL,
+        missing_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX knowledge_retrieval_audit_owner_idx
+        ON knowledge_retrieval_audit (owner_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

@@ -25,6 +25,13 @@ export interface CapabilityContext {
     searchVerified: boolean;
     searchAvailable: boolean;
   };
+  knowledge?: {
+    semanticState?:
+      'unconfigured' | 'configured_unverified' | 'connected' | 'degraded' | 'unavailable';
+    semanticOperational?: boolean;
+    relationshipsReady?: boolean;
+    contextReady?: boolean;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -92,6 +99,17 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     : context.research?.searchConfigured
       ? 'configured_unverified'
       : 'unavailable';
+  const knowledgeReady = context.knowledge?.contextReady ?? memoryReady;
+  const knowledgeGraphReady = context.knowledge?.relationshipsReady ?? memoryReady;
+  const semanticOperational = context.knowledge?.semanticOperational === true;
+  const semanticState = context.knowledge?.semanticState ?? 'unconfigured';
+  const semanticStatus: CapabilityStatus = semanticOperational
+    ? 'operational'
+    : semanticState === 'configured_unverified'
+      ? 'configured_unverified'
+      : semanticState === 'degraded'
+        ? 'configured_unverified'
+        : 'unavailable';
 
   return [
     {
@@ -1148,7 +1166,7 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       id: 'knowledge.search',
       name: 'Unified knowledge search',
       description:
-        'Owner-scoped lexical search across approved memory, project context, indexed documents and earlier conversations.',
+        'Owner-scoped hybrid retrieval across approved memory, projects, indexed documents, conversations and research. Exact, keyword and conceptual signals are ranked deterministically; semantic similarity is added only when verified embeddings are available.',
       status: memoryStatus,
       runnable: memoryReady,
       provider: 'internal',
@@ -1172,13 +1190,131 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       id: 'knowledge.embeddings',
       name: 'Semantic embeddings',
       description:
-        'No embedding model or vector store is configured. Retrieval is bounded lexical relevance only.',
-      status: 'unavailable',
-      runnable: false,
-      provider: 'internal',
-      requirements: ['Embedding provider and vector store (not configured)'],
-      evidence: ['tests/unit/knowledge-service.test.ts'],
+        'Gemini gemini-embedding-001 embeddings are implemented behind an explicit verification gate. Without a verified key, semantic retrieval is unavailable and A E does not label lexical matching as semantic.',
+      status: semanticStatus,
+      runnable: semanticOperational,
+      provider: 'gemini',
+      requirements: ['GEMINI_API_KEY', 'Explicit embedding verification'],
+      evidence: ['tests/unit/knowledge-embeddings.test.ts'],
       permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.hybrid_search',
+      name: 'Hybrid knowledge ranking',
+      description:
+        'Combines exact phrase, keyword, conceptual expansion, project, entity, importance, reliability and recency signals with deduplication and temporal filtering.',
+      status: memoryStatus,
+      runnable: memoryReady,
+      provider: 'internal',
+      requirements: ['Writable knowledge stores'],
+      evidence: ['tests/unit/knowledge-retrieval.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.contextual_retrieval',
+      name: 'Contextual retrieval',
+      description:
+        'Assembles a bounded, deduplicated context bundle with provenance, relevance labels, conflicts and missing-context notices.',
+      status: knowledgeReady ? 'operational' : 'unavailable',
+      runnable: knowledgeReady,
+      provider: 'internal',
+      requirements: ['Owner-scoped knowledge stores'],
+      evidence: ['tests/unit/knowledge-context.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.relationships',
+      name: 'Knowledge relationships',
+      description:
+        'Stores typed, owner-scoped relationships with provenance and an explicit inferred or confirmed verification state.',
+      status: knowledgeGraphReady ? 'operational' : 'unavailable',
+      runnable: knowledgeGraphReady,
+      provider: 'internal',
+      requirements: ['Knowledge schema v13'],
+      evidence: ['tests/unit/knowledge-relationships.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.entity_resolution',
+      name: 'Deterministic entity resolution',
+      description:
+        'Resolves exact normalised names and owner-confirmed aliases. Similar but non-identical names remain separate.',
+      status: knowledgeGraphReady ? 'operational' : 'unavailable',
+      runnable: knowledgeGraphReady,
+      provider: 'internal',
+      requirements: ['Knowledge schema v13'],
+      evidence: ['tests/unit/knowledge-entities.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.temporal_reasoning',
+      name: 'Temporal knowledge reasoning',
+      description:
+        'Labels current, historical, superseded, expired, planned and confirmed records without deleting history.',
+      status: knowledgeReady ? 'operational' : 'unavailable',
+      runnable: knowledgeReady,
+      provider: 'internal',
+      requirements: ['Owner-scoped records with timestamps'],
+      evidence: ['tests/unit/knowledge-temporal.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.conflict_detection',
+      name: 'Cross-source conflict detection',
+      description:
+        'Surfaces competing values, direct contradictions, different reporting periods and updated information while preserving both records.',
+      status: knowledgeReady ? 'operational' : 'unavailable',
+      runnable: knowledgeReady,
+      provider: 'internal',
+      requirements: ['Owner-scoped knowledge records'],
+      evidence: ['tests/unit/knowledge-conflicts.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.freshness_assessment',
+      name: 'Knowledge freshness assessment',
+      description:
+        'Derives freshness from recorded timestamps and verification state. It never invents a date or refreshes Drive automatically.',
+      status: knowledgeReady ? 'operational' : 'unavailable',
+      runnable: knowledgeReady,
+      provider: 'internal',
+      requirements: ['Recorded timestamps'],
+      evidence: ['tests/unit/knowledge-temporal.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.document_chunking',
+      name: 'Heading-aware document chunking',
+      description:
+        'Chunks text at heading, paragraph and line boundaries and preserves section paths and character offsets.',
+      status: documentsReady ? 'operational' : 'unavailable',
+      runnable: documentsReady,
+      provider: 'internal',
+      requirements: ['Document index'],
+      evidence: ['tests/unit/documents.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
+    },
+    {
+      id: 'knowledge.context_assembly',
+      name: 'Knowledge context assembly',
+      description:
+        'Builds provider-ready context within record, character and per-category budgets and records bounded retrieval metadata.',
+      status: knowledgeReady ? 'operational' : 'unavailable',
+      runnable: knowledgeReady,
+      provider: 'internal',
+      requirements: ['Owner-scoped knowledge stores'],
+      evidence: ['tests/unit/knowledge-context.test.ts', 'tests/unit/chat-memory.test.ts'],
+      permission: 'member',
+      module: 'knowledge',
     },
     {
       id: 'research.plan',

@@ -1,4 +1,4 @@
-export const AE_SYSTEM_INSTRUCTION_VERSION = '1.2.0';
+export const AE_SYSTEM_INSTRUCTION_VERSION = '1.3.0';
 
 /**
  * One central, versioned identity. Feature prompts must extend this text here
@@ -25,6 +25,7 @@ export function buildSystemInstruction(context?: {
   memoryContext?: string;
   documentContext?: string;
   conversationContext?: string;
+  knowledgeContext?: string;
 }): string {
   const sections = [
     AE_SYSTEM_INSTRUCTION,
@@ -33,5 +34,6 @@ export function buildSystemInstruction(context?: {
   if (context?.memoryContext?.trim()) sections.push(context.memoryContext.trim());
   if (context?.documentContext?.trim()) sections.push(context.documentContext.trim());
   if (context?.conversationContext?.trim()) sections.push(context.conversationContext.trim());
+  if (context?.knowledgeContext?.trim()) sections.push(context.knowledgeContext.trim());
   return sections.join('\n\n');
 }

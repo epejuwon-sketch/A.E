@@ -40,10 +40,12 @@ available.
 
 - Google Drive content download or indexing for PDF, DOCX, XLSX, PPTX or Google-native documents.
   Only an owner-selected UTF-8 text file is downloaded.
-- Embeddings or vector search. Ranking is deterministic lexical/importance/recency scoring.
+- Semantic embeddings are optional. Prompt 14 adds a verified Gemini embedding provider; without
+  explicit verification, retrieval remains deterministic lexical/conceptual scoring.
 - A scheduled Drive sync worker or scheduled memory cleanup. Both are owner-triggered calls.
 - Cross-device memory replication. The SQLite file is the source of truth.
-- A full semantic knowledge graph. Knowledge search is an aggregation layer, not a new store.
+- Full autonomous graph construction. Prompt 14 adds typed relationships and conservative entity
+  resolution, but does not infer a complete semantic graph.
 
 ## Retrieval policy
 
@@ -99,8 +101,8 @@ a newer status supersedes the previous one instead of overwriting it, so history
 
 Assistant conversation excerpts are labelled `assistant_unverified`; user excerpts are
 `user_stated`. A result never upgrades an assistant statement to project truth. The source registry
-reports Drive as blocked when OAuth is unconfigured and states that semantic embeddings are not
-operational.
+reports Drive as blocked when OAuth is unconfigured and reports semantic embeddings honestly:
+`unconfigured`, `configured_unverified`, `connected`, `degraded` or `unavailable`.
 
 ## Attachment lifecycle cleanup
 

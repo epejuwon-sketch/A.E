@@ -16,20 +16,25 @@ migration changed. A failed migration rolls back.
 
 ### Schema (version 3)
 
-| Table               | Purpose                                                                 |
-| ------------------- | ----------------------------------------------------------------------- |
-| `conversations`     | Owner, title, timestamps, `saved` flag, denormalised message count      |
-| `messages`          | Owner, conversation, role, content, status, sequence, provider metadata |
-|                     | plus input/output tokens, finish reason and safe error code             |
-| `sessions`          | Signed session id, subject, role, auth method, expiry and revocation    |
-| `memories`          | Owner, category, content, provenance, approval, retention, supersession |
-| `memory_revisions`  | Append-only correction history                                          |
-| `memory_audit`      | Create/update/delete/Drive connection audit events                      |
-| `documents`         | Local index metadata for uploads, Drive files and generated documents   |
-| `document_chunks`   | Bounded overlapping text chunks                                         |
-| `oauth_states`      | Hashed, single-use, owner-bound OAuth state                             |
-| `drive_connections` | Encrypted Google Drive token set and verification timestamps            |
-| `schema_migrations` | Applied version, name and checksum                                      |
+| Table                       | Purpose                                                                 |
+| --------------------------- | ----------------------------------------------------------------------- |
+| `conversations`             | Owner, title, timestamps, `saved` flag, denormalised message count      |
+| `messages`                  | Owner, conversation, role, content, status, sequence, provider metadata |
+|                             | plus input/output tokens, finish reason and safe error code             |
+| `sessions`                  | Signed session id, subject, role, auth method, expiry and revocation    |
+| `memories`                  | Owner, category, content, provenance, approval, retention, supersession |
+| `memory_revisions`          | Append-only correction history                                          |
+| `memory_audit`              | Create/update/delete/Drive connection audit events                      |
+| `documents`                 | Local index metadata for uploads, Drive files and generated documents   |
+| `document_chunks`           | Heading-aware chunks with section path, character offsets and metadata  |
+| `knowledge_relationships`   | Typed owner-scoped relationships with provenance and evidence           |
+| `knowledge_entities`        | Deterministic entities with aliases and linked records                  |
+| `knowledge_embeddings`      | Optional verified Gemini vectors with content hashes and status         |
+| `knowledge_conflicts`       | Persisted contradictions, changes and competing values                  |
+| `knowledge_retrieval_audit` | Query hash, strategy, source counts and context budget metadata         |
+| `oauth_states`              | Hashed, single-use, owner-bound OAuth state                             |
+| `drive_connections`         | Encrypted Google Drive token set and verification timestamps            |
+| `schema_migrations`         | Applied version, name and checksum                                      |
 
 Indexes cover owner recency, saved conversations, message order, session expiry, memory category and
 approval state, document recency and chunks. Foreign keys cascade from conversations to messages and

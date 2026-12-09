@@ -30,9 +30,13 @@ export async function createInternalSource(input: {
   env: Env;
 }): Promise<ResearchSourceRecord> {
   const { repository, project, questionId, hit, at, env } = input;
+  const researchKind =
+    hit.source === 'research' || hit.source === 'research_evidence'
+      ? 'research_report'
+      : hit.source;
   const assessment = assessSource({
     id: hit.id,
-    kind: hit.source,
+    kind: researchKind,
     url: hit.sourceRef.url ?? null,
     publisher: hit.provenance,
     publishedAt: hit.updatedAt,
@@ -47,7 +51,7 @@ export async function createInternalSource(input: {
     researchId: project.id,
     ownerId: project.ownerId,
     questionId,
-    kind: hit.source,
+    kind: researchKind,
     url: hit.sourceRef.url ?? null,
     canonicalUrl: hit.sourceRef.url ?? null,
     title: hit.title,

@@ -22,6 +22,7 @@ import type {
   ResearchCitationRecord,
   ResearchDetail,
   ResearchEventRecord,
+  ResearchEvidenceIndexEntry,
   ResearchEvidenceRecord,
   ResearchFindingAssessment,
   ResearchFindingRecord,
@@ -31,6 +32,7 @@ import type {
   ResearchProgress,
   ResearchProjectRecord,
   ResearchQuestion,
+  ResearchReportIndexEntry,
   ResearchReportRecord,
   ResearchRepository,
   ResearchScope,
@@ -1140,6 +1142,65 @@ export function createSqliteResearchRepository(): ResearchRepository {
         )
         .all(ownerId, term, Math.min(20, Math.max(1, limit))) as unknown as ReportRow[];
       return rows.map(toReport);
+    },
+
+    async listRecentReports(ownerId, limit = 20): Promise<ResearchReportIndexEntry[]> {
+      const rows = db()
+        .prepare(
+          `SELECT r.* FROM research_reports r
+           JOIN research_projects p ON p.id = r.research_id
+           WHERE r.owner_id = ? AND p.owner_id = ? AND p.deleted_at IS NULL
+           ORDER BY r.generated_at DESC LIMIT ?`,
+        )
+        .all(ownerId, ownerId, Math.min(50, Math.max(1, limit))) as unknown as ReportRow[];
+      const projects = new Map<string, ResearchProjectRecord>();
+      const result: ResearchReportIndexEntry[] = [];
+      for (const row of rows) {
+        let project = projects.get(row.research_id);
+        if (!project) {
+          const projectRow = db()
+            .prepare('SELECT * FROM research_projects WHERE id = ? AND owner_id = ?')
+            .get(row.research_id, ownerId) as ProjectRow | undefined;
+          if (!projectRow) continue;
+          project = toProject(projectRow);
+          projects.set(row.research_id, project);
+        }
+        result.push({ report: toReport(row), project });
+      }
+      return result;
+    },
+
+    async listRecentEvidence(ownerId, limit = 40): Promise<ResearchEvidenceIndexEntry[]> {
+      const rows = db()
+        .prepare(
+          `SELECT e.* FROM research_evidence e
+           JOIN research_projects p ON p.id = e.research_id
+           WHERE e.owner_id = ? AND p.owner_id = ? AND p.deleted_at IS NULL
+           ORDER BY e.created_at DESC LIMIT ?`,
+        )
+        .all(ownerId, ownerId, Math.min(100, Math.max(1, limit))) as unknown as EvidenceRow[];
+      const projects = new Map<string, ResearchProjectRecord>();
+      const result: ResearchEvidenceIndexEntry[] = [];
+      for (const row of rows) {
+        let project = projects.get(row.research_id);
+        if (!project) {
+          const projectRow = db()
+            .prepare('SELECT * FROM research_projects WHERE id = ? AND owner_id = ?')
+            .get(row.research_id, ownerId) as ProjectRow | undefined;
+          if (!projectRow) continue;
+          project = toProject(projectRow);
+          projects.set(row.research_id, project);
+        }
+        const sourceRow = db()
+          .prepare('SELECT * FROM research_sources WHERE id = ? AND owner_id = ?')
+          .get(row.source_id, ownerId) as SourceRow | undefined;
+        result.push({
+          evidence: toEvidence(row),
+          project,
+          source: sourceRow ? toSource(sourceRow) : null,
+        });
+      }
+      return result;
     },
 
     async appendEvent(input: CreateEventRecordInput) {

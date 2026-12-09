@@ -6,6 +6,7 @@ import { getDependencyInstaller } from '@/lib/modules/development/dependencies/i
 import { getServiceRuntime } from '@/lib/modules/development/services/docker-runtime';
 import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getKnowledgeIntelligenceService } from '@/lib/modules/knowledge';
 import { getResearchService } from '@/lib/modules/research';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
@@ -19,16 +20,25 @@ export async function GET(request: Request) {
 
   try {
     const session = await requireSession();
-    const [provider, storage, development, dependency, serviceRuntime, browser, research] =
-      await Promise.all([
-        getDefaultProvider().status(),
-        getConversationRepository().describe(),
-        getDevelopmentService().status(),
-        getDependencyInstaller().status(),
-        getServiceRuntime().status(),
-        getBrowserService().status(),
-        getResearchService().status(session.subject),
-      ]);
+    const [
+      provider,
+      storage,
+      development,
+      dependency,
+      serviceRuntime,
+      browser,
+      research,
+      knowledge,
+    ] = await Promise.all([
+      getDefaultProvider().status(),
+      getConversationRepository().describe(),
+      getDevelopmentService().status(),
+      getDependencyInstaller().status(),
+      getServiceRuntime().status(),
+      getBrowserService().status(),
+      getResearchService().status(session.subject),
+      getKnowledgeIntelligenceService().embeddingStatus(session.subject),
+    ]);
     return noStoreJson({
       capabilities: listCapabilities({
         provider,
@@ -46,6 +56,12 @@ export async function GET(request: Request) {
           searchConfigured: research.searchProvider.configured,
           searchVerified: research.searchProvider.verified,
           searchAvailable: research.searchProvider.available,
+        },
+        knowledge: {
+          semanticState: knowledge.state,
+          semanticOperational: knowledge.operational,
+          relationshipsReady: storage.state === 'ready',
+          contextReady: storage.state === 'ready',
         },
       }),
       requestId: id,

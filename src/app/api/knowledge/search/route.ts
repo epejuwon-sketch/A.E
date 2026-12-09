@@ -9,7 +9,15 @@ import { logger } from '@/lib/platform/logger';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const sourceSchema = z.enum(['memory', 'project', 'document', 'drive', 'conversation']);
+const sourceSchema = z.enum([
+  'memory',
+  'project',
+  'document',
+  'drive',
+  'conversation',
+  'research',
+  'research_evidence',
+]);
 
 export async function GET(request: Request) {
   const id = requestId(request);

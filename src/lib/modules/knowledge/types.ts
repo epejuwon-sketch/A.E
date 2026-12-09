@@ -1,6 +1,7 @@
 import type { DriveStatus } from '@/lib/modules/google-drive';
 
-export type KnowledgeSourceKind = 'memory' | 'project' | 'document' | 'drive' | 'conversation';
+export type KnowledgeSourceKind =
+  'memory' | 'project' | 'document' | 'drive' | 'conversation' | 'research' | 'research_evidence';
 
 export type KnowledgeVerification =
   | 'owner_stated'
@@ -8,7 +9,9 @@ export type KnowledgeVerification =
   | 'verified'
   | 'document'
   | 'assistant_unverified'
-  | 'metadata_only';
+  | 'metadata_only'
+  | 'research_report'
+  | 'research_evidence';
 
 export interface KnowledgeSourceRef {
   kind: KnowledgeSourceKind;
@@ -31,6 +34,12 @@ export interface KnowledgeHit {
   project?: string;
   category?: string;
   sourceRef: KnowledgeSourceRef;
+  signals?: Array<{ name: string; weight: number; detail: string }>;
+  reasons?: string[];
+  temporal?: string;
+  freshness?: unknown;
+  semanticScore?: number | null;
+  entities?: string[];
 }
 
 export interface KnowledgeConflict {
