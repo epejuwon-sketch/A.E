@@ -43,6 +43,37 @@ async function collect(iterable: AsyncIterable<ProviderStreamEvent>) {
   return events;
 }
 
+function matching(value: Record<string, unknown>): Record<string, unknown> {
+  return expect.objectContaining(value) as Record<string, unknown>;
+}
+
+function imageProvider(options: { generatedImages?: unknown[]; editGeneratedImages?: unknown[] }): {
+  instance: ReturnType<typeof createGeminiProvider>;
+  generateImages: ReturnType<typeof vi.fn>;
+  editImage: ReturnType<typeof vi.fn>;
+} {
+  const generateImages = vi.fn(() =>
+    Promise.resolve({ generatedImages: options.generatedImages ?? [] }),
+  );
+  const editImage = vi.fn(() =>
+    Promise.resolve({ generatedImages: options.editGeneratedImages ?? [] }),
+  );
+  const client = {
+    interactions: { create: vi.fn(() => Promise.resolve({ output_text: 'OK' })) },
+    models: { generateImages, editImage },
+  } as unknown as GeminiClient;
+  return {
+    instance: provider(client, {
+      imageModel: 'imagen-test',
+      imageEditModel: 'image-edit-test',
+      imageTimeoutMs: 500,
+      imageMaxOutputs: 2,
+    }),
+    generateImages,
+    editImage,
+  };
+}
+
 describe('Gemini provider adapter', () => {
   it('stays unconfigured without a key and never fakes a connection', async () => {
     const instance = createGeminiProvider({
@@ -211,5 +242,96 @@ describe('Gemini provider adapter', () => {
     await expect(
       instance.generate({ messages: [{ role: 'user', content: 'hello' }] }),
     ).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  it('returns real generated image bytes and verifies the image path only after an artifact', async () => {
+    const fake = imageProvider({
+      generatedImages: [
+        {
+          image: { imageBytes: 'aW1hZ2U=', mimeType: 'image/png' },
+          enhancedPrompt: 'A refined prompt',
+        },
+      ],
+    });
+    await fake.instance.verify();
+
+    const result = await fake.instance.generateImage!({
+      prompt: 'A silver horizon',
+      aspectRatio: '16:9',
+      numberOfImages: 4,
+    });
+
+    expect(result).toMatchObject({
+      provider: 'gemini',
+      model: 'imagen-test',
+      images: [
+        {
+          mimeType: 'image/png',
+          data: 'aW1hZ2U=',
+          revisedPrompt: 'A refined prompt',
+        },
+      ],
+    });
+    expect(fake.generateImages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'imagen-test',
+        prompt: 'A silver horizon',
+        config: matching({
+          numberOfImages: 2,
+          aspectRatio: '16:9',
+          includeRaiReason: true,
+        }),
+      }),
+    );
+
+    const image = (await fake.instance.status()).modalities?.find(
+      (entry) => entry.modality === 'image' && entry.direction === 'output',
+    );
+    expect(image).toMatchObject({ state: 'verified', available: true });
+  });
+
+  it('edits through the separately configured edit model without provider fallback', async () => {
+    const fake = imageProvider({
+      editGeneratedImages: [
+        {
+          image: { imageBytes: 'ZWRpdGVk', mimeType: 'image/jpeg' },
+        },
+      ],
+    });
+    await fake.instance.verify();
+
+    const result = await fake.instance.editImage!({
+      prompt: 'Warmer light',
+      source: { mimeType: 'image/png', data: 'c291cmNl' },
+      aspectRatio: '4:3',
+    });
+
+    expect(result.images[0]).toMatchObject({
+      mimeType: 'image/jpeg',
+      data: 'ZWRpdGVk',
+    });
+    expect(fake.editImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'image-edit-test',
+        prompt: 'Warmer light',
+        config: matching({ numberOfImages: 1, aspectRatio: '4:3' }),
+      }),
+    );
+  });
+
+  it('refuses to invent an image when the provider returns no usable artifact', async () => {
+    const fake = imageProvider({
+      generatedImages: [
+        {
+          image: { imageBytes: '', mimeType: 'image/png' },
+          raiFilteredReason: 'Safety policy',
+        },
+      ],
+    });
+    await fake.instance.verify();
+
+    await expect(
+      fake.instance.generateImage!({ prompt: 'Blocked', aspectRatio: '1:1' }),
+    ).rejects.toMatchObject({ code: 'blocked' });
   });
 });

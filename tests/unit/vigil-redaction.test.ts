@@ -75,4 +75,39 @@ describe('VIGIL evidence redaction', () => {
     expect(outbox?.evidence.accessToken).toBe('[redacted]');
     expect(outbox?.evidence.safe).toBe('kept');
   });
+
+  it('classifies multimodal security events without exposing prompts or bytes', () => {
+    const source = {
+      eventId: 'event-multimodal',
+      source: 'multimodal.service',
+      occurredAt: '2026-12-08T12:00:00.000Z',
+    };
+    const failed = normaliseOutboxEvent({
+      ...source,
+      topic: 'multimodal.image.failed',
+      payload: { conversationId: 'conversation-1', code: 'provider_rejected' },
+    });
+    expect(failed).toMatchObject({
+      category: 'api_security',
+      outcome: 'failure',
+      eventType: 'multimodal.image.failed',
+    });
+    expect(failed?.evidence).not.toHaveProperty('prompt');
+
+    const deleted = normaliseOutboxEvent({
+      ...source,
+      eventId: 'event-multimodal-delete',
+      topic: 'multimodal.asset.deleted',
+      payload: { assetId: 'asset-1' },
+    });
+    expect(deleted).toMatchObject({ category: 'administrative', outcome: 'info' });
+
+    const completed = normaliseOutboxEvent({
+      ...source,
+      eventId: 'event-multimodal-complete',
+      topic: 'multimodal.image.completed',
+      payload: { assetIds: ['asset-1'], provider: 'gemini' },
+    });
+    expect(completed).toMatchObject({ category: 'system', outcome: 'success' });
+  });
 });

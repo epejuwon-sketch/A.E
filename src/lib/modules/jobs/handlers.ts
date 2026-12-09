@@ -13,6 +13,8 @@ import { getNotificationService, type NotificationService } from '@/lib/modules/
 import { getPlanningService } from '@/lib/modules/planning';
 import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
+import { getMultimodalService } from '@/lib/modules/multimodal';
+import { analyseAttachment } from '@/lib/modules/attachments';
 import { getVigilService } from '@/lib/modules/vigil';
 import { getOutboxRepository, type OutboxRepository } from '@/lib/modules/waterflow';
 import { logger } from '@/lib/platform/logger';
@@ -48,6 +50,8 @@ export interface JobHandlerDependencies {
   browser?: ReturnType<typeof getBrowserService>;
   planning?: ReturnType<typeof getPlanningService>;
   vigil?: ReturnType<typeof getVigilService>;
+  multimodal?: ReturnType<typeof getMultimodalService>;
+  analyseAttachment?: typeof analyseAttachment;
   provider?: ReturnType<typeof getDefaultProvider>;
   outbox?: Pick<OutboxRepository, 'prune' | 'describe'>;
   ownerTimeZone?: () => Promise<string>;
@@ -55,6 +59,15 @@ export interface JobHandlerDependencies {
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function stringValue(value: unknown, fallback = ''): string {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
+}
+
+function positiveInteger(value: unknown, fallback = 1): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? Math.max(1, Math.trunc(parsed)) : fallback;
 }
 
 function block(title: string, lines: string[]): string {
@@ -244,6 +257,8 @@ export function createJobHandlers(
     browser: dependencies.browser ?? getBrowserService(),
     planning: dependencies.planning ?? getPlanningService(),
     vigil: dependencies.vigil ?? getVigilService(),
+    multimodal: dependencies.multimodal ?? getMultimodalService(),
+    analyseAttachment: dependencies.analyseAttachment ?? analyseAttachment,
     provider: dependencies.provider ?? getDefaultProvider(),
     outbox: dependencies.outbox ?? getOutboxRepository(),
     ...(dependencies.ownerTimeZone ? { ownerTimeZone: dependencies.ownerTimeZone } : {}),
@@ -1419,6 +1434,140 @@ export function createJobHandlers(
       jobType: 'vigil.response.disconnect_integration',
       async execute({ ownerId, job }) {
         return executeVigilResponse(ownerId, job, deps.vigil!);
+      },
+    },
+
+    {
+      jobType: 'multimodal.image.generate',
+      async execute({ ownerId, job, signal, reportProgress }) {
+        const payload = record(job.payload);
+        const conversationId =
+          job.conversationId ??
+          (typeof payload.conversationId === 'string' ? payload.conversationId : null);
+        const prompt = stringValue(payload.prompt);
+        if (!conversationId || !prompt) {
+          throw new JobExecutionError(
+            'invalid_payload',
+            'A conversation and prompt are required.',
+            false,
+          );
+        }
+        await reportProgress('Sending the image request to the configured provider.', {
+          stage: 'provider_request',
+        });
+        try {
+          const result = await deps.multimodal!.generateImage({
+            ownerId,
+            conversationId,
+            prompt,
+            aspectRatio: stringValue(payload.aspectRatio, '1:1'),
+            numberOfImages: positiveInteger(payload.numberOfImages),
+            generationJobId: job.id,
+            signal,
+          });
+          return {
+            status: 'completed',
+            summary: `Generated ${result.assets.length} image${result.assets.length === 1 ? '' : 's'} with ${result.model}.`,
+            output: {
+              provider: result.provider,
+              model: result.model,
+              assets: result.assets.map((entry) => entry.asset),
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            signal.aborted ? 'cancelled' : 'multimodal_image_failed',
+            error instanceof Error ? error.message : 'Image generation failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'multimodal.image.edit',
+      async execute({ ownerId, job, signal, reportProgress }) {
+        const payload = record(job.payload);
+        const conversationId =
+          job.conversationId ??
+          (typeof payload.conversationId === 'string' ? payload.conversationId : null);
+        if (!conversationId) {
+          throw new JobExecutionError('invalid_payload', 'A conversation is required.', false);
+        }
+        const sourceAttachmentId = stringValue(payload.sourceAttachmentId);
+        const prompt = stringValue(payload.prompt);
+        if (!sourceAttachmentId || !prompt) {
+          throw new JobExecutionError(
+            'invalid_payload',
+            'A source image attachment and prompt are required.',
+            false,
+          );
+        }
+        await reportProgress('Sending the edit request to the configured provider.', {
+          stage: 'provider_request',
+        });
+        try {
+          const result = await deps.multimodal!.editImage({
+            ownerId,
+            conversationId,
+            prompt,
+            aspectRatio: stringValue(payload.aspectRatio, '1:1'),
+            numberOfImages: 1,
+            sourceAttachmentId,
+            generationJobId: job.id,
+            signal,
+          });
+          return {
+            status: 'completed',
+            summary: `Created an edited image version with ${result.model}.`,
+            output: {
+              provider: result.provider,
+              model: result.model,
+              assets: result.assets.map((entry) => entry.asset),
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            signal.aborted ? 'cancelled' : 'multimodal_image_edit_failed',
+            error instanceof Error ? error.message : 'Image editing failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'multimodal.audio.transcribe',
+      async execute({ ownerId, job }) {
+        const payload = record(job.payload);
+        const attachmentId = stringValue(payload.attachmentId);
+        if (!attachmentId) {
+          throw new JobExecutionError('invalid_payload', 'An audio attachment is required.', false);
+        }
+        try {
+          const result = await deps.analyseAttachment!({
+            ownerId,
+            attachmentId,
+            mode: 'transcribe',
+          });
+          return {
+            status: 'completed',
+            summary: `Transcribed audio with ${result.model}.`,
+            output: {
+              attachmentId,
+              provider: result.provider,
+              model: result.model,
+              chars: result.text.length,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            'multimodal_transcription_failed',
+            error instanceof Error ? error.message : 'Audio transcription failed.',
+            false,
+          );
+        }
       },
     },
     {

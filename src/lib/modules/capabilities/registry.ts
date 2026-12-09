@@ -66,6 +66,15 @@ export interface CapabilityContext {
   skills?: {
     records?: SkillCapabilitySummary[];
   };
+  multimodal?: {
+    imageState: string;
+    imageConfigured: boolean;
+    imageAvailable: boolean;
+    imageVerified: boolean;
+    imageModel: string;
+    editModel: string | null;
+    storageReady: boolean;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -145,6 +154,21 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const knowledgeReady = context.knowledge?.contextReady ?? memoryReady;
   const knowledgeGraphReady = context.knowledge?.relationshipsReady ?? memoryReady;
   const semanticOperational = context.knowledge?.semanticOperational === true;
+  const multimodal = context.multimodal;
+  const imageGenerationStatus: CapabilityStatus = !multimodal?.imageConfigured
+    ? 'unavailable'
+    : multimodal.imageAvailable && multimodal.imageVerified
+      ? 'operational'
+      : 'configured_unverified';
+  const imageEditingStatus: CapabilityStatus = !multimodal?.editModel
+    ? 'unavailable'
+    : imageGenerationStatus;
+  const transcriptionStatus: CapabilityStatus =
+    multimodal?.storageReady && provider === 'operational'
+      ? 'operational'
+      : multimodal?.storageReady
+        ? 'configured_unverified'
+        : 'unavailable';
   const semanticState = context.knowledge?.semanticState ?? 'unconfigured';
   const semanticStatus: CapabilityStatus = semanticOperational
     ? 'operational'
@@ -2786,6 +2810,71 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
         approvalPolicy: operation.approvalRequired ? 'task' : 'none',
       };
     }),
+    {
+      id: 'multimodal.image_generation',
+      name: 'Image generation',
+      description:
+        'Generates real image bytes through the configured Google image model, then stores them as owner-scoped conversation assets with provenance.',
+      status: imageGenerationStatus,
+      runnable: imageGenerationStatus === 'operational',
+      provider: 'gemini',
+      requirements: [
+        'Verified Gemini text connection',
+        `Configured image model (${multimodal?.imageModel ?? 'GEMINI_IMAGE_MODEL'})`,
+        'A real image artifact to verify the image path',
+      ],
+      evidence: ['tests/unit/gemini-modalities.test.ts', 'tests/unit/multimodal-service.test.ts'],
+      permission: 'member',
+      module: 'multimodal',
+      inputSchema: 'Prompt, aspect ratio and 1–4 outputs',
+      outputSchema: 'Owner-scoped image asset with provider/model provenance',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'multimodal.image_editing',
+      name: 'Image editing',
+      description:
+        'Creates a new image version from an existing conversation image without overwriting the original.',
+      status: imageEditingStatus,
+      runnable: imageEditingStatus === 'operational',
+      provider: 'gemini',
+      requirements: [
+        'Verified Gemini text connection',
+        'Configured GEMINI_IMAGE_EDIT_MODEL',
+        'Owner-owned source image in the same conversation',
+      ],
+      evidence: ['tests/unit/multimodal-service.test.ts'],
+      permission: 'member',
+      module: 'multimodal',
+      inputSchema: 'Source attachment, edit prompt and aspect ratio',
+      outputSchema: 'New image asset version linked to its parent',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'multimodal.audio_transcription',
+      name: 'Audio transcription',
+      description:
+        'Transcribes owner-scoped audio through the verified Gemini provider. The transcript is editable before it becomes a message.',
+      status: transcriptionStatus,
+      runnable: transcriptionStatus === 'operational',
+      provider: 'gemini',
+      requirements: ['Verified Gemini connection', 'Writable attachment storage'],
+      evidence: ['tests/unit/attachment-analysis.test.ts', 'tests/unit/chat-multimodal.test.ts'],
+      permission: 'member',
+      module: 'multimodal',
+      inputSchema: 'Audio attachment under the configured duration and size limit',
+      outputSchema: 'Transcript stored on the attachment',
+      risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
     {
       id: 'notifications.email',
       name: 'Email notifications',

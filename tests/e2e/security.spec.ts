@@ -75,6 +75,15 @@ test('CARAVAN status requires the administrative role', async ({ request }) => {
   expect(body.error.code).toBe('forbidden');
 });
 
+test('multimodal and media APIs require an owner session', async ({ request }) => {
+  const status = await request.get('/api/multimodal/status');
+  expect(status.status()).toBe(401);
+  const media = await request.get('/api/media');
+  expect(media.status()).toBe(401);
+  const removed = await request.delete('/api/media/example');
+  expect(removed.status()).toBe(401);
+});
+
 test('the manifest and icons are served', async ({ request }) => {
   const manifest = await request.get('/manifest.webmanifest');
   expect(manifest.status()).toBe(200);

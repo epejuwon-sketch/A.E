@@ -32,6 +32,7 @@ const SECURITY_TOPIC_PREFIXES = [
   'planning.',
   'task.',
   'waterflow.',
+  'multimodal.',
 ];
 
 const EVENT_LABELS: Record<string, string> = {
@@ -65,6 +66,13 @@ const EVENT_LABELS: Record<string, string> = {
   'vigil.rate_limit.exceeded': 'Rate limit denied a request',
   'vigil.authorization.denied': 'Owner-only authorization was denied',
   'vigil.api.security_failed': 'Security-relevant API request was denied',
+  'multimodal.image.completed': 'Image generated through the configured provider',
+  'multimodal.image.edited': 'Image edited into a new version',
+  'multimodal.image.failed': 'Multimodal image operation failed',
+  'multimodal.attachment.rejected': 'Multimodal attachment was rejected',
+  'multimodal.audio.processing_failed': 'Audio processing failed',
+  'multimodal.transcription.failed': 'Audio transcription failed',
+  'multimodal.asset.deleted': 'Owner deleted a stored media asset',
 };
 
 function isCategory(value: unknown): value is SecurityEventCategory {
@@ -97,6 +105,7 @@ function sourceModuleFor(eventType: string): string {
   if (eventType.startsWith('development.')) return 'development';
   if (eventType.startsWith('browser.')) return 'browser';
   if (eventType.startsWith('planning.') || eventType.startsWith('task.')) return 'planning';
+  if (eventType.startsWith('multimodal.')) return 'multimodal';
   if (eventType.startsWith('vigil.')) return 'vigil';
   return eventType.split('.')[0] || 'system';
 }
@@ -285,7 +294,13 @@ export function normaliseOutboxEvent(row: OutboxEventSource): SecurityEvent | nu
           ? 'workspace'
           : row.topic.startsWith('planning.') || row.topic.startsWith('task.')
             ? 'approval'
-            : 'system',
+            : row.topic.startsWith('multimodal.')
+              ? row.topic.includes('failed') || row.topic.includes('rejected')
+                ? 'api_security'
+                : row.topic.includes('deleted')
+                  ? 'administrative'
+                  : 'system'
+              : 'system',
     severity: waterflowSeverity(row.topic, outcome),
     sourceModule: row.source || sourceModuleFor(row.topic),
     actor: actorFor(row.payload, 'system'),

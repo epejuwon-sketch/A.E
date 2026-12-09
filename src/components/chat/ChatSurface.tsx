@@ -78,6 +78,9 @@ export function ChatSurface({
           </span>
         </div>
         <div className="ae-inline">
+          <Link href="/media" className="ae-button ae-button--sm ae-button--quiet">
+            Media
+          </Link>
           <Link href="/research" className="ae-button ae-button--sm ae-button--quiet">
             Research
           </Link>

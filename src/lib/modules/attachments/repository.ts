@@ -601,6 +601,31 @@ export function createAttachmentRepository(options: AttachmentRepositoryOptions 
     return updated;
   }
 
+  async function rename(
+    ownerId: string,
+    id: string,
+    name: string,
+  ): Promise<AttachmentRecord | null> {
+    const record = find(ownerId, id);
+    if (!record) return null;
+    const next = name.trim().slice(0, 200);
+    if (next.length === 0) throw new ValidationError('The attachment name cannot be empty.');
+    db.prepare(
+      'UPDATE attachments SET original_name = ?, updated_at = ? WHERE id = ? AND owner_id = ?',
+    ).run(next, now(), id, ownerId);
+    return find(ownerId, id);
+  }
+
+  async function markReady(ownerId: string, id: string): Promise<AttachmentRecord | null> {
+    const record = find(ownerId, id);
+    if (!record) return null;
+    db.prepare(
+      `UPDATE attachments SET status = 'processed', updated_at = ?
+       WHERE id = ? AND owner_id = ?`,
+    ).run(now(), id, ownerId);
+    return find(ownerId, id);
+  }
+
   async function markProcessed(
     ownerId: string,
     id: string,
@@ -631,6 +656,8 @@ export function createAttachmentRepository(options: AttachmentRepositoryOptions 
     removeForConversation,
     cleanup,
     markProcessed,
+    markReady,
+    rename,
     recordAnalysis,
     root,
   };

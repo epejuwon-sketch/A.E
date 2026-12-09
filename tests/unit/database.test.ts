@@ -62,10 +62,33 @@ describe('migrations', () => {
     expect(vigil.name).toBe('vigil_incidents_anomalies_responses_and_security_evidence');
     expect(vigil.checksum).toBe(migrationChecksum(MIGRATIONS[18]!.sql));
 
+    const multimodal = db
+      .prepare('SELECT name, checksum FROM schema_migrations WHERE version = 20')
+      .get() as { name: string; checksum: string };
+    expect(multimodal.name).toBe('multimodal_image_assets_and_versions');
+    expect(multimodal.checksum).toBe(migrationChecksum(MIGRATIONS[19]!.sql));
+
     const vigilIndexes = (
       db.prepare("PRAGMA index_list('vigil_incidents')").all() as Array<{ name: string }>
     ).map((index) => index.name);
     expect(vigilIndexes).toContain('vigil_incidents_active_group_idx');
+
+    const multimodalIndexes = (
+      db.prepare("PRAGMA index_list('multimodal_asset_metadata')").all() as Array<{ name: string }>
+    ).map((index) => index.name);
+    expect(multimodalIndexes).toEqual(
+      expect.arrayContaining([
+        'multimodal_asset_owner_created_idx',
+        'multimodal_asset_parent_idx',
+        'multimodal_asset_root_idx',
+        'multimodal_asset_generation_output_idx',
+      ]),
+    );
+    expect(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get('multimodal_asset_metadata'),
+    ).toBeTruthy();
 
     const messageColumns = (
       db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>

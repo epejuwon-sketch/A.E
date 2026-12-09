@@ -112,3 +112,22 @@ test('an image attachment stays inside the viewport and keeps phone controls tap
   await page.getByRole('button', { name: 'Remove one-pixel.png' }).click();
   await expect(page.getByRole('img', { name: 'one-pixel.png' })).toHaveCount(0);
 });
+
+test('the media library and image studio fit the active viewport', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/media', { waitUntil: 'networkidle' });
+  await expect(page.getByRole('heading', { level: 1, name: 'Media' })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  const created = await page.request.post('/api/conversations', {
+    data: { title: uniqueLabel('Image studio viewport') },
+  });
+  expect(created.status()).toBe(201);
+  const { conversation } = (await created.json()) as { conversation: { id: string } };
+  await page.goto(`/chat/${conversation.id}`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Open image studio' }).click();
+  await expect(
+    page.getByText(/Image generation is|Image generation requires|Add GEMINI_API_KEY/),
+  ).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, RawReferenceImage } from '@google/genai';
 
 import { getServerEnv } from '@/lib/platform/env';
 import { logger } from '@/lib/platform/logger';
@@ -12,6 +12,9 @@ import type {
   GenerateRequest,
   GenerateResult,
   GenerationUsage,
+  ImageEditRequest,
+  ImageGenerationRequest,
+  ImageGenerationResult,
   IntelligenceProvider,
   ProviderConnectionState,
   ProviderFailure,
@@ -24,7 +27,7 @@ import type {
 const DISPLAY_NAME = 'Gemini';
 const VERIFY_PROMPT = 'Reply with the single word OK.';
 
-export type GeminiClient = Pick<GoogleGenAI, 'interactions'>;
+export type GeminiClient = Pick<GoogleGenAI, 'interactions' | 'models'>;
 
 export interface GeminiConfig {
   apiKey: string | null;
@@ -32,6 +35,10 @@ export interface GeminiConfig {
   baseUrl: string | null;
   timeoutMs: number;
   verifyTimeoutMs: number;
+  imageModel: string;
+  imageEditModel: string | null;
+  imageTimeoutMs: number;
+  imageMaxOutputs: number;
   maxOutputTokens: number;
   thinkingLevel: 'minimal' | 'low' | 'medium' | 'high';
 }
@@ -49,6 +56,7 @@ interface RuntimeState {
   lastVerifiedAt: string | null;
   lastFailure: ProviderFailure | null;
   keyFingerprint: string | null;
+  imageVerifiedAt: string | null;
 }
 
 function readConfig(): GeminiConfig {
@@ -59,6 +67,10 @@ function readConfig(): GeminiConfig {
     baseUrl: env.GEMINI_API_BASE_URL ?? null,
     timeoutMs: env.GEMINI_TIMEOUT_MS,
     verifyTimeoutMs: env.GEMINI_VERIFY_TIMEOUT_MS,
+    imageModel: env.GEMINI_IMAGE_MODEL,
+    imageEditModel: env.GEMINI_IMAGE_EDIT_MODEL ?? null,
+    imageTimeoutMs: env.GEMINI_IMAGE_TIMEOUT_MS,
+    imageMaxOutputs: env.GEMINI_IMAGE_MAX_OUTPUTS,
     maxOutputTokens: env.GEMINI_MAX_OUTPUT_TOKENS,
     thinkingLevel: env.GEMINI_THINKING_LEVEL,
   };
@@ -89,12 +101,21 @@ function readUsage(value: unknown): GenerationUsage | null {
 function buildModalities(
   state: ProviderConnectionState,
   configValue: GeminiConfig,
+  imageVerifiedAt: string | null,
 ): ProviderModalityStatus[] {
   const env = getServerEnv();
   const configured = Boolean(configValue.apiKey);
   const live = state === 'connected';
+  const imageConfigured = configured && Boolean(configValue.imageModel);
   const inputState = !configured ? 'implemented' : live ? 'connected' : 'configured';
   const outputState = !configured ? 'implemented' : live ? 'connected' : 'configured';
+  const imageOutputState: ProviderModalityStatus['state'] = !configured
+    ? 'implemented'
+    : !configValue.imageModel
+      ? 'blocked'
+      : imageVerifiedAt
+        ? 'verified'
+        : 'configured';
 
   return [
     {
@@ -174,6 +195,27 @@ function buildModalities(
       permissions: ['conversation attachment access'],
       limitations: [
         'Local text extraction is limited to UTF-8 text formats. PDF and Office files are sent as provider-native documents without local indexing.',
+      ],
+    },
+    {
+      modality: 'image',
+      direction: 'output',
+      state: imageOutputState,
+      providerSupported: true,
+      configured: imageConfigured,
+      available: live && imageConfigured,
+      formats: ['image/png', 'image/jpeg', 'image/webp'],
+      maxBytes: env.A_E_ATTACHMENT_MAX_IMAGE_BYTES,
+      maxDurationSeconds: null,
+      permissions: ['owner-only image generation'],
+      limitations: [
+        `Image generation uses ${configValue.imageModel || 'no configured image model'} through the Gemini API.`,
+        imageVerifiedAt
+          ? `Verified by a successful image artifact at ${imageVerifiedAt}.`
+          : 'Not live-verified until a real image artifact is produced.',
+        configValue.imageEditModel
+          ? `Image editing uses ${configValue.imageEditModel}.`
+          : 'Image editing requires GEMINI_IMAGE_EDIT_MODEL; no edit model is configured.',
       ],
     },
     {
@@ -266,6 +308,7 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
     lastVerifiedAt: null,
     lastFailure: null,
     keyFingerprint: null,
+    imageVerifiedAt: null,
   };
   let publishedState: ProviderConnectionState | null = null;
   let publishedAudioBlocked = false;
@@ -293,6 +336,7 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
         lastVerifiedAt: null,
         lastFailure: null,
         keyFingerprint: currentFingerprint,
+        imageVerifiedAt: null,
       };
       client = options.client ?? null;
     }
@@ -313,7 +357,7 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
       checkedAt: runtimeState.checkedAt,
       lastVerifiedAt: runtimeState.lastVerifiedAt,
       lastFailure: runtimeState.lastFailure,
-      modalities: buildModalities(state, configValue),
+      modalities: buildModalities(state, configValue, runtimeState.imageVerifiedAt),
     };
   }
 
@@ -629,5 +673,167 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
     return { text, provider: 'gemini', model: config().model, usage, finishReason };
   }
 
-  return { id: 'gemini', displayName: DISPLAY_NAME, status, verify, stream, generate };
+  function imageResult(
+    response: unknown,
+    current: GeminiConfig,
+    model: string,
+  ): ImageGenerationResult {
+    const record = isRecord(response) ? response : {};
+    const entries = Array.isArray(record.generatedImages)
+      ? (record.generatedImages as unknown[])
+      : [];
+    const images: ImageGenerationResult['images'] = [];
+    let filtered = 0;
+    for (const entry of entries) {
+      if (!isRecord(entry)) continue;
+      const image = isRecord(entry.image) ? entry.image : null;
+      const data = image && typeof image.imageBytes === 'string' ? image.imageBytes : '';
+      const mimeType = image && typeof image.mimeType === 'string' ? image.mimeType : '';
+      if (!data || !['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
+        if (typeof entry.raiFilteredReason === 'string' && entry.raiFilteredReason.trim()) {
+          filtered += 1;
+        }
+        continue;
+      }
+      images.push({
+        mimeType,
+        data,
+        revisedPrompt:
+          typeof entry.enhancedPrompt === 'string' && entry.enhancedPrompt.trim()
+            ? entry.enhancedPrompt.trim().slice(0, 4_000)
+            : null,
+        filteredReason:
+          typeof entry.raiFilteredReason === 'string' && entry.raiFilteredReason.trim()
+            ? entry.raiFilteredReason.trim().slice(0, 500)
+            : null,
+      });
+    }
+    if (images.length === 0) {
+      throw new IntelligenceProviderError('blocked', {
+        message:
+          filtered > 0
+            ? 'Gemini returned no image because its safety filter removed the result.'
+            : 'Gemini returned no image artifact.',
+      });
+    }
+    runtime = { ...runtime, imageVerifiedAt: now().toISOString() };
+    const verifiedStatus = buildStatus(current);
+    publish(verifiedStatus);
+    return { provider: 'gemini', model, images };
+  }
+
+  async function generateImage(request: ImageGenerationRequest): Promise<ImageGenerationResult> {
+    const current = config();
+    syncRuntime(current);
+    if (!current.apiKey) throw new IntelligenceProviderError('unconfigured');
+    if (runtime.state !== 'connected') {
+      throw new IntelligenceProviderError('unavailable', {
+        message: 'Verify the Gemini text connection before generating an image.',
+      });
+    }
+    if (!current.imageModel) {
+      throw new IntelligenceProviderError('invalid_model', {
+        message: 'No image generation model is configured. Set GEMINI_IMAGE_MODEL.',
+      });
+    }
+    const requested =
+      typeof request.numberOfImages === 'number' && Number.isFinite(request.numberOfImages)
+        ? Math.trunc(request.numberOfImages)
+        : 1;
+    const numberOfImages = Math.max(1, Math.min(current.imageMaxOutputs, requested));
+    try {
+      const response = await withTimeout(request.signal, current.imageTimeoutMs, (signal) => {
+        const models = getClient(current).models;
+        if (!models) {
+          throw new IntelligenceProviderError('unavailable', {
+            message: 'The Gemini SDK image client is unavailable.',
+          });
+        }
+        return models.generateImages({
+          model: current.imageModel,
+          prompt: request.prompt,
+          config: {
+            numberOfImages,
+            aspectRatio: request.aspectRatio ?? '1:1',
+            includeRaiReason: true,
+            abortSignal: signal,
+          },
+        });
+      });
+      return imageResult(response, current, current.imageModel);
+    } catch (caught) {
+      const error = mapSdkError(caught);
+      logger.warn('intelligence.image_generation_failed', {
+        provider: 'gemini',
+        code: error.code,
+        model: current.imageModel,
+      });
+      throw error;
+    }
+  }
+
+  async function editImage(request: ImageEditRequest): Promise<ImageGenerationResult> {
+    const current = config();
+    syncRuntime(current);
+    if (!current.apiKey) throw new IntelligenceProviderError('unconfigured');
+    if (runtime.state !== 'connected') {
+      throw new IntelligenceProviderError('unavailable', {
+        message: 'Verify the Gemini text connection before editing an image.',
+      });
+    }
+    if (!current.imageEditModel) {
+      throw new IntelligenceProviderError('invalid_model', {
+        message:
+          'Image editing is not configured. Set GEMINI_IMAGE_EDIT_MODEL to a model that supports editing.',
+      });
+    }
+    const imageEditModel = current.imageEditModel;
+    try {
+      const response = await withTimeout(request.signal, current.imageTimeoutMs, (signal) => {
+        const models = getClient(current).models;
+        if (!models) {
+          throw new IntelligenceProviderError('unavailable', {
+            message: 'The Gemini SDK image client is unavailable.',
+          });
+        }
+        const reference = new RawReferenceImage();
+        reference.referenceImage = {
+          imageBytes: request.source.data,
+          mimeType: request.source.mimeType,
+        };
+        reference.referenceId = 1;
+        return models.editImage({
+          model: imageEditModel,
+          prompt: request.prompt,
+          referenceImages: [reference],
+          config: {
+            numberOfImages: 1,
+            aspectRatio: request.aspectRatio ?? '1:1',
+            includeRaiReason: true,
+            abortSignal: signal,
+          },
+        });
+      });
+      return imageResult(response, current, imageEditModel);
+    } catch (caught) {
+      const error = mapSdkError(caught);
+      logger.warn('intelligence.image_edit_failed', {
+        provider: 'gemini',
+        code: error.code,
+        model: imageEditModel,
+      });
+      throw error;
+    }
+  }
+
+  return {
+    id: 'gemini',
+    displayName: DISPLAY_NAME,
+    status,
+    verify,
+    stream,
+    generate,
+    generateImage,
+    editImage,
+  };
 }

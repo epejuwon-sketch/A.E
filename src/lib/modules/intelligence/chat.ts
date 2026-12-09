@@ -230,6 +230,7 @@ export async function* streamAssistantReply(
         .at(-1);
       if (!previousUser) throw new ConflictError('The original message could not be found.');
       promptContent = previousUser.content;
+      userMessage = previousUser;
       effectiveAttachmentIds = previousUser.attachments?.map((attachment) => attachment.id) ?? [];
       attachmentParts = await loadAttachmentParts(effectiveAttachmentIds, true);
     } else {
@@ -435,14 +436,50 @@ export async function* streamAssistantReply(
     });
     if (context.length === 0) throw new ValidationError('There is no context to send.');
 
+    let imagePartCount = attachmentParts.filter((part) => part.type === 'image').length;
+    let historicalImageCount = 0;
     if (attachmentParts.length > 0) {
-      const lastUser = [...context].reverse().find((message) => message.role === 'user');
-      if (lastUser) lastUser.parts = attachmentParts;
+      const target =
+        (userMessage
+          ? context.find((message) => message.sourceMessageId === userMessage?.id)
+          : undefined) ?? [...context].reverse().find((message) => message.role === 'user');
+      if (target) target.parts = attachmentParts;
+    }
+
+    const maxImageParts = getServerEnv().A_E_MULTIMODAL_MAX_IMAGE_PARTS;
+    if (imagePartCount < maxImageParts) {
+      for (let index = context.length - 1; index >= 0; index -= 1) {
+        if (imagePartCount >= maxImageParts) break;
+        const providerMessage = context[index];
+        if (!providerMessage || providerMessage.role !== 'user') continue;
+        if (userMessage && providerMessage.sourceMessageId === userMessage.id) continue;
+        const source = current.messages.find(
+          (message) => message.id === providerMessage.sourceMessageId,
+        );
+        const images = (source?.attachments ?? []).filter((entry) => entry.kind === 'image');
+        if (images.length === 0) continue;
+        const remaining = maxImageParts - imagePartCount;
+        const selected = images.slice(-remaining);
+        const loaded = await attachmentRepository.providerParts(
+          options.ownerId,
+          selected.map((entry) => entry.id),
+          { maxImageParts: remaining },
+        );
+        const parts = loaded.map((entry) => entry.part).filter((part) => part.type === 'image');
+        if (parts.length === 0) continue;
+        providerMessage.parts = [...(providerMessage.parts ?? []), ...parts];
+        imagePartCount += parts.length;
+        historicalImageCount += parts.length;
+      }
+    }
+
+    if (attachmentParts.length > 0 || historicalImageCount > 0) {
       publish(bus, WATERFLOW_TOPICS.multimodalContextPrepared, {
         conversationId: options.conversationId,
         requestId: options.requestId,
         attachmentCount: effectiveAttachmentIds.length,
-        partCount: attachmentParts.length,
+        partCount: attachmentParts.length + historicalImageCount,
+        historicalImageCount,
       });
     }
 

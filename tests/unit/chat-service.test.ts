@@ -202,7 +202,7 @@ describe('streamed assistant replies', () => {
     );
 
     expect(captured).not.toBeNull();
-    expect(captured!.messages).toEqual([
+    expect(captured!.messages.map(({ role, content }) => ({ role, content }))).toEqual([
       { role: 'user', content: 'Earlier question' },
       { role: 'assistant', content: 'Earlier answer' },
       { role: 'user', content: 'New question' },

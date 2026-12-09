@@ -21,9 +21,15 @@ export {
   assertChatRateLimit,
   resetIntelligenceLimitsForTests,
 } from './limits';
+export { IMAGE_ASPECT_RATIOS } from './types';
 export type {
   GenerateRequest,
   GenerateResult,
+  ImageArtifact,
+  ImageAspectRatio,
+  ImageEditRequest,
+  ImageGenerationRequest,
+  ImageGenerationResult,
   GenerationUsage,
   IntelligenceProvider,
   ProviderConnectionState,

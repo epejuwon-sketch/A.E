@@ -2,8 +2,8 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 23
-(VIGIL security observability and governance)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 24
+(multimodal image generation, media versions, voice input/output and media library)**. Do not restart the project or replace completed work; build on it.
 
 ## Commands
 
@@ -52,7 +52,7 @@ npm run check:env
 ## Layout
 
 - `src/app/(app)/*` — five primary destinations: chat, integrations, history, settings, caravan;
-  owner consoles live beside them (`/jobs`, `/research`, `/skillforge`, `/vigil`).
+  owner consoles live beside them (`/jobs`, `/research`, `/skillforge`, `/vigil`, `/media`).
 - `src/app/api/*` — health, session, auth, conversations, intelligence, capabilities,
   memory, documents, plans, development, caravan status.
 - `src/app/(app)/chat/[id]` — conversation transcript.
@@ -65,13 +65,13 @@ npm run check:env
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 12)
+## Known state (Prompt 24)
 
 - Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
   `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
 - Verified Gemini streams Markdown replies over SSE. Stop, retry, partial recovery and idempotency
   are implemented. Unconfigured/unverified chat returns `409` and stores nothing.
-- Conversations, messages and sessions are durable in SQLite (schema v9), together with personal
+- Conversations, messages and sessions are durable in SQLite (schema v20), together with personal
   memory, revisions, audit, document chunks, OAuth state, encrypted Drive connections, plans,
   workspaces, file revisions, process records, browser workflows and conversation attachments.
 - Memory is owner-scoped and approval-gated. Only approved, unexpired, non-superseded records enter
@@ -230,3 +230,15 @@ npm run check:env
   fabricates provider or integration status. Keep `vigil/catalog.ts`, `jobs/vigil-jobs.ts`,
   capability/planning references and handlers in sync. The five primary navigation pages remain
   Chat, Integrations, History, Settings and CARAVAN; VIGIL requires the owner subject; the admin role alone is not a shortcut.
+
+- Multimodal (Prompt 24) lives in `src/lib/modules/multimodal`, with owner-only routes under
+  `/api/multimodal` and `/api/media`, the image studio in conversation chat and `/media` for the
+  library. Image generation/edit requests are durable jobs; only real provider bytes become
+  attachments. Editing creates a new version (`parentId`, stable `rootId`, incrementing `version`)
+  and never overwrites the source. `GEMINI_IMAGE_EDIT_MODEL` unset means editing is unavailable;
+  there is no fallback. Media mutations are owner-only and rate-limited; reads do not consume
+  mutation quota. Asset deletion is a soft delete with queued file removal and does not rewrite
+  conversation text. VIGIL consumes security-relevant multimodal Waterflow topics. Voice output is
+  browser/OS `SpeechSynthesis` only and must never be described as server-generated audio. Auto-play
+  is opt-in and preferences stay in browser storage. Transcription is explicit; a transcript is
+  inserted into the composer for review, never auto-sent. See `docs/multimodal.md`.

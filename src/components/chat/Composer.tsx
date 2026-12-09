@@ -154,6 +154,7 @@ export function Composer({
   const [recording, setRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [transcribingId, setTranscribingId] = useState<string | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const hydratedRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -233,6 +234,7 @@ export function Composer({
     const content = draft.trim();
     setPending(true);
     setError(null);
+    setVoiceNotice(null);
     try {
       await onSubmit(content, attachments.length > 0 ? attachments : undefined);
       setDraft('');
@@ -298,6 +300,7 @@ export function Composer({
   async function startRecording(): Promise<void> {
     if (recording || disabled || streaming || uploadingName) return;
     setError(null);
+    setVoiceNotice(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setError('Voice recording is not available in this browser.');
       return;
@@ -339,6 +342,9 @@ export function Composer({
           .then((uploaded) => {
             if (mountedRef.current) {
               setAttachments((current) => [...current, uploaded].slice(0, MAX_ATTACHMENTS));
+              setVoiceNotice(
+                'Recording attached. Transcribe it to edit the text, or send the audio as it is.',
+              );
             }
           })
           .catch((caught: unknown) => {
@@ -364,8 +370,12 @@ export function Composer({
           recorder.stop();
         }
       }, 250);
-    } catch {
-      setError('Microphone permission was not granted.');
+    } catch (caught) {
+      setError(
+        caught instanceof DOMException && caught.name === 'NotAllowedError'
+          ? 'Microphone permission was denied. Allow microphone access in the browser, then try again.'
+          : 'The microphone could not be started. Check that another app is not using it.',
+      );
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
       setRecording(false);
@@ -386,12 +396,17 @@ export function Composer({
 
   async function transcribe(attachment: AttachmentSummary): Promise<void> {
     setError(null);
+    setVoiceNotice(null);
     setTranscribingId(attachment.id);
     try {
       const result = await api.post<{ text: string }>(`/api/attachments/${attachment.id}/analyse`, {
         mode: 'transcribe',
       });
+      if (result.text.trim().length === 0) {
+        throw new Error('The provider returned an empty transcript. Nothing was inserted.');
+      }
       setDraft(draft.trim() ? `${draft.trim()}\n${result.text}` : result.text);
+      setVoiceNotice('Transcription ready. Review and edit it before sending.');
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : 'The recording could not be transcribed.',
@@ -429,7 +444,7 @@ export function Composer({
                     type="button"
                     className="ae-attachment__action"
                     onClick={() => void transcribe(attachment)}
-                    disabled={transcribingId !== null || streaming}
+                    disabled={transcribingId !== null || streaming || disabled}
                   >
                     {transcribingId === attachment.id ? 'Transcribing…' : 'Transcribe'}
                   </button>
@@ -598,15 +613,23 @@ export function Composer({
       </form>
       <div className="ae-composer__meta">
         <span className="ae-composer__notice" id="ae-composer-status" aria-live="polite">
-          {streaming
-            ? 'Gemini is replying…'
-            : planPending
-              ? 'Planning…'
-              : pending
-                ? 'Sending…'
-                : uploadingName
-                  ? 'Uploading attachment…'
-                  : (error ?? status)}
+          {error
+            ? error
+            : voiceNotice
+              ? voiceNotice
+              : streaming
+                ? 'Gemini is replying…'
+                : planPending
+                  ? 'Planning…'
+                  : pending
+                    ? 'Sending…'
+                    : uploadingName
+                      ? 'Uploading attachment…'
+                      : recording
+                        ? 'Recording audio locally…'
+                        : transcribingId
+                          ? 'Transcribing audio with Gemini…'
+                          : status}
         </span>
         <span className="ae-composer__hint">
           {streaming ? (

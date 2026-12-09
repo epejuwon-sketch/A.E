@@ -7,6 +7,7 @@ import { MemoryManager } from '@/components/settings/MemoryManager';
 import { WorkspaceManager } from '@/components/settings/WorkspaceManager';
 import { BrowserAutomationPanel } from '@/components/settings/BrowserAutomationPanel';
 import { MotionPreference } from '@/components/settings/MotionPreference';
+import { VoicePreferencesPanel } from '@/components/settings/VoicePreferencesPanel';
 import { ProviderVerification } from '@/components/settings/ProviderVerification';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -42,6 +43,7 @@ import type { DevelopmentStatus } from '@/lib/modules/development/types';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getMultimodalService, type MultimodalStatus } from '@/lib/modules/multimodal';
 import { getEnvStatus } from '@/lib/platform/env';
 import { APP_VERSION } from '@/lib/version';
 
@@ -82,6 +84,14 @@ export default async function SettingsPage() {
   ]);
   const env = getEnvStatus();
   const caravan = readCaravanLinkStatus();
+  let multimodal: MultimodalStatus | null = null;
+  if (auth.session) {
+    try {
+      multimodal = await getMultimodalService().status(auth.session.subject);
+    } catch {
+      // Multimodal settings remain explicit about an unavailable inspection.
+    }
+  }
   let memories: MemoryRecord[] = [];
   let memoryTotal = 0;
   let documents: DocumentRecord[] = [];
@@ -215,6 +225,19 @@ export default async function SettingsPage() {
     ...(personalContext ? { personal: personalContext } : {}),
     ...(cloudContext ? { cloud: cloudContext } : {}),
     ...(digitalContext ? { digital: digitalContext } : {}),
+    ...(multimodal
+      ? {
+          multimodal: {
+            imageState: multimodal.imageGeneration.state,
+            imageConfigured: multimodal.imageGeneration.configured,
+            imageAvailable: multimodal.imageGeneration.available,
+            imageVerified: multimodal.imageGeneration.state === 'verified',
+            imageModel: multimodal.imageGeneration.model,
+            editModel: multimodal.imageGeneration.editModel,
+            storageReady: storage.state === 'ready',
+          },
+        }
+      : {}),
     ...(skills
       ? {
           skills: {
@@ -313,6 +336,61 @@ export default async function SettingsPage() {
           <p className="ae-fineprint" style={{ marginTop: 'var(--ae-space-3)' }}>
             Only provider configured. There is no silent fallback to another provider.
           </p>
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-multimodal">
+          <h2 className="ae-section__title" id="settings-multimodal">
+            Voice and media
+          </h2>
+          <div className="ae-card ae-card--flush">
+            <div className="ae-rows">
+              <Row label="Image generation">
+                <span className="ae-inline">
+                  <StatusPill
+                    tone={
+                      multimodal?.imageGeneration.available
+                        ? multimodal.imageGeneration.state === 'verified'
+                          ? 'positive'
+                          : 'warning'
+                        : 'neutral'
+                    }
+                  >
+                    {multimodal?.imageGeneration.state.replaceAll('_', ' ') ?? 'unavailable'}
+                  </StatusPill>
+                  <span className="ae-fineprint">
+                    {multimodal?.imageGeneration.detail ??
+                      'Multimodal status could not be inspected.'}
+                  </span>
+                </span>
+              </Row>
+              <Row label="Image model" mono>
+                {multimodal?.imageGeneration.model ?? 'GEMINI_IMAGE_MODEL'}
+              </Row>
+              <Row label="Image editing" mono>
+                {multimodal?.imageGeneration.editModel ?? 'GEMINI_IMAGE_EDIT_MODEL is not set'}
+              </Row>
+              <Row label="Stored media">
+                <span className="ae-inline">
+                  <span>
+                    {multimodal?.media.images ?? 0} images, {multimodal?.media.audio ?? 0} audio,{' '}
+                    {multimodal?.media.documents ?? 0} documents
+                  </span>
+                  <Link href="/media" className="ae-button ae-button--sm ae-button--quiet">
+                    Open media library
+                  </Link>
+                </span>
+              </Row>
+              <Row label="Voice output">
+                <span className="ae-fineprint">
+                  Browser SpeechSynthesis only. No server speech model or fabricated audio file is
+                  used.
+                </span>
+              </Row>
+            </div>
+          </div>
+          <div style={{ marginTop: 'var(--ae-space-4)' }}>
+            <VoicePreferencesPanel />
+          </div>
         </section>
 
         <section className="ae-section" aria-labelledby="settings-research">

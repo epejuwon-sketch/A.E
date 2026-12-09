@@ -50,5 +50,6 @@ export function buildConversationContext(
   return selected.reverse().map((message) => ({
     role: message.role === 'assistant' ? 'assistant' : 'user',
     content: message.content,
+    sourceMessageId: message.id,
   }));
 }

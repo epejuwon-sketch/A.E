@@ -36,9 +36,9 @@ describe('conversation context builder', () => {
     );
 
     expect(context).toEqual([
-      { role: 'user', content: 'First' },
-      { role: 'assistant', content: 'First reply' },
-      { role: 'user', content: 'Second' },
+      { role: 'user', content: 'First', sourceMessageId: '1' },
+      { role: 'assistant', content: 'First reply', sourceMessageId: '2' },
+      { role: 'user', content: 'Second', sourceMessageId: '3' },
     ]);
   });
 
@@ -57,8 +57,8 @@ describe('conversation context builder', () => {
     );
 
     expect(context).toEqual([
-      { role: 'user', content: 'Keep' },
-      { role: 'user', content: 'Latest' },
+      { role: 'user', content: 'Keep', sourceMessageId: '1' },
+      { role: 'user', content: 'Latest', sourceMessageId: '7' },
     ]);
   });
 
@@ -73,8 +73,8 @@ describe('conversation context builder', () => {
     );
 
     expect(context).toEqual([
-      { role: 'assistant', content: 'b'.repeat(40) },
-      { role: 'user', content: 'latest' },
+      { role: 'assistant', content: 'b'.repeat(40), sourceMessageId: '2' },
+      { role: 'user', content: 'latest', sourceMessageId: '3' },
     ]);
   });
 

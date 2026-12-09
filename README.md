@@ -8,11 +8,11 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–22 of 30: the completed core foundation and post-core feature expansion**, including durable
+This repository contains **Prompts 01–24 of 30: the completed core foundation and post-core feature expansion**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
 automation, multimodal attachments, research and investigations, contextual knowledge
-intelligence, the owner account experience, the unified Google ecosystem integration hub, and controlled Skillforge capability development. The interface,
+intelligence, the owner account experience, the unified Google ecosystem integration hub, controlled Skillforge capability development, VIGIL security observability, and real multimodal image generation, image versioning and browser voice playback. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -41,9 +41,10 @@ and the interface never claims a connection until a live verification succeeds.
 | Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                                                                                                 |
 | Multimodal attachments                                               | Owner-scoped image, audio and document uploads; validated signatures and bounded provider parts                                                             |
 | Image understanding                                                  | Gemini image input through the verified provider; bounded to two image parts per request                                                                    |
-| Voice input and transcription                                        | Explicit microphone recording, owner-only audio storage and Gemini transcription; speech output remains unavailable                                         |
+| Voice input and transcription                                        | Explicit microphone recording, owner-only audio storage and Gemini transcription; editable transcript before send                                           |
 | Browser visual analysis                                              | Screenshot capture, owner-only attachment storage and Gemini observations; no direct file edits                                                             |
-| Voice output, image generation                                       | Catalogued as planned, not implemented                                                                                                                      |
+| Image generation and editing                                         | Real provider output through durable jobs; provenance, versions and an owner-only media library                                                             |
+| Voice output                                                         | Browser/OS SpeechSynthesis only; no server speech model or fabricated audio file                                                                            |
 | CARAVAN                                                              | Admin-gated route and API client; no database access; live CARAVAN check not performed                                                                      |
 | Waterflow                                                            | In-process typed event bus implemented and tested; durable transport is later                                                                               |
 | SKILLFORGE                                                           | Owner-only skill manifests, gap discovery, validation, exact approvals, bounded runtime and audit history                                                   |
@@ -111,10 +112,11 @@ Rationale is recorded in [`docs/adr/0001-technology-stack.md`](docs/adr/0001-tec
 ```
 src/
 ├─ app/                    Routes, layouts, API handlers, global styles
-│  ├─ (app)/               Shell: chat, chat/[id], integrations, history, settings, caravan
+│  ├─ (app)/               Shell: chat, chat/[id], integrations, history, settings, caravan,
+│  │                       media and owner consoles
 │  └─ api/                 health, session, auth/*, conversations/*, intelligence/*,
 │                          memory/*, documents/*, plans/*, development/*, google-drive/*,
-│                          capabilities, caravan/status
+│                          multimodal/*, media/*, capabilities, caravan/status
 ├─ components/             Shell navigation, chat surface, settings controls, UI primitives
 ├─ design/                 Design tokens and component styles
 ├─ lib/
@@ -132,6 +134,7 @@ src/
 │  │  ├─ documents/        Local text extraction, chunking and document index
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ knowledge/        Unified owner-scoped knowledge search and source registry
+│  │  ├─ multimodal/       Image generation/editing orchestration, versions and media queries
 │  ├─ research/         Research planning, safe retrieval, evidence, sources and reports
 │  │  ├─ tools/            Tool contract, registry, system.status tool
 │  │  ├─ integrations/     Integration catalog
@@ -151,6 +154,7 @@ Google Cloud, Firebase, IAM/billing reads and approved Cloud mutations: [`docs/g
 YouTube, GA4, Search Console, Ads, Maps, reports and approved digital mutations: [`docs/google-digital.md`](docs/google-digital.md).
 Skill manifests, gap discovery, controlled creation, validation, approvals and bounded execution: [`docs/skillforge.md`](docs/skillforge.md).
 Security evidence, detections, incidents, permission inventory, dependency audit, governed responses and retention: [`docs/vigil.md`](docs/vigil.md).
+Image generation, versions, media library, voice playback and multimodal privacy: [`docs/multimodal.md`](docs/multimodal.md).
 
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).

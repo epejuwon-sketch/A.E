@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { SignInPanel } from '@/components/auth/SignInPanel';
 import { HistoryList } from '@/components/history/HistoryList';
@@ -38,9 +39,14 @@ export default async function HistoryPage() {
           eyebrow="Memory"
           title="History"
           aside={
-            <StatusPill tone={status.state === 'ready' ? 'positive' : 'warning'}>
-              {status.state === 'ready' ? 'Durable storage' : status.state}
-            </StatusPill>
+            <span className="ae-inline">
+              <StatusPill tone={status.state === 'ready' ? 'positive' : 'warning'}>
+                {status.state === 'ready' ? 'Durable storage' : status.state}
+              </StatusPill>
+              <Link href="/media" className="ae-button ae-button--sm ae-button--quiet">
+                Media library
+              </Link>
+            </span>
           }
         >
           Every conversation is stored in the local SQLite database under your session. Save the

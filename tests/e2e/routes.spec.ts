@@ -6,6 +6,7 @@ const routes = [
   { path: '/history', title: /History/ },
   { path: '/settings', title: /Settings/ },
   { path: '/caravan', title: /CARAVAN/ },
+  { path: '/media', title: /Media/ },
   { path: '/vigil', title: /VIGIL/ },
 ];
 

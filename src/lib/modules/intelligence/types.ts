@@ -93,6 +93,8 @@ export interface ProviderMessage {
   content: string;
   /** Optional binary content. `content` remains the human-readable text part. */
   parts?: ProviderContentPart[];
+  /** Internal correlation only; never sent as a provider field. */
+  sourceMessageId?: string;
 }
 
 export interface GenerationUsage {
@@ -107,6 +109,38 @@ export interface GenerateRequest {
   systemInstruction?: string;
   signal?: AbortSignal;
   maxOutputTokens?: number;
+}
+
+export const IMAGE_ASPECT_RATIOS = ['1:1', '3:4', '4:3', '9:16', '16:9'] as const;
+
+export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIOS)[number];
+
+export interface ImageGenerationRequest {
+  prompt: string;
+  aspectRatio?: ImageAspectRatio;
+  numberOfImages?: number;
+  signal?: AbortSignal;
+}
+
+export interface ImageEditRequest {
+  prompt: string;
+  source: { mimeType: string; data: string };
+  aspectRatio?: ImageAspectRatio;
+  signal?: AbortSignal;
+}
+
+export interface ImageArtifact {
+  mimeType: string;
+  /** Base64-encoded image bytes returned by the provider. */
+  data: string;
+  revisedPrompt: string | null;
+  filteredReason: string | null;
+}
+
+export interface ImageGenerationResult {
+  provider: ProviderId;
+  model: string;
+  images: ImageArtifact[];
 }
 
 export type ProviderStreamEvent =
@@ -137,4 +171,8 @@ export interface IntelligenceProvider {
   stream(request: GenerateRequest): AsyncIterable<ProviderStreamEvent>;
   /** Convenience non-streaming path built on the same adapter. */
   generate(request: GenerateRequest): Promise<GenerateResult>;
+  /** Optional image output capability. Absence means the provider cannot generate images. */
+  generateImage?(request: ImageGenerationRequest): Promise<ImageGenerationResult>;
+  /** Optional image editing capability. Absence means editing is unsupported. */
+  editImage?(request: ImageEditRequest): Promise<ImageGenerationResult>;
 }

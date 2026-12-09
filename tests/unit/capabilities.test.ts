@@ -75,6 +75,78 @@ describe('capability registry', () => {
     }
   });
 
+  it('reports image generation and editing honestly until an artifact verifies them', () => {
+    const unverified = listCapabilities({
+      provider: status(),
+      storageReady: true,
+      multimodal: {
+        imageState: 'configured',
+        imageConfigured: true,
+        imageAvailable: true,
+        imageVerified: false,
+        imageModel: 'imagen-test',
+        editModel: null,
+        storageReady: true,
+      },
+    });
+    expect(byId(unverified, 'multimodal.image_generation')).toMatchObject({
+      status: 'configured_unverified',
+      runnable: false,
+    });
+    expect(byId(unverified, 'multimodal.image_editing')).toMatchObject({
+      status: 'unavailable',
+      runnable: false,
+    });
+    expect(byId(unverified, 'multimodal.audio_transcription')).toMatchObject({
+      status: 'operational',
+      runnable: true,
+    });
+
+    const verified = listCapabilities({
+      provider: status(),
+      storageReady: true,
+      multimodal: {
+        imageState: 'verified',
+        imageConfigured: true,
+        imageAvailable: true,
+        imageVerified: true,
+        imageModel: 'imagen-test',
+        editModel: 'image-edit-test',
+        storageReady: true,
+      },
+    });
+    expect(byId(verified, 'multimodal.image_generation')).toMatchObject({
+      status: 'operational',
+      runnable: true,
+    });
+    expect(byId(verified, 'multimodal.image_editing')).toMatchObject({
+      status: 'operational',
+      runnable: true,
+    });
+
+    const offline = listCapabilities({
+      provider: status({ state: 'unavailable', verified: false, usable: false }),
+      storageReady: true,
+      multimodal: {
+        imageState: 'verified',
+        imageConfigured: true,
+        imageAvailable: false,
+        imageVerified: true,
+        imageModel: 'imagen-test',
+        editModel: 'image-edit-test',
+        storageReady: true,
+      },
+    });
+    expect(byId(offline, 'multimodal.image_generation')).toMatchObject({
+      status: 'configured_unverified',
+      runnable: false,
+    });
+    expect(byId(offline, 'multimodal.image_editing')).toMatchObject({
+      status: 'configured_unverified',
+      runnable: false,
+    });
+  });
+
   it('reports configuration, runtime and limitations without overstating availability', () => {
     const capabilities = listCapabilities({
       provider: status({ state: 'configured_unverified', verified: false, usable: false }),

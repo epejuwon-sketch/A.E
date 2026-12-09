@@ -2178,6 +2178,40 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 20,
+    name: 'multimodal_image_assets_and_versions',
+    sql: `
+      CREATE TABLE multimodal_asset_metadata (
+        attachment_id TEXT PRIMARY KEY REFERENCES attachments (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        origin TEXT NOT NULL CHECK (origin IN ('upload', 'generated', 'edited', 'audio_output')),
+        provider TEXT,
+        model TEXT,
+        prompt TEXT,
+        aspect_ratio TEXT,
+        parent_attachment_id TEXT,
+        root_attachment_id TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+        generation_job_id TEXT,
+        generation_output_index INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL CHECK (status IN ('ready', 'deleted')),
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX multimodal_asset_owner_created_idx
+        ON multimodal_asset_metadata (owner_id, created_at DESC);
+      CREATE INDEX multimodal_asset_parent_idx
+        ON multimodal_asset_metadata (owner_id, parent_attachment_id);
+      CREATE INDEX multimodal_asset_root_idx
+        ON multimodal_asset_metadata (owner_id, root_attachment_id, version ASC);
+      CREATE UNIQUE INDEX multimodal_asset_generation_output_idx
+        ON multimodal_asset_metadata (owner_id, generation_job_id, generation_output_index)
+        WHERE generation_job_id IS NOT NULL;
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

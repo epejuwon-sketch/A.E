@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/icons';
 import { ApiError, api } from '@/lib/client/api';
 import { streamMessage } from '@/lib/client/chat-stream';
+import { useSpeechPlayback, useVoicePreferences } from '@/lib/client/useSpeechPlayback';
 import { takePendingMessage } from '@/lib/client/pending-message';
 import type { AttachmentSummary } from '@/lib/modules/attachments';
 import type {
@@ -26,6 +27,7 @@ import type { ProviderStatus } from '@/lib/modules/intelligence';
 import type { PlanDetail, PlanningResult } from '@/lib/modules/planning';
 
 import { BrowserWorkflowPanel } from './BrowserWorkflowPanel';
+import { ImageGenerationPanel } from './ImageGenerationPanel';
 import { Composer } from './Composer';
 import { MarkdownMessage } from './MarkdownMessage';
 import { PlanPanel } from './PlanPanel';
@@ -117,16 +119,37 @@ export function ConversationView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [planRefresh, setPlanRefresh] = useState(0);
   const [planNotice, setPlanNotice] = useState<string | null>(null);
+  const { preferences: voicePreferences } = useVoicePreferences();
+  const voice = useSpeechPlayback(voicePreferences);
   const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
   const streamingRef = useRef(false);
   const autoSent = useRef(false);
+  const lastSpokenRef = useRef<string | null>(
+    [...conversation.messages].reverse().find((message) => message.role === 'assistant')?.id ??
+      null,
+  );
 
   useEffect(() => {
     if (stickToBottom.current) bottomRef.current?.scrollIntoView?.({ block: 'end' });
   }, [messages]);
+
+  useEffect(() => {
+    if (!voicePreferences.autoPlay || streaming || !voice.supported) return;
+    const latest = [...messages]
+      .reverse()
+      .find(
+        (message) =>
+          message.role === 'assistant' &&
+          message.status === 'complete' &&
+          message.content.trim().length > 0,
+      );
+    if (!latest || lastSpokenRef.current === latest.id) return;
+    lastSpokenRef.current = latest.id;
+    voice.speak(latest.content, latest.id);
+  }, [messages, streaming, voice, voicePreferences.autoPlay]);
 
   async function refreshFromServer(): Promise<void> {
     try {
@@ -145,6 +168,7 @@ export function ConversationView({
     attachments?: AttachmentSummary[],
   ): Promise<void> {
     if (streamingRef.current || !provider.usable) return;
+    voice.stop();
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -593,6 +617,42 @@ export function ConversationView({
                           >
                             {copiedId === message.id ? 'Copied' : 'Copy'}
                           </button>
+                          <button
+                            type="button"
+                            className="ae-message__action"
+                            onClick={() => {
+                              if (voice.activeId === message.id) {
+                                if (voice.state === 'speaking') voice.pause();
+                                else if (voice.state === 'paused') voice.resume();
+                                else voice.speak(message.content, message.id);
+                              } else {
+                                voice.speak(message.content, message.id);
+                              }
+                            }}
+                            aria-label={
+                              voice.activeId === message.id && voice.state === 'speaking'
+                                ? 'Pause speech'
+                                : voice.activeId === message.id && voice.state === 'paused'
+                                  ? 'Resume speech'
+                                  : 'Read reply aloud'
+                            }
+                          >
+                            {voice.activeId === message.id && voice.state === 'speaking'
+                              ? 'Pause'
+                              : voice.activeId === message.id && voice.state === 'paused'
+                                ? 'Resume'
+                                : 'Listen'}
+                          </button>
+                          {voice.activeId === message.id ? (
+                            <button
+                              type="button"
+                              className="ae-message__action"
+                              onClick={voice.stop}
+                              aria-label="Stop speech"
+                            >
+                              Stop
+                            </button>
+                          ) : null}
                           {canRetry(message) && !streaming ? (
                             <button
                               type="button"
@@ -632,7 +692,18 @@ export function ConversationView({
             defaultObjective={lastUserMessage?.content ?? summary.title}
           />
 
+          <ImageGenerationPanel
+            conversationId={summary.id}
+            onComplete={() => void refreshFromServer()}
+          />
+
           <BrowserWorkflowPanel conversationId={summary.id} />
+
+          {voice.error ? (
+            <p className="ae-notice" role="status" aria-live="polite">
+              {voice.error}
+            </p>
+          ) : null}
 
           {provider.state !== 'connected' ? (
             <p className="ae-notice" role="note">
