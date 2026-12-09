@@ -402,6 +402,32 @@ export default async function SettingsPage() {
           </div>
         </section>
 
+        <section className="ae-section" aria-labelledby="settings-vigil">
+          <h2 className="ae-section__title" id="settings-vigil">
+            VIGIL security
+          </h2>
+          <div className="ae-card ae-card--flush">
+            <div className="ae-rows">
+              <Row label="Security monitoring">
+                <span className="ae-inline">
+                  <StatusPill tone="neutral">owner only</StatusPill>
+                  <Link href="/vigil" className="ae-button ae-button--sm ae-button--quiet">
+                    Open VIGIL
+                  </Link>
+                </span>
+              </Row>
+              <Row label="Evidence sources">
+                Existing account audit and Waterflow records. VIGIL does not create a second event
+                bus.
+              </Row>
+              <Row label="Containment">
+                Every response action requires approval in the Job Centre. No destructive automation
+                is enabled.
+              </Row>
+            </div>
+          </div>
+        </section>
+
         <section className="ae-section" aria-labelledby="settings-capabilities">
           <h2 className="ae-section__title" id="settings-capabilities">
             Capabilities

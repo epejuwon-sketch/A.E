@@ -14,8 +14,41 @@ import {
 } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
 import { createRateLimiter } from '@/lib/platform/rate-limit';
+import { getVigilService } from '@/lib/modules/vigil';
 
 export const dynamic = 'force-dynamic';
+
+async function recordAuthenticationSecurityEvent(input: {
+  eventType: string;
+  outcome: 'success' | 'failure' | 'denied';
+  summary: string;
+  actor: string;
+  severity: 'info' | 'medium' | 'high';
+  requestId: string;
+  evidence?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    await getVigilService().ingestEvent(
+      'owner',
+      {
+        category: input.eventType.includes('rate_limit') ? 'rate_limit' : 'authentication',
+        severity: input.severity,
+        sourceModule: 'auth',
+        actor: input.actor,
+        resourceType: 'authentication',
+        resourceId: null,
+        outcome: input.outcome,
+        correlationId: input.requestId,
+        summary: input.summary,
+        evidence: input.evidence ?? {},
+        eventType: input.eventType,
+      },
+      input.requestId,
+    );
+  } catch (error) {
+    logger.warn('auth.vigil_audit_failed', { requestId: input.requestId, error });
+  }
+}
 
 // A_E_LOGIN_RATE_LIMIT exists for isolated test environments only; production
 // keeps the strict default of five attempts per five minutes per address.
@@ -111,6 +144,15 @@ export async function POST(request: Request) {
     ]);
 
     if (!ownerMatch && !adminMatch) {
+      await recordAuthenticationSecurityEvent({
+        eventType: 'vigil.authentication.failed',
+        outcome: 'failure',
+        summary: 'Passphrase authentication failed.',
+        actor: 'anonymous',
+        severity: 'medium',
+        requestId: id,
+        evidence: { method: 'passphrase' },
+      });
       logger.warn('auth.login_rejected', { requestId: id, reason: 'invalid_credentials' });
       return noStoreJson(
         {
@@ -127,6 +169,15 @@ export async function POST(request: Request) {
       userAgent: request.headers.get('user-agent'),
     });
 
+    await recordAuthenticationSecurityEvent({
+      eventType: 'vigil.authentication.succeeded',
+      outcome: 'success',
+      summary: 'Passphrase authentication succeeded.',
+      actor: 'owner',
+      severity: 'info',
+      requestId: id,
+      evidence: { method: role === 'admin' ? 'admin_passphrase' : 'owner_passphrase', role },
+    });
     logger.info('auth.login_succeeded', {
       requestId: id,
       role: session.role,
@@ -148,6 +199,17 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     const { status, body } = toPublicError(error);
+    if (error instanceof RateLimitError) {
+      await recordAuthenticationSecurityEvent({
+        eventType: 'vigil.rate_limit.exceeded',
+        outcome: 'denied',
+        summary: 'Authentication rate limit denied a request.',
+        actor: 'anonymous',
+        severity: 'high',
+        requestId: id,
+        evidence: { scope: 'login' },
+      });
+    }
     if (status >= 500) logger.error('auth.login_failed', { requestId: id, error });
     return noStoreJson({ ...body, requestId: id }, { status });
   }

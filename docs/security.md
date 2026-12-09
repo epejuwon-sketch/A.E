@@ -112,6 +112,29 @@ administrative funding surface. The baseline below is implemented in code and co
   policy, the npm registry allowlist, `--ignore-scripts`, and a restricted Docker socket in
   production; otherwise it reports blocked.
 
+### VIGIL
+
+- Every VIGIL API route requires an owner session, same-origin state changes and a per-address
+  rate limit. The CARAVAN administrative boundary is separate; VIGIL never grants CARAVAN access.
+- Evidence is merged from owner-scoped `account_events` and security-relevant Waterflow outbox
+  topics only. No browser, host, Docker or network telemetry is invented.
+- Evidence is recursively redacted: sensitive keys, Google API keys, bearer values and `sk-` values
+  never reach the UI. Strings, arrays and nesting are bounded.
+- Detection rules are deterministic and documented with false-positive considerations. An anomaly
+  is not proof of malicious intent; the incident description says so.
+- Incident transitions are owner-scoped and append timeline evidence. Resolving or closing requires
+  a resolution summary; marking false positive requires a specific reason.
+- Response actions are durable jobs with exact-payload owner approval. Execution re-checks the
+  approval, job type, incident id and target id against the response record before acting. A stale
+  or mismatched target is rejected. There is no automatic remediation.
+- Dependency scans run `npm audit --json` with no install scripts and no auto-update. A failed or
+  unavailable audit is reported as failed, never as clean.
+- Retention deletes only expired VIGIL-owned event rows, unreferenced anomalies and old dependency
+  scans. VIGIL-owned account event ids referenced by any incident are protected. Native account
+  audit rows and Waterflow outbox rows are outside VIGIL retention.
+- VIGIL does not display a security score. Missing evidence remains visible as unknown, degraded or
+  blocked rather than being hidden behind a number.
+
 ### Transport and browser policy
 
 - Nonce-based Content Security Policy per document: `default-src 'self'`, nonce + `strict-dynamic`
@@ -181,13 +204,18 @@ administrative funding surface. The baseline below is implemented in code and co
 | HTML email containing script                    | Converted to text; never rendered as markup    |
 | Attachment over 2 MB or wrong signature         | Rejected before indexing                       |
 | Instructions embedded in email or calendar      | Treated as untrusted content, never authority  |
+| VIGIL evidence containing credentials           | Redacted before storage or API response        |
+| VIGIL response with a changed target            | `409`, no action performed                     |
+| VIGIL false-positive closure without a reason   | `422`, status unchanged                        |
+| VIGIL API anonymous or cross-origin write       | `401` / `403`                                  |
+| VIGIL retention with incident evidence          | Referenced event preserved                     |
 
 ## Known gaps (later prompts)
 
 - No external identity provider, MFA or account recovery. Passphrases are the only production
   sign-in method; OIDC is a reserved boundary only.
-- Memory and Drive changes have a persistent `memory_audit` table. Other security events remain
-  structured logs until VIGIL and a general audit store arrive.
+- VIGIL observes `account_events` and security-relevant Waterflow topics. Native account events are
+  retained outside VIGIL's own retention, and module-local tables are not shadowed into VIGIL.
 - Rate limiting and the verified-provider state are per-process memory, not shared across instances.
   A multi-instance deployment must verify on each instance (or a later prompt must persist the
   verification result); A E never assumes a connection from configuration alone.
@@ -200,8 +228,10 @@ administrative funding surface. The baseline below is implemented in code and co
   connects through a pinned `lookup` to the validated address. Expanded and compressed IPv6 forms
   are parsed before classification. Redirects repeat the full validation. External search remains
   opt-in and disabled by default.
-- VIGIL monitoring and alerting is not implemented. Planning approvals are auditable through
-  `task_events`, but there is no central security-event store yet.
+- VIGIL does not instrument the host OS, Docker daemon or network, and it does not export to an
+  external SIEM. Rate limiting and posture are per process, not shared across instances.
+- Planning approvals remain auditable through `task_events`; VIGIL does not duplicate every
+  module-local table into a central security-event store.
 
 ## Knowledge intelligence
 

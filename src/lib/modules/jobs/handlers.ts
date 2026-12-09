@@ -13,6 +13,7 @@ import { getNotificationService, type NotificationService } from '@/lib/modules/
 import { getPlanningService } from '@/lib/modules/planning';
 import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
+import { getVigilService } from '@/lib/modules/vigil';
 import { getOutboxRepository, type OutboxRepository } from '@/lib/modules/waterflow';
 import { logger } from '@/lib/platform/logger';
 
@@ -46,6 +47,7 @@ export interface JobHandlerDependencies {
   development?: ReturnType<typeof getDevelopmentService>;
   browser?: ReturnType<typeof getBrowserService>;
   planning?: ReturnType<typeof getPlanningService>;
+  vigil?: ReturnType<typeof getVigilService>;
   provider?: ReturnType<typeof getDefaultProvider>;
   outbox?: Pick<OutboxRepository, 'prune' | 'describe'>;
   ownerTimeZone?: () => Promise<string>;
@@ -184,6 +186,46 @@ async function timeZone(deps: JobHandlerDependencies): Promise<string> {
   }
 }
 
+async function executeVigilResponse(
+  ownerId: string,
+  job: Parameters<JobHandler['execute']>[0]['job'],
+  vigil: ReturnType<typeof getVigilService>,
+): Promise<{
+  status: 'completed' | 'failed' | 'blocked';
+  summary: string;
+  output: Record<string, unknown>;
+  externalState: 'confirmed';
+}> {
+  if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+    throw new JobExecutionError(
+      'approval_required',
+      'This VIGIL containment action requires explicit owner approval for its exact target.',
+      false,
+    );
+  }
+  try {
+    const summary = await vigil.executeApprovedResponse(ownerId, {
+      jobId: job.id,
+      jobType: job.jobType,
+      payload: record(job.payload),
+      approvalRequired: job.approvalRequired,
+      approvalStatus: job.approvalStatus,
+    });
+    return {
+      status: 'completed',
+      summary,
+      output: { jobType: job.jobType },
+      externalState: 'confirmed',
+    };
+  } catch (error) {
+    throw new JobExecutionError(
+      'vigil_response_failed',
+      error instanceof Error ? error.message : 'VIGIL response failed.',
+      false,
+    );
+  }
+}
+
 export function createJobHandlers(
   dependencies: JobHandlerDependencies = {},
 ): Map<string, JobHandler> {
@@ -201,6 +243,7 @@ export function createJobHandlers(
     development: dependencies.development ?? getDevelopmentService(),
     browser: dependencies.browser ?? getBrowserService(),
     planning: dependencies.planning ?? getPlanningService(),
+    vigil: dependencies.vigil ?? getVigilService(),
     provider: dependencies.provider ?? getDefaultProvider(),
     outbox: dependencies.outbox ?? getOutboxRepository(),
     ...(dependencies.ownerTimeZone ? { ownerTimeZone: dependencies.ownerTimeZone } : {}),
@@ -1270,6 +1313,112 @@ export function createJobHandlers(
             false,
           );
         }
+      },
+    },
+    {
+      jobType: 'vigil.security.scan',
+      async execute({ ownerId }) {
+        try {
+          const result = await deps.vigil!.runScan(ownerId);
+          return {
+            status: 'completed',
+            summary: `VIGIL scan evaluated ${result.rulesEvaluated} rule(s), created ${result.alertsCreated} alert(s) and opened ${result.incidentsCreated} incident(s).`,
+            output: { ...result },
+            externalState: 'not_attempted',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            'vigil_scan_failed',
+            error instanceof Error ? error.message : 'VIGIL security scan failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'vigil.dependencies.scan',
+      async execute({ ownerId }) {
+        try {
+          const result = await deps.vigil!.scanDependencies(ownerId);
+          return {
+            status: result.status === 'completed' ? 'completed' : 'failed',
+            summary:
+              result.status === 'completed'
+                ? `Dependency audit completed with ${result.counts.total} vulnerability record(s).`
+                : `Dependency audit failed: ${result.errorDetail ?? 'unknown error'}.`,
+            output: {
+              scanId: result.id,
+              counts: result.counts,
+              newVulnerabilityKeys: result.newVulnerabilityKeys.length,
+            },
+            externalState: 'not_attempted',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            'vigil_dependency_scan_failed',
+            error instanceof Error ? error.message : 'Dependency audit failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'vigil.retention.prune',
+      async execute({ ownerId, job }) {
+        if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+          throw new JobExecutionError(
+            'approval_required',
+            'VIGIL retention cleanup requires explicit owner approval for its exact retention values.',
+            false,
+          );
+        }
+        const payload = record(job.payload);
+        const eventRetentionDays = Number(payload.eventRetentionDays ?? 0);
+        const anomalyRetentionDays = Number(payload.anomalyRetentionDays ?? 0);
+        const dependencyRetentionDays = Number(payload.dependencyRetentionDays ?? 0);
+        try {
+          const result = await deps.vigil!.pruneRetention(
+            ownerId,
+            { eventRetentionDays, anomalyRetentionDays, dependencyRetentionDays },
+            job.id,
+          );
+          return {
+            status: 'completed',
+            summary: `VIGIL retention removed ${result.deletedAuditEvents} VIGIL event(s), ${result.deletedAnomalies} anomaly record(s) and ${result.deletedDependencyScans} dependency scan(s). Incident evidence was preserved.`,
+            output: { ...result },
+            externalState: 'not_attempted',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            'vigil_retention_failed',
+            error instanceof Error ? error.message : 'VIGIL retention cleanup failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'vigil.response.revoke_session',
+      async execute({ ownerId, job }) {
+        return executeVigilResponse(ownerId, job, deps.vigil!);
+      },
+    },
+    {
+      jobType: 'vigil.response.suspend_skill',
+      async execute({ ownerId, job }) {
+        return executeVigilResponse(ownerId, job, deps.vigil!);
+      },
+    },
+    {
+      jobType: 'vigil.response.pause_job',
+      async execute({ ownerId, job }) {
+        return executeVigilResponse(ownerId, job, deps.vigil!);
+      },
+    },
+    {
+      jobType: 'vigil.response.disconnect_integration',
+      async execute({ ownerId, job }) {
+        return executeVigilResponse(ownerId, job, deps.vigil!);
       },
     },
     {

@@ -32,6 +32,17 @@ describe('migrations', () => {
     expect(names).toContain('messages');
     expect(names).toContain('sessions');
     expect(names).toContain('schema_migrations');
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'vigil_incidents',
+        'vigil_incident_timeline',
+        'vigil_anomalies',
+        'vigil_responses',
+        'vigil_dependency_scans',
+        'vigil_posture_snapshots',
+        'vigil_settings',
+      ]),
+    );
 
     const record = db
       .prepare('SELECT name, checksum FROM schema_migrations WHERE version = 1')
@@ -44,6 +55,17 @@ describe('migrations', () => {
       .get() as { name: string; checksum: string };
     expect(latest.name).toBe('streaming_message_metadata');
     expect(latest.checksum).toBe(migrationChecksum(MIGRATIONS[1]!.sql));
+
+    const vigil = db
+      .prepare('SELECT name, checksum FROM schema_migrations WHERE version = 19')
+      .get() as { name: string; checksum: string };
+    expect(vigil.name).toBe('vigil_incidents_anomalies_responses_and_security_evidence');
+    expect(vigil.checksum).toBe(migrationChecksum(MIGRATIONS[18]!.sql));
+
+    const vigilIndexes = (
+      db.prepare("PRAGMA index_list('vigil_incidents')").all() as Array<{ name: string }>
+    ).map((index) => index.name);
+    expect(vigilIndexes).toContain('vigil_incidents_active_group_idx');
 
     const messageColumns = (
       db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>

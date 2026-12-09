@@ -1,0 +1,326 @@
+import { sanitiseEvidence, sanitiseSecurityText } from './redaction';
+import {
+  SECURITY_EVENT_CATEGORIES,
+  SECURITY_SEVERITIES,
+  type SecurityEvent,
+  type SecurityEventCategory,
+  type SecurityOutcome,
+  type SecuritySeverity,
+} from './types';
+
+export interface AuditEventSource {
+  id: string;
+  eventType: string;
+  outcome: string;
+  requestId: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface OutboxEventSource {
+  eventId: string;
+  topic: string;
+  source: string;
+  occurredAt: string;
+  payload: Record<string, unknown>;
+}
+
+const SECURITY_TOPIC_PREFIXES = [
+  'job.',
+  'development.',
+  'browser.',
+  'planning.',
+  'task.',
+  'waterflow.',
+];
+
+const EVENT_LABELS: Record<string, string> = {
+  'account.login_failed': 'Owner account authentication failed',
+  'account.login_succeeded': 'Owner account authenticated',
+  'account.password_change_failed': 'Owner password change was rejected',
+  'account.password_changed': 'Owner password changed',
+  'account.profile_updated': 'Owner profile changed',
+  'account.session_revoked': 'Owner session revoked',
+  'owner.bootstrap_created': 'Owner profile bootstrapped',
+  'owner.enrollment_denied': 'Owner enrollment was denied',
+  'owner.enrolled': 'Owner account enrolled',
+  'google.oauth.connection.started': 'Google OAuth connection started',
+  'google.oauth.connection.revoked': 'Google OAuth connection revoked',
+  'google.oauth.state_rejected': 'Google OAuth state was rejected',
+  'google.oauth.token.refresh_failed': 'Google token refresh failed',
+  'google.oauth.token.refreshed': 'Google token refreshed',
+  'google.service.disconnected': 'Google service disconnected',
+  'job.approval.requested': 'Consequential job requested owner approval',
+  'job.approved': 'Owner approved a consequential job',
+  'job.rejected': 'Owner rejected a consequential job',
+  'job.failed': 'Durable job failed',
+  'job.dead_lettered': 'Durable job entered the dead-letter state',
+  'job.paused': 'Durable job paused',
+  'job.cancelled': 'Durable job cancelled',
+  'development.command.approved': 'Development command approved',
+  'development.preview.blocked': 'Preview runtime security boundary blocked activity',
+  'browser.approval.rejected': 'Browser action approval rejected',
+  'waterflow.delivery_failed': 'Waterflow event delivery failed',
+  'waterflow.delivery.dead_letter': 'Waterflow event dead-lettered',
+  'vigil.rate_limit.exceeded': 'Rate limit denied a request',
+  'vigil.authorization.denied': 'Owner-only authorization was denied',
+  'vigil.api.security_failed': 'Security-relevant API request was denied',
+};
+
+function isCategory(value: unknown): value is SecurityEventCategory {
+  return (
+    typeof value === 'string' && SECURITY_EVENT_CATEGORIES.includes(value as SecurityEventCategory)
+  );
+}
+
+function isSeverity(value: unknown): value is SecuritySeverity {
+  return typeof value === 'string' && SECURITY_SEVERITIES.includes(value as SecuritySeverity);
+}
+
+function isOutcome(value: unknown): value is SecurityOutcome {
+  return value === 'success' || value === 'failure' || value === 'denied' || value === 'info';
+}
+
+function stringValue(value: unknown, max = 500): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null;
+}
+
+export function isSecurityRelevantTopic(topic: string): boolean {
+  return SECURITY_TOPIC_PREFIXES.some((prefix) => topic.startsWith(prefix));
+}
+
+function sourceModuleFor(eventType: string): string {
+  if (eventType.startsWith('account.') || eventType.startsWith('owner.')) return 'account';
+  if (eventType.startsWith('google.')) return 'google';
+  if (eventType.startsWith('skillforge.')) return 'skillforge';
+  if (eventType.startsWith('job.')) return 'jobs';
+  if (eventType.startsWith('development.')) return 'development';
+  if (eventType.startsWith('browser.')) return 'browser';
+  if (eventType.startsWith('planning.') || eventType.startsWith('task.')) return 'planning';
+  if (eventType.startsWith('vigil.')) return 'vigil';
+  return eventType.split('.')[0] || 'system';
+}
+
+export function categoryFor(eventType: string): SecurityEventCategory {
+  if (eventType.includes('login') || eventType.includes('authentication')) return 'authentication';
+  if (eventType.includes('session')) return 'session';
+  if (eventType.includes('authorization') || eventType.includes('state_rejected')) {
+    return 'authorization';
+  }
+  if (
+    eventType.includes('password') ||
+    eventType.includes('profile_updated') ||
+    eventType.includes('enrolled') ||
+    eventType.includes('bootstrap')
+  ) {
+    return 'permission';
+  }
+  if (
+    eventType.includes('approval') ||
+    eventType.includes('approved') ||
+    eventType.includes('rejected')
+  ) {
+    return 'approval';
+  }
+  if (eventType.startsWith('job.') || eventType.startsWith('task.')) return 'job';
+  if (eventType.startsWith('skillforge.')) return 'skillforge';
+  if (eventType.startsWith('development.preview') || eventType.startsWith('browser.')) {
+    return 'preview';
+  }
+  if (eventType.startsWith('development.')) return 'workspace';
+  if (eventType.includes('token') || eventType.includes('credential')) return 'credential';
+  if (eventType.startsWith('google.') || eventType.includes('oauth')) return 'integration';
+  if (eventType.includes('rate_limit')) return 'rate_limit';
+  if (eventType.includes('api.security') || eventType.includes('origin')) return 'api_security';
+  if (eventType.startsWith('owner.')) return 'administrative';
+  if (eventType.includes('config')) return 'configuration';
+  return 'system';
+}
+
+function severityFor(eventType: string, outcome: SecurityOutcome): SecuritySeverity {
+  if (eventType === 'vigil.rate_limit.exceeded' || eventType.includes('api.security')) {
+    return 'high';
+  }
+  if (eventType.includes('approval') && (outcome === 'failure' || outcome === 'denied')) {
+    return 'high';
+  }
+  if (eventType.includes('password') && outcome === 'failure') return 'high';
+  if (eventType.includes('token.refresh_failed') || eventType.includes('state_rejected')) {
+    return 'medium';
+  }
+  if (eventType.includes('dead_letter')) return 'high';
+  if (outcome === 'denied') return 'medium';
+  if (outcome === 'failure') return 'medium';
+  if (eventType.includes('session_revoked') || eventType.includes('connection.revoked')) {
+    return 'low';
+  }
+  if (outcome === 'success') return 'low';
+  return 'info';
+}
+
+function resourceFor(metadata: Record<string, unknown>): { type: string; id: string | null } {
+  const candidates: Array<[string, string]> = [
+    ['skillId', 'skill'],
+    ['jobId', 'job'],
+    ['sessionId', 'session'],
+    ['serviceId', 'integration'],
+    ['previewId', 'preview'],
+    ['workspaceId', 'workspace'],
+    ['researchId', 'research'],
+    ['projectId', 'project'],
+    ['conversationId', 'conversation'],
+    ['documentId', 'document'],
+    ['planId', 'plan'],
+    ['providerId', 'provider'],
+    ['resourceId', 'resource'],
+  ];
+  for (const [key, type] of candidates) {
+    const id = stringValue(metadata[key], 200);
+    if (id) return { type, id };
+  }
+  return { type: 'owner', id: null };
+}
+
+function correlationFor(metadata: Record<string, unknown>): string | null {
+  return (
+    stringValue(metadata.requestId, 200) ??
+    stringValue(metadata.correlationId, 200) ??
+    stringValue(metadata.jobId, 200)
+  );
+}
+
+function summaryFor(eventType: string): string {
+  return EVENT_LABELS[eventType] ?? eventType.replaceAll('.', ' ');
+}
+
+function actorFor(metadata: Record<string, unknown>, fallback: string): string {
+  return stringValue(metadata.actor, 120) ?? stringValue(metadata.subject, 120) ?? fallback;
+}
+
+export function normaliseAuditEvent(row: AuditEventSource): SecurityEvent | null {
+  if (row.eventType === 'vigil.security.event') {
+    const category = isCategory(row.metadata.category)
+      ? row.metadata.category
+      : ('system' as const);
+    const severity = isSeverity(row.metadata.severity) ? row.metadata.severity : 'info';
+    const outcome = isOutcome(row.metadata.outcome) ? row.metadata.outcome : 'info';
+    const resource = resourceFor(row.metadata);
+    return {
+      id: `audit:${row.id}`,
+      eventType: stringValue(row.metadata.eventType, 160) ?? row.eventType,
+      category,
+      severity,
+      sourceModule: stringValue(row.metadata.sourceModule, 100) ?? 'vigil',
+      actor: actorFor(row.metadata, 'owner'),
+      occurredAt: row.createdAt,
+      resourceType: stringValue(row.metadata.resourceType, 80) ?? resource.type,
+      resourceId: stringValue(row.metadata.resourceId, 200) ?? resource.id,
+      outcome,
+      correlationId: stringValue(row.metadata.correlationId, 200) ?? row.requestId,
+      summary: sanitiseSecurityText(
+        stringValue(row.metadata.summary, 500) ?? 'Security event recorded.',
+      ),
+      evidence: sanitiseEvidence(row.metadata.evidence ?? row.metadata),
+      detectionRuleId: stringValue(row.metadata.detectionRuleId, 80),
+      origin: 'audit',
+    };
+  }
+
+  const outcome = isOutcome(row.outcome) ? row.outcome : 'info';
+  const resource = resourceFor(row.metadata);
+  const category = categoryFor(row.eventType);
+  return {
+    id: `audit:${row.id}`,
+    eventType: row.eventType,
+    category,
+    severity: severityFor(row.eventType, outcome),
+    sourceModule: sourceModuleFor(row.eventType),
+    actor: actorFor(row.metadata, 'owner'),
+    occurredAt: row.createdAt,
+    resourceType: resource.type,
+    resourceId: resource.id,
+    outcome,
+    correlationId: correlationFor(row.metadata) ?? row.requestId,
+    summary: summaryFor(row.eventType),
+    evidence: sanitiseEvidence(row.metadata),
+    detectionRuleId: stringValue(row.metadata.detectionRuleId, 80),
+    origin: 'audit',
+  };
+}
+
+function waterflowOutcome(topic: string): SecurityOutcome {
+  if (topic.includes('failed') || topic.includes('dead_letter')) return 'failure';
+  if (topic.includes('rejected') || topic.includes('blocked')) return 'denied';
+  if (topic.includes('approved') || topic.includes('completed') || topic.includes('succeeded')) {
+    return 'success';
+  }
+  return 'info';
+}
+
+function waterflowSeverity(topic: string, outcome: SecurityOutcome): SecuritySeverity {
+  if (topic.includes('dead_letter')) return 'high';
+  if (topic.includes('preview.blocked')) return 'high';
+  if (topic.includes('approval.rejected')) return 'medium';
+  if (topic.includes('job.failed')) return 'medium';
+  if (topic.includes('delivery.failed')) return 'medium';
+  if (outcome === 'denied') return 'medium';
+  if (outcome === 'failure') return 'low';
+  if (outcome === 'success') return 'info';
+  return 'info';
+}
+
+export function normaliseOutboxEvent(row: OutboxEventSource): SecurityEvent | null {
+  if (!isSecurityRelevantTopic(row.topic)) return null;
+  const payload = sanitiseEvidence(row.payload);
+  const outcome = waterflowOutcome(row.topic);
+  const resource = resourceFor(row.payload);
+  return {
+    id: `waterflow:${row.eventId}`,
+    eventType: row.topic,
+    category: row.topic.startsWith('job.')
+      ? 'job'
+      : row.topic.startsWith('development.preview') || row.topic.startsWith('browser.')
+        ? 'preview'
+        : row.topic.startsWith('development.')
+          ? 'workspace'
+          : row.topic.startsWith('planning.') || row.topic.startsWith('task.')
+            ? 'approval'
+            : 'system',
+    severity: waterflowSeverity(row.topic, outcome),
+    sourceModule: row.source || sourceModuleFor(row.topic),
+    actor: actorFor(row.payload, 'system'),
+    occurredAt: row.occurredAt,
+    resourceType: resource.type,
+    resourceId: resource.id,
+    outcome,
+    correlationId: correlationFor(row.payload),
+    summary: summaryFor(row.topic),
+    evidence: payload,
+    detectionRuleId: stringValue(row.payload.detectionRuleId, 80),
+    origin: 'waterflow',
+  };
+}
+
+export function securityEventFromInput(input: {
+  id: string;
+  occurredAt: string;
+  eventType: string;
+  category: SecurityEventCategory;
+  severity: SecuritySeverity;
+  sourceModule: string;
+  actor: string;
+  resourceType: string;
+  resourceId: string | null;
+  outcome: SecurityOutcome;
+  correlationId: string | null;
+  summary: string;
+  evidence: Record<string, unknown>;
+  detectionRuleId: string | null;
+}): SecurityEvent {
+  return {
+    ...input,
+    summary: sanitiseSecurityText(input.summary),
+    evidence: sanitiseEvidence(input.evidence),
+    origin: 'audit',
+  };
+}

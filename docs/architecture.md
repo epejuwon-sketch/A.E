@@ -20,22 +20,22 @@ work later when load or isolation actually demands it.
 
 ## Boundaries
 
-| Boundary                | Responsibility                                                                                                          | Location                                                            | State                                                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------- |
-| Frontend                | Rendering, navigation, input capture, local preferences                                                                 | `src/app/(app)`, `src/components`, `src/design`                     | Implemented                                               |
-| Backend / API           | Request handling, validation, authn/authz checks, JSON contracts                                                        | `src/app/api`, `src/middleware.ts`                                  | Implemented                                               |
-| Intelligence provider   | Model access, verification, streaming, context, concurrency                                                             | `src/lib/modules/intelligence`                                      | Implemented; honest when unconfigured                     |
-| Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, project status, document index                           | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; cleanup is owner/request-triggered           |
-| Knowledge intelligence  | Owner-scoped contextual retrieval, temporal reasoning, conflicts, entities, relationships and optional semantic vectors | `src/lib/modules/knowledge/intelligence`                            | Implemented; semantic embeddings require verification     |
-| Attachments             | Owner-scoped image, audio and document bytes, signatures, metadata, provider parts and cleanup                          | `src/lib/modules/attachments`                                       | Implemented; provider verification required               |
-| Execution services      | Planning, task state, approval gating, workspace files, isolated commands                                               | `src/lib/modules/planning`, `src/lib/modules/development`           | Implemented; previews via Docker                          |
-| Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                                                           | `src/lib/modules/google-drive`, `integrations` catalog              | Drive foundation implemented; others catalogued           |
-| Research                | Planning, staged investigation, safe pinned retrieval, gaps, independence, confidence and cited reports                 | `src/lib/modules/research`                                          | Implemented; external search requires a verified provider |
-| Security and governance | Sessions, roles, headers, audit-friendly logging                                                                        | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`         | Baseline implemented                                      |
-| Background jobs         | Scheduled work, notifications                                                                                           | Waterflow events now; worker process later                          | Not implemented; no scheduler claim                       |
-| Preview infrastructure  | Tokenized Docker previews, proxy routing and browser verification                                                       | `src/lib/modules/development/preview`                               | Implemented; Docker required                              |
-| Browser automation      | Isolated Chromium sessions, page inspection, workflows, approvals and evidence                                          | `src/lib/modules/browser`                                           | Implemented; Docker required                              |
-| Multimodal reasoning    | Bounded image/audio/document parts, screenshot analysis and provenance                                                  | `src/lib/modules/intelligence`, `attachments`                       | Implemented; no speech output                             |
+| Boundary                | Responsibility                                                                                                          | Location                                                                             | State                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| Frontend                | Rendering, navigation, input capture, local preferences                                                                 | `src/app/(app)`, `src/components`, `src/design`                                      | Implemented                                               |
+| Backend / API           | Request handling, validation, authn/authz checks, JSON contracts                                                        | `src/app/api`, `src/middleware.ts`                                                   | Implemented                                               |
+| Intelligence provider   | Model access, verification, streaming, context, concurrency                                                             | `src/lib/modules/intelligence`                                                       | Implemented; honest when unconfigured                     |
+| Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, project status, document index                           | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents`                  | Implemented; cleanup is owner/request-triggered           |
+| Knowledge intelligence  | Owner-scoped contextual retrieval, temporal reasoning, conflicts, entities, relationships and optional semantic vectors | `src/lib/modules/knowledge/intelligence`                                             | Implemented; semantic embeddings require verification     |
+| Attachments             | Owner-scoped image, audio and document bytes, signatures, metadata, provider parts and cleanup                          | `src/lib/modules/attachments`                                                        | Implemented; provider verification required               |
+| Execution services      | Planning, task state, approval gating, workspace files, isolated commands                                               | `src/lib/modules/planning`, `src/lib/modules/development`                            | Implemented; previews via Docker                          |
+| Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                                                           | `src/lib/modules/google-drive`, `integrations` catalog                               | Drive foundation implemented; others catalogued           |
+| Research                | Planning, staged investigation, safe pinned retrieval, gaps, independence, confidence and cited reports                 | `src/lib/modules/research`                                                           | Implemented; external search requires a verified provider |
+| Security and governance | Sessions, roles, headers, audit-friendly logging, VIGIL evidence, detections, incidents and governed responses          | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`, `src/lib/modules/vigil` | Implemented; external SIEM and host telemetry are not     |
+| Background jobs         | Durable jobs, schedule interpretation, notifications and Waterflow outbox delivery                                      | `src/lib/modules/jobs`, `src/lib/modules/waterflow`                                  | Implemented; worker can be disabled for manual ticks      |
+| Preview infrastructure  | Tokenized Docker previews, proxy routing and browser verification                                                       | `src/lib/modules/development/preview`                                                | Implemented; Docker required                              |
+| Browser automation      | Isolated Chromium sessions, page inspection, workflows, approvals and evidence                                          | `src/lib/modules/browser`                                                            | Implemented; Docker required                              |
+| Multimodal reasoning    | Bounded image/audio/document parts, screenshot analysis and provenance                                                  | `src/lib/modules/intelligence`, `attachments`                                        | Implemented; no speech output                             |
 
 The frontend never imports a module that holds credentials. Provider status is resolved on the
 server and passed down as plain data (`ProviderStatus`).
@@ -197,8 +197,8 @@ aspirational.
 
 The core baseline is complete. Prompts 16–30 add features without replacing these boundaries:
 scheduled background work, a durable Waterflow transport, autonomous plan runners, full framework
-development servers, VIGIL monitoring, CARAVAN funding data, payments, image generation, voice output
-and deployment automation. SKILLFORGE now has a governed implementation; the rest remain boundaries.
+development servers, CARAVAN funding data, payments, image generation, voice output and deployment
+automation. SKILLFORGE and VIGIL now have governed implementations; the rest remain boundaries.
 
 ## Google personal boundary
 
@@ -236,3 +236,13 @@ active skills, and the planning execution gateway routes `skill.*` capabilities 
 approval gate as any other task. Generated code and direct API adapters stay draft-only. A manifest
 is never treated as proof that a provider is configured or an external action occurred.
 See [`skillforge.md`](skillforge.md).
+
+## VIGIL boundary
+
+`src/lib/modules/vigil` owns security-event normalisation, deterministic detection rules, anomaly
+and incident state, permission inventory, integration posture, dependency audit evidence, governed
+response requests and retention. It reads owner-scoped `account_events` and security-relevant
+Waterflow topics; it does not own native account audit retention or module-local tables. Response
+actions are durable jobs with exact-payload approval and target revalidation. VIGIL never displays a
+security score, never auto-remediates and never instruments the host, Docker daemon or network.
+See [`vigil.md`](vigil.md).

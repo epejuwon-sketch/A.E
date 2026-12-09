@@ -539,5 +539,21 @@ export function resetOwnerServiceForTests(): void {
 }
 
 export function requireOwnerSession(session: Session): void {
-  if (session.subject !== OWNER_ID) throw new AuthorizationError('Owner account required.');
+  if (session.subject !== OWNER_ID) {
+    void getOwnerService()
+      .recordEvent('vigil.security.event', 'denied', {
+        eventType: 'vigil.authorization.denied',
+        category: 'authorization',
+        severity: 'medium',
+        sourceModule: 'account',
+        actor: session.subject,
+        role: session.role,
+        outcome: 'denied',
+        resourceType: 'owner_area',
+        resourceId: 'owner',
+        summary: 'Owner-only authorization was denied.',
+      })
+      .catch(() => undefined);
+    throw new AuthorizationError('Owner account required.');
+  }
 }

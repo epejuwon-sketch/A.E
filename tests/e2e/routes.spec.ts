@@ -6,6 +6,7 @@ const routes = [
   { path: '/history', title: /History/ },
   { path: '/settings', title: /Settings/ },
   { path: '/caravan', title: /CARAVAN/ },
+  { path: '/vigil', title: /VIGIL/ },
 ];
 
 for (const route of routes) {

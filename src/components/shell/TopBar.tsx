@@ -36,6 +36,9 @@ export function TopBar({
         {pageLabel ? <span className="ae-topbar__page">{pageLabel}</span> : null}
       </div>
       <div className="ae-topbar__actions">
+        <Link href="/vigil" className="ae-topbar__link" aria-label="Open VIGIL security">
+          Security
+        </Link>
         <Link href="/jobs" className="ae-topbar__link" aria-label="Open Job Centre">
           Jobs
         </Link>

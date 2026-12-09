@@ -5,6 +5,7 @@ import { getDatabase } from '@/lib/db';
 import { toPublicError } from '@/lib/platform/errors';
 import { assertSameOrigin, noStoreJson, requestId } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
+import { getVigilService } from '@/lib/modules/vigil';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,27 @@ export async function POST(request: Request) {
     const revoked = createSessionRegistry(getDatabase()).revokeAllForSubject(session.subject);
     await destroySession();
 
+    try {
+      await getVigilService().ingestEvent(
+        'owner',
+        {
+          category: 'session',
+          severity: 'medium',
+          sourceModule: 'auth',
+          actor: 'owner',
+          resourceType: 'session',
+          resourceId: null,
+          outcome: 'success',
+          correlationId: id,
+          summary: `Owner revoked all sessions, including the current session (${revoked} revoked).`,
+          evidence: { revoked, role: session.role },
+          eventType: 'vigil.sessions.revoked_all',
+        },
+        id,
+      );
+    } catch (error) {
+      logger.warn('auth.vigil_audit_failed', { requestId: id, error });
+    }
     logger.info('auth.sessions_revoked', {
       requestId: id,
       subject: session.subject,

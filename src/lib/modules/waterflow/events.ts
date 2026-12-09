@@ -281,6 +281,18 @@ export const WATERFLOW_TOPICS = {
   skillforgeExecutionFailed: 'skillforge.execution.failed',
   skillforgeSuspended: 'skillforge.suspended',
   skillforgeVersionCreated: 'skillforge.version.created',
+  vigilSecurityEvent: 'vigil.security.event',
+  vigilPostureUpdated: 'vigil.posture.updated',
+  vigilAnomalyDetected: 'vigil.anomaly.detected',
+  vigilIncidentCreated: 'vigil.incident.created',
+  vigilIncidentUpdated: 'vigil.incident.updated',
+  vigilIncidentEscalated: 'vigil.incident.escalated',
+  vigilResponseRequested: 'vigil.response.requested',
+  vigilResponseCompleted: 'vigil.response.completed',
+  vigilResponseFailed: 'vigil.response.failed',
+  vigilPermissionWarning: 'vigil.permission.warning',
+  vigilIntegrationWarning: 'vigil.integration.warning',
+  vigilDependencyWarning: 'vigil.dependency.warning',
 } as const;
 
 export type WaterflowTopic = (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS];

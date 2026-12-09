@@ -2026,6 +2026,158 @@ export const MIGRATIONS: readonly Migration[] = [
         ON skillforge_events (skill_id, created_at DESC);
     `,
   },
+  {
+    version: 19,
+    name: 'vigil_incidents_anomalies_responses_and_security_evidence',
+    sql: `
+      CREATE TABLE vigil_incidents (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        severity TEXT NOT NULL CHECK (severity IN ('info', 'low', 'medium', 'high', 'critical')),
+        status TEXT NOT NULL CHECK (status IN (
+          'detected', 'open', 'investigating', 'contained', 'resolved', 'closed',
+          'false_positive', 'reopened', 'escalated'
+        )),
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        detection_rule_id TEXT,
+        grouping_key TEXT NOT NULL,
+        affected_resources_json TEXT NOT NULL DEFAULT '[]',
+        source_event_ids_json TEXT NOT NULL DEFAULT '[]',
+        assigned_owner TEXT,
+        recommended_containment_json TEXT NOT NULL DEFAULT '[]',
+        false_positive_reason TEXT,
+        resolution_summary TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        detected_at TEXT NOT NULL,
+        closed_at TEXT
+      );
+
+      CREATE UNIQUE INDEX vigil_incidents_active_group_idx
+        ON vigil_incidents (owner_id, grouping_key)
+        WHERE status NOT IN ('closed', 'false_positive');
+      CREATE INDEX vigil_incidents_owner_status_idx
+        ON vigil_incidents (owner_id, status, updated_at DESC);
+      CREATE INDEX vigil_incidents_owner_severity_idx
+        ON vigil_incidents (owner_id, severity, updated_at DESC);
+
+      CREATE TABLE vigil_incident_timeline (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        incident_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        message TEXT NOT NULL,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX vigil_timeline_incident_idx
+        ON vigil_incident_timeline (owner_id, incident_id, created_at ASC);
+
+      CREATE TABLE vigil_anomalies (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        rule_id TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        severity TEXT NOT NULL CHECK (severity IN ('info', 'low', 'medium', 'high', 'critical')),
+        confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+        window_start TEXT NOT NULL,
+        window_end TEXT NOT NULL,
+        threshold INTEGER NOT NULL,
+        observed_count INTEGER NOT NULL,
+        grouping_key TEXT NOT NULL,
+        affected_resource TEXT NOT NULL,
+        evidence_json TEXT NOT NULL DEFAULT '[]',
+        recommended_response TEXT NOT NULL,
+        false_positive_considerations TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'grouped', 'dismissed')),
+        incident_id TEXT,
+        detected_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, fingerprint)
+      );
+
+      CREATE INDEX vigil_anomalies_owner_idx
+        ON vigil_anomalies (owner_id, detected_at DESC);
+      CREATE INDEX vigil_anomalies_incident_idx
+        ON vigil_anomalies (owner_id, incident_id);
+
+      CREATE TABLE vigil_responses (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        incident_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        job_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'requested', 'running', 'completed', 'failed', 'rejected', 'cancelled'
+        )),
+        detail TEXT NOT NULL,
+        error_code TEXT,
+        error_detail TEXT,
+        requested_at TEXT NOT NULL,
+        completed_at TEXT,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, job_id)
+      );
+
+      CREATE INDEX vigil_responses_owner_idx
+        ON vigil_responses (owner_id, requested_at DESC);
+      CREATE INDEX vigil_responses_incident_idx
+        ON vigil_responses (owner_id, incident_id, requested_at DESC);
+
+      CREATE TABLE vigil_dependency_scans (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('completed', 'failed')),
+        source TEXT NOT NULL,
+        lockfile_hash TEXT,
+        package_count INTEGER NOT NULL DEFAULT 0,
+        critical INTEGER NOT NULL DEFAULT 0,
+        high INTEGER NOT NULL DEFAULT 0,
+        moderate INTEGER NOT NULL DEFAULT 0,
+        low INTEGER NOT NULL DEFAULT 0,
+        info INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0,
+        vulnerabilities_json TEXT NOT NULL DEFAULT '[]',
+        advisory_source TEXT NOT NULL,
+        scanned_at TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        error_code TEXT,
+        error_detail TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX vigil_dependency_scans_owner_idx
+        ON vigil_dependency_scans (owner_id, scanned_at DESC);
+
+      CREATE TABLE vigil_posture_snapshots (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        overall_status TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        controls_json TEXT NOT NULL DEFAULT '[]',
+        generated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX vigil_posture_owner_idx
+        ON vigil_posture_snapshots (owner_id, generated_at DESC);
+
+      CREATE TABLE vigil_settings (
+        owner_id TEXT PRIMARY KEY,
+        event_retention_days INTEGER NOT NULL DEFAULT 365,
+        anomaly_retention_days INTEGER NOT NULL DEFAULT 90,
+        dependency_retention_days INTEGER NOT NULL DEFAULT 365,
+        monitoring_enabled INTEGER NOT NULL DEFAULT 1,
+        notification_dedupe_minutes INTEGER NOT NULL DEFAULT 60,
+        thresholds_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

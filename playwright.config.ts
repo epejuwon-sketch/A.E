@@ -32,10 +32,12 @@ export default defineConfig({
           A_E_PREVIEW_MAX_ACTIVE_PER_OWNER: '10',
           A_E_DEVELOPMENT_DOCKER_HOST: process.env.A_E_DEVELOPMENT_DOCKER_HOST ?? '',
           A_E_DEVELOPMENT_IMAGE: process.env.A_E_DEVELOPMENT_IMAGE ?? 'node:24-alpine',
-          A_E_LOGIN_RATE_LIMIT: '200',
+          // The full suite signs in per test and per viewport; production keeps its strict limit.
+          A_E_LOGIN_RATE_LIMIT: '2000',
           A_E_JOBS_WORKER: 'off',
           A_E_RESEARCH_RATE_LIMIT: '100',
           A_E_SKILLFORGE_RATE_LIMIT: '120',
+          A_E_VIGIL_RATE_LIMIT: '120',
           A_E_OWNER_USERNAME: 'e2e-owner',
           A_E_OWNER_EMAIL: 'owner@e2e.test',
           A_E_OWNER_DISPLAY_NAME: 'E2E Owner',

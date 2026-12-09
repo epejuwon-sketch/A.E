@@ -2,8 +2,8 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 17
-(durable background jobs, intelligent scheduling and notifications)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 23
+(VIGIL security observability and governance)**. Do not restart the project or replace completed work; build on it.
 
 ## Commands
 
@@ -51,13 +51,14 @@ npm run check:env
 
 ## Layout
 
-- `src/app/(app)/*` — five destinations: chat, integrations, history, settings, caravan.
+- `src/app/(app)/*` — five primary destinations: chat, integrations, history, settings, caravan;
+  owner consoles live beside them (`/jobs`, `/research`, `/skillforge`, `/vigil`).
 - `src/app/api/*` — health, session, auth, conversations, intelligence, capabilities,
   memory, documents, plans, development, caravan status.
 - `src/app/(app)/chat/[id]` — conversation transcript.
 - `src/lib/db/*` — SQLite connection, migrations, checksums.
 - `src/lib/modules/*` — intelligence, conversation, memory, documents, google-drive, planning,
-  development, tools, integrations, caravan, waterflow.
+  development, tools, integrations, caravan, waterflow, jobs, skillforge, vigil.
 - `src/lib/identity/*` — passphrase credentials, session registry, cookies, page auth.
 - `src/lib/client/*` — typed browser API client, SSE stream parser, pending-message handoff.
 - `src/assets/fonts/*` — self-hosted Orbitron, Oxanium, Inter with OFL licences.
@@ -216,3 +217,16 @@ npm run check:env
   `skillforge/catalog.ts`, `jobs/skillforge-jobs.ts`, the capability registry, planning execution
   and handlers in sync. The UI is owner-only at `/skillforge`; the five primary navigation pages
   remain Chat, Integrations, History, Settings and CARAVAN.
+
+- VIGIL (Prompt 23) lives in `src/lib/modules/vigil`, with the owner console at `/vigil` and
+  owner-only APIs under `/api/vigil`. It merges owner-scoped `account_events` with security-relevant
+  Waterflow topics; it does not shadow module-local tables. Evidence is redacted recursively before
+  storage/API output. Detection rules are deterministic and every anomaly includes false-positive
+  considerations. Incidents group by `rule:resource`, require a reason to close or mark false
+  positive, and store an append-only timeline. Response actions are durable jobs with
+  `approvalPolicy: 'required'`; execution re-checks approval, job type, incident id and target id
+  against the response record before acting. Retention deletes only expired VIGIL-owned rows and
+  protects any event id referenced by an incident. VIGIL never displays a security score and never
+  fabricates provider or integration status. Keep `vigil/catalog.ts`, `jobs/vigil-jobs.ts`,
+  capability/planning references and handlers in sync. The five primary navigation pages remain
+  Chat, Integrations, History, Settings and CARAVAN; VIGIL requires the owner subject; the admin role alone is not a shortcut.
