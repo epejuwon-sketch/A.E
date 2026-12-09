@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -17,13 +17,31 @@ export function resolveDatabasePath(env: NodeJS.ProcessEnv = process.env): strin
 /** Opens a SQLite database with the pragmas this application relies on. */
 export function openDatabase(file: string): DatabaseSync {
   if (file !== ':memory:') {
-    mkdirSync(path.dirname(file), { recursive: true });
+    const directory = path.dirname(file);
+    const existed = existsSync(directory);
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    if (!existed) {
+      try {
+        chmodSync(directory, 0o700);
+      } catch {
+        // A shared deployment may deliberately manage directory ownership.
+      }
+    }
   }
 
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 5000');
+  if (file !== ':memory:') {
+    for (const suffix of ['', '-wal', '-shm']) {
+      try {
+        chmodSync(`${file}${suffix}`, 0o600);
+      } catch {
+        // Best-effort hardening; the database still opens if chmod is unsupported.
+      }
+    }
+  }
   return db;
 }
 

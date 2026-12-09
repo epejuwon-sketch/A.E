@@ -16,6 +16,14 @@ if (production) {
   if (!(process.env.APP_URL ?? '').startsWith('https://')) {
     notices.push('APP_URL is not HTTPS; production should be served over TLS.');
   }
+  if (!process.env.A_E_OWNER_PASSPHRASE_HASH && !process.env.A_E_ADMIN_PASSPHRASE_HASH) {
+    problems.push(
+      'No owner or admin passphrase hash is configured; production sign-in would be impossible.',
+    );
+  }
+  if (process.env.A_E_ALLOW_DEV_SESSION === 'true') {
+    problems.push('A_E_ALLOW_DEV_SESSION must not be enabled in production.');
+  }
 } else if (!secret) {
   notices.push('SESSION_SECRET is unset; development will use an ephemeral key.');
 }
@@ -27,7 +35,31 @@ for (const key of Object.keys(process.env)) {
 }
 
 if (process.env.GEMINI_API_KEY) {
-  notices.push('GEMINI_API_KEY is present. The provider remains unverified until Prompt 03.');
+  notices.push(
+    'GEMINI_API_KEY is present. The provider remains configured_unverified until Settings verifies it.',
+  );
+}
+
+const googleKeys = [
+  'GOOGLE_OAUTH_CLIENT_ID',
+  'GOOGLE_OAUTH_CLIENT_SECRET',
+  'A_E_TOKEN_ENCRYPTION_KEY',
+];
+const configuredGoogle = googleKeys.filter((key) => Boolean(process.env[key]));
+if (configuredGoogle.length > 0 && configuredGoogle.length < googleKeys.length) {
+  notices.push('Google Drive OAuth is partially configured; it will remain unavailable.');
+}
+
+if (process.env.A_E_SEARCH_PROVIDER === 'tavily' && !process.env.TAVILY_API_KEY) {
+  notices.push(
+    'A_E_SEARCH_PROVIDER=tavily is selected but TAVILY_API_KEY is unset; external search is blocked.',
+  );
+}
+
+if (Boolean(process.env.CARAVAN_API_BASE_URL) !== Boolean(process.env.CARAVAN_API_TOKEN)) {
+  notices.push(
+    'CARAVAN_API_BASE_URL and CARAVAN_API_TOKEN must both be set; the link stays unconfigured.',
+  );
 }
 
 const print = (label, items) => {

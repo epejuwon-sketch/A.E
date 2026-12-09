@@ -38,9 +38,15 @@ export function middleware(request: NextRequest): NextResponse {
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('content-security-policy', policy);
 
+  const suppliedRequestId = request.headers.get('x-request-id');
+  const requestId =
+    suppliedRequestId && /^[A-Za-z0-9._-]{8,128}$/.test(suppliedRequestId)
+      ? suppliedRequestId
+      : crypto.randomUUID();
+
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('content-security-policy', policy);
-  response.headers.set('x-request-id', request.headers.get('x-request-id') ?? crypto.randomUUID());
+  response.headers.set('x-request-id', requestId);
   return response;
 }
 

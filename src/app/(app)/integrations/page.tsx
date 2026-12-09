@@ -59,7 +59,7 @@ export default async function IntegrationsPage() {
             ? driveStatus.detail
             : auth.session
               ? 'Drive status could not be read. Settings → Memory shows the current state.'
-              : 'Sign in to inspect the Drive connection. OAuth and metadata sync exist; content indexing does not yet.',
+              : 'Sign in to inspect the Drive connection. OAuth, encrypted tokens, verification and owner-selected text indexing exist.',
         }
       : entry.id === 'caravan'
         ? {

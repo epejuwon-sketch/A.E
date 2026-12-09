@@ -72,9 +72,9 @@ test.describe('isolated preview runtime', () => {
     const denied = await request.get(preview.previewUrl);
     expect([403, 409, 404]).toContain(denied.status());
   });
+});
 
-  test('preview access requires authentication', async ({ request }) => {
-    const response = await request.get('/api/previews');
-    expect(response.status()).toBe(401);
-  });
+test('preview access requires authentication', async ({ request }) => {
+  const response = await request.get('/api/previews');
+  expect(response.status()).toBe(401);
 });

@@ -2,7 +2,7 @@
   "name": "a-e",
   "version": "0.1.0",
   "private": true,
-  "description": "A E — a personal AI assistant. Minimalist interface, substantial capability.",
+  "description": "A E \u2014 a personal AI assistant. Minimalist interface, substantial capability.",
   "engines": {
     "node": ">=22.5.0"
   },
@@ -18,7 +18,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "check:env": "node scripts/check-env.mjs",
-    "verify": "npm run lint && npm run typecheck && npm run test && npm run build"
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "verify:release": "npm run verify && npm run test:e2e && npm audit --audit-level=high"
   },
   "dependencies": {
     "@google/genai": "3.8.0",

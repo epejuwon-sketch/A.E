@@ -34,9 +34,10 @@ export const integrationCatalog: readonly IntegrationEntry[] = [
     name: 'Web research',
     category: 'research',
     description: 'Retrieve and synthesise current information from the web.',
-    status: 'planned',
+    status: 'unconfigured',
     auth: 'api_key',
-    availabilityNote: 'Retrieval pipeline arrives in a later prompt.',
+    availabilityNote:
+      'Internal research is available. External retrieval requires A_E_SEARCH_PROVIDER=tavily and a verified Tavily key.',
   },
   {
     id: 'image-generation',
@@ -51,19 +52,21 @@ export const integrationCatalog: readonly IntegrationEntry[] = [
     id: 'voice',
     name: 'Voice',
     category: 'communication',
-    description: 'Speak with A E using on-device capture and spoken replies.',
-    status: 'planned',
+    description: 'Capture microphone audio and transcribe it with the verified provider.',
+    status: 'unconfigured',
     auth: 'none',
-    availabilityNote: 'Voice intelligence arrives in a later prompt.',
+    availabilityNote:
+      'Microphone transcription requires verified Gemini. Spoken replies are not implemented.',
   },
   {
     id: 'code-execution',
     name: 'Code execution',
     category: 'development',
     description: 'Run and test code in an isolated execution environment.',
-    status: 'planned',
+    status: 'unconfigured',
     auth: 'none',
-    availabilityNote: 'The execution engine arrives in a later prompt.',
+    availabilityNote:
+      'Requires an available Docker runtime. Commands are allowlisted and never run on the host.',
   },
   {
     id: 'github',

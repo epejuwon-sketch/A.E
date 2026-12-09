@@ -95,5 +95,6 @@ export interface DocumentRepository {
     options?: { documentId?: string; limit?: number },
   ): Promise<DocumentChunkIndexEntry[]>;
   removeLocalIndex(ownerId: string, documentId: string): Promise<boolean>;
+  removeBySourceType(ownerId: string, sourceType: DocumentSourceType): Promise<number>;
   describe(): Promise<{ state: 'ready' | 'error'; detail: string; documents: number }>;
 }

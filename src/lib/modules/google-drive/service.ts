@@ -110,7 +110,9 @@ export interface DriveService {
   authorizationUrl(ownerId: string): Promise<string>;
   completeConnection(ownerId: string, code: string, state: string): Promise<DriveStatus>;
   verify(ownerId: string): Promise<DriveStatus>;
-  disconnect(ownerId: string): Promise<{ status: DriveStatus; revokedRemotely: boolean }>;
+  disconnect(
+    ownerId: string,
+  ): Promise<{ status: DriveStatus; revokedRemotely: boolean; removedDocuments: number }>;
   syncMetadata(ownerId: string, pageSize?: number): Promise<{ indexed: number; files: number }>;
   indexFile(ownerId: string, fileId: string): Promise<DriveIndexResult>;
 }
@@ -229,11 +231,13 @@ export function createDriveService(options: DriveServiceOptions = {}): DriveServ
         }
       }
       await repository.markRevoked(ownerId);
+      const removedDocuments = await documents.removeBySourceType(ownerId, 'drive');
       await repository.recordEvent(ownerId, 'drive.connection_changed', {
         action: 'revoked',
         revokedRemotely,
+        removedDocuments,
       });
-      return { status: await status(ownerId), revokedRemotely };
+      return { status: await status(ownerId), revokedRemotely, removedDocuments };
     },
 
     async indexFile(ownerId, fileId) {

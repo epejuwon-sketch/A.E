@@ -9,10 +9,22 @@ const SENSITIVE_KEY =
 const REDACTED = '[redacted]';
 const MAX_DEPTH = 6;
 const MAX_ARRAY = 50;
+const SECRET_PATTERNS: Array<[RegExp, string]> = [
+  [/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted-google-key]'],
+  [/\b(?:Bearer|Token)\s+[A-Za-z0-9._~+/=-]{12,}\b/gi, 'Bearer [redacted]'],
+];
+
+function redactString(value: string): string {
+  let result = value.length > 2000 ? `${value.slice(0, 2000)}…` : value;
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    result = result.replace(pattern, replacement);
+  }
+  return result;
+}
 
 function redact(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined) return value;
-  if (typeof value === 'string') return value.length > 2000 ? `${value.slice(0, 2000)}…` : value;
+  if (typeof value === 'string') return redactString(value);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
   if (typeof value === 'bigint') return value.toString();
   if (value instanceof Error) {

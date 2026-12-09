@@ -1,3 +1,6 @@
+import { chmod, mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -79,6 +82,38 @@ describe('migrations', () => {
     expect(
       resolveDatabasePath({ A_E_DATABASE_PATH: ':memory:' } as unknown as NodeJS.ProcessEnv),
     ).toBe(':memory:');
+  });
+});
+
+describe('database file permissions', () => {
+  it('creates the database and its directory owner-only', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'ae-db-perms-'));
+    const file = path.join(directory, 'nested', 'a-e.db');
+    const db = openDatabase(file);
+    try {
+      const directoryMode = (await stat(path.dirname(file))).mode & 0o777;
+      const fileMode = (await stat(file)).mode & 0o777;
+      expect(directoryMode).toBe(0o700);
+      expect(fileMode).toBe(0o600);
+    } finally {
+      db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('database directory ownership', () => {
+  it('does not change the mode of an existing shared directory', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'ae-db-existing-'));
+    const file = path.join(directory, 'a-e.db');
+    await chmod(directory, 0o755);
+    const db = openDatabase(file);
+    try {
+      expect((await stat(directory)).mode & 0o777).toBe(0o755);
+    } finally {
+      db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 

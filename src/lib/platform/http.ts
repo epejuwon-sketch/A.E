@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import { getServerEnv } from './env';
 import { AuthorizationError, ValidationError } from './errors';
 
 const MAX_BODY_BYTES = 32 * 1024;
@@ -12,7 +13,11 @@ export function requestId(request: Request): string {
   return crypto.randomUUID();
 }
 
-export function clientAddress(request: Request): string {
+export function clientAddress(
+  request: Request,
+  trustProxy = getServerEnv().A_E_TRUST_PROXY,
+): string {
+  if (!trustProxy) return 'direct';
   const forwarded = request.headers.get('x-forwarded-for');
   const first = forwarded?.split(',')[0]?.trim();
   if (first) return first;
@@ -50,9 +55,25 @@ async function readBoundedText(request: Request, maxBytes: number): Promise<stri
     throw new ValidationError('Request body too large.');
   }
 
-  const text = await request.text();
-  if (text.length > maxBytes) throw new ValidationError('Request body too large.');
-  return text;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new ValidationError('Request body too large.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString('utf8');
 }
 
 function parseJson<T>(text: string, schema: z.ZodType<T>): T {

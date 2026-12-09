@@ -66,6 +66,20 @@ describe('structured logger', () => {
     expect(lines()[0]?.msg).toBe('shown');
   });
 
+  it('redacts provider keys and bearer values embedded in free text', () => {
+    const { lines } = capture();
+    createLogger().error('provider failure', {
+      detail:
+        'request failed with AIzaSyA123456789012345678901234567890 and Bearer abcdefghijklmnop',
+    });
+
+    const record = lines()[0] as { detail: string };
+    expect(record.detail).not.toContain('AIzaSy');
+    expect(record.detail).not.toContain('abcdefghijklmnop');
+    expect(record.detail).toContain('[redacted-google-key]');
+    expect(record.detail).toContain('Bearer [redacted]');
+  });
+
   it('truncates very long strings', () => {
     const { lines } = capture();
     createLogger().info('long', { text: 'x'.repeat(5000) });

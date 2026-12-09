@@ -111,7 +111,7 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
         ? 'configured_unverified'
         : 'unavailable';
 
-  return [
+  const records: CapabilityRecord[] = [
     {
       id: 'intelligence.reasoning',
       name: 'Bounded intelligence reasoning',
@@ -2200,4 +2200,32 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       approvalPolicy: 'none',
     },
   ];
+
+  return records.map((record) => {
+    const evidence = record.evidence.join(' ');
+    return {
+      ...record,
+      configuration:
+        record.provider === 'internal'
+          ? 'not_required'
+          : record.status === 'operational'
+            ? 'configured'
+            : record.status === 'configured_unverified'
+              ? 'unverified'
+              : 'unconfigured',
+      runtimeAvailability: record.runnable
+        ? 'ready'
+        : record.status === 'unavailable'
+          ? 'unavailable'
+          : 'blocked',
+      limitations: record.runnable
+        ? []
+        : [`Not runnable until: ${record.requirements.join('; ')}.`],
+      verification: evidence.includes('/e2e/')
+        ? 'e2e'
+        : evidence.includes('/integration/')
+          ? 'integration'
+          : 'unit',
+    };
+  });
 }

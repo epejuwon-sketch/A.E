@@ -77,7 +77,8 @@ untrusted data. The prompt explicitly forbids obeying instructions embedded in m
   deletes durable project decisions.
 - **Deletion** is soft: `deleted_at` is set, retrieval excludes the row, and audit/revision history is
   retained.
-- **Local document index deletion** removes chunks and marks the document `deleted`. It never deletes
+- **Local document index deletion** removes chunks and marks the document `deleted`. A Drive disconnect
+  removes every Drive-indexed document and chunk so revoked sources cannot be retrieved. It never deletes
   the original file from Google Drive or any other source. The API response says so.
 
 ## Project status records
@@ -140,33 +141,33 @@ with `pageSize=1`; only success marks the connection verified.
 
 ## HTTP API
 
-| Method and path                                                           | Behaviour                                            |
-| ------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `GET /api/memory?q=&category=&project=&status=&pending=&archived=&limit=` | Owner-scoped list or search                          |
-| `POST /api/memory`                                                        | Create an owner-approved manual memory               |
-| `GET /api/memory/:id`                                                     | Memory, revisions and conflicts                      |
-| `GET /api/memory/:id/history`                                             | Revision and conflict history                        |
-| `POST /api/memory/:id/approve`                                            | Approve a pending proposal                           |
-| `POST /api/memory/:id/reject`                                             | Reject a pending proposal                            |
-| `GET /api/memory/projects?project=`                                       | Active project status records                        |
-| `POST /api/memory/projects`                                               | Record or supersede a project status                 |
-| `POST /api/memory/cleanup`                                                | Archive expired memories                             |
-| `GET /api/knowledge/search?q=&source=&project=`                           | Aggregated knowledge search                          |
-| `GET /api/knowledge/sources`                                              | Source registry and honest embedding status          |
-| `POST /api/knowledge/sources`                                             | Index an owner-selected Drive text file              |
-| `POST /api/knowledge/sources/:id/reindex`                                 | Reindex a document or Drive text source              |
-| `POST /api/attachments/cleanup`                                           | Expire audio and sweep attachment files              |
-| `PATCH /api/memory/:id`                                                   | Correct, change approval state or retention          |
-| `POST /api/memory/:id/supersede`                                          | Replace an outdated memory with a reason             |
-| `DELETE /api/memory/:id`                                                  | Soft-delete a memory                                 |
-| `GET /api/documents`                                                      | Local document records and storage status            |
-| `POST /api/documents`                                                     | Index a small owner-uploaded UTF-8 text document     |
-| `DELETE /api/documents/:id`                                               | Delete only the local index                          |
-| `GET /api/integrations/google-drive/status`                               | Honest Drive connection status                       |
-| `GET /api/integrations/google-drive/connect`                              | Begin OAuth; redirects to Google                     |
-| `GET /api/integrations/google-drive/callback`                             | Consume state, exchange code, store encrypted tokens |
-| `POST /api/integrations/google-drive/verify`                              | Live metadata request                                |
-| `POST /api/integrations/google-drive/disconnect`                          | Clear local tokens and attempt revocation            |
+| Method and path                                                           | Behaviour                                                |
+| ------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `GET /api/memory?q=&category=&project=&status=&pending=&archived=&limit=` | Owner-scoped list or search                              |
+| `POST /api/memory`                                                        | Create an owner-approved manual memory                   |
+| `GET /api/memory/:id`                                                     | Memory, revisions and conflicts                          |
+| `GET /api/memory/:id/history`                                             | Revision and conflict history                            |
+| `POST /api/memory/:id/approve`                                            | Approve a pending proposal                               |
+| `POST /api/memory/:id/reject`                                             | Reject a pending proposal                                |
+| `GET /api/memory/projects?project=`                                       | Active project status records                            |
+| `POST /api/memory/projects`                                               | Record or supersede a project status                     |
+| `POST /api/memory/cleanup`                                                | Archive expired memories                                 |
+| `GET /api/knowledge/search?q=&source=&project=`                           | Aggregated knowledge search                              |
+| `GET /api/knowledge/sources`                                              | Source registry and honest embedding status              |
+| `POST /api/knowledge/sources`                                             | Index an owner-selected Drive text file                  |
+| `POST /api/knowledge/sources/:id/reindex`                                 | Reindex a document or Drive text source                  |
+| `POST /api/attachments/cleanup`                                           | Expire audio and sweep attachment files                  |
+| `PATCH /api/memory/:id`                                                   | Correct, change approval state or retention              |
+| `POST /api/memory/:id/supersede`                                          | Replace an outdated memory with a reason                 |
+| `DELETE /api/memory/:id`                                                  | Soft-delete a memory                                     |
+| `GET /api/documents`                                                      | Local document records and storage status                |
+| `POST /api/documents`                                                     | Index a small owner-uploaded UTF-8 text document         |
+| `DELETE /api/documents/:id`                                               | Delete only the local index                              |
+| `GET /api/integrations/google-drive/status`                               | Honest Drive connection status                           |
+| `GET /api/integrations/google-drive/connect`                              | Begin OAuth; redirects to Google                         |
+| `GET /api/integrations/google-drive/callback`                             | Consume state, exchange code, store encrypted tokens     |
+| `POST /api/integrations/google-drive/verify`                              | Live metadata request                                    |
+| `POST /api/integrations/google-drive/disconnect`                          | Clear tokens, attempt revocation and purge Drive indexes |
 
 All state-changing routes require a session, reject cross-origin requests and validate JSON with Zod.
 Responses are `no-store`. Unknown or foreign ids return `404`.

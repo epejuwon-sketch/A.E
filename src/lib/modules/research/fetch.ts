@@ -70,6 +70,52 @@ function isPrivateIpv4(address: string): boolean {
   );
 }
 
+function parseIpv6(value: string): number[] | null {
+  const [head, tail, extra] = value.split('::');
+  if (extra !== undefined) return null;
+  const headParts = head ? head.split(':') : [];
+  const tailParts = tail ? tail.split(':') : [];
+  const missing = 8 - headParts.length - tailParts.length;
+  if (missing < 0 || (tail === undefined && missing !== 0)) return null;
+  const groups = [...headParts, ...Array.from({ length: missing }, () => '0'), ...tailParts];
+  if (groups.length !== 8) return null;
+  const parsed = groups.map((group) =>
+    /^[0-9a-f]{1,4}$/i.test(group) ? Number.parseInt(group, 16) : Number.NaN,
+  );
+  return parsed.some((group) => !Number.isFinite(group)) ? null : parsed;
+}
+
+function ipv4FromGroups(high: number, low: number): string {
+  return `${Math.floor(high / 256)}.${high % 256}.${Math.floor(low / 256)}.${low % 256}`;
+}
+
+function isPrivateIpv6(value: string): boolean {
+  const groups = parseIpv6(value);
+  if (!groups) return true;
+  const [first = 0, second = 0, third = 0] = groups;
+
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    return isPrivateIpv4(ipv4FromGroups(groups[6] ?? 0, groups[7] ?? 0));
+  }
+  if (groups.slice(0, 6).every((group) => group === 0)) {
+    return isPrivateIpv4(ipv4FromGroups(groups[6] ?? 0, groups[7] ?? 0));
+  }
+
+  if ((first & 0xfe00) === 0xfc00) return true;
+  if ((first & 0xffc0) === 0xfe80) return true;
+  if ((first & 0xff00) === 0xff00) return true;
+  if ((first & 0xffc0) === 0xfec0) return true;
+  if (first === 0x0100 && second === 0 && third === 0) return true;
+  if (first === 0x2001 && second === 0x0db8) return true;
+  if (first === 0x2001 && second === 0x0000) return true;
+  if (first === 0x2001 && [0x0010, 0x0020, 0x0030].includes(second)) return true;
+  if (first === 0x2001 && second === 0x0002 && third === 0) return true;
+  if (first === 0x2002) return true;
+  if (first === 0x64 && second === 0xff9b) return true;
+  if ((first & 0xfff0) === 0x3ff0) return true;
+  return false;
+}
+
 export function isPrivateAddress(address: string): boolean {
   const clean = address
     .toLowerCase()
@@ -77,30 +123,17 @@ export function isPrivateAddress(address: string): boolean {
     .replace(/^\[|\]$/g, '');
   if (isIP(clean) === 0) return false;
   if (/^\d+\.\d+\.\d+\.\d+$/.test(clean)) return isPrivateIpv4(clean);
-  if (clean === '::1' || clean === '::') return true;
-  if (clean.startsWith('::ffff:')) {
-    const tail = clean.slice(7);
-    if (/^\d+\.\d+\.\d+\.\d+$/.test(tail)) return isPrivateIpv4(tail);
-    const mapped = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
-    if (mapped) {
-      const high = Number.parseInt(mapped[1] ?? '0', 16);
-      const low = Number.parseInt(mapped[2] ?? '0', 16);
-      return isPrivateIpv4(
-        `${Math.floor(high / 256)}.${high % 256}.${Math.floor(low / 256)}.${low % 256}`,
-      );
+
+  const embedded = /(?:^|:)(\d+\.\d+\.\d+\.\d+)$/.exec(clean);
+  if (embedded) {
+    const ipv4 = embedded[1] ?? '';
+    const prefix = clean.slice(0, clean.length - ipv4.length).replace(/:$/, '');
+    if (prefix === '' || prefix === '::' || prefix === '::ffff' || prefix.endsWith(':ffff')) {
+      return isPrivateIpv4(ipv4);
     }
-    return true;
   }
-  if (clean.startsWith('fc') || clean.startsWith('fd')) return true;
-  if (/^fe[89ab]/.test(clean)) return true;
-  if (clean.startsWith('ff')) return true;
-  if (/^fec0:/.test(clean)) return true;
-  if (/^2001:db8(:|$)/.test(clean)) return true;
-  if (/^2001:0(:|$)/.test(clean)) return true;
-  if (/^2001:(10|20|30):/.test(clean)) return true;
-  if (/^2002:/.test(clean)) return true;
-  if (/^64:ff9b:/.test(clean)) return true;
-  return false;
+
+  return isPrivateIpv6(clean);
 }
 
 export function validateHttpUrl(value: string): URL {

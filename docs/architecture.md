@@ -25,14 +25,14 @@ work later when load or isolation actually demands it.
 | Frontend                | Rendering, navigation, input capture, local preferences                                                                 | `src/app/(app)`, `src/components`, `src/design`                     | Implemented                                               |
 | Backend / API           | Request handling, validation, authn/authz checks, JSON contracts                                                        | `src/app/api`, `src/middleware.ts`                                  | Implemented                                               |
 | Intelligence provider   | Model access, verification, streaming, context, concurrency                                                             | `src/lib/modules/intelligence`                                      | Implemented; honest when unconfigured                     |
-| Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, project status, document index                           | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; scheduled cleanup pending                    |
+| Memory and persistence  | Conversations, messages, sessions, personal memory, revisions, project status, document index                           | `src/lib/db`, `src/lib/modules/conversation`, `memory`, `documents` | Implemented; cleanup is owner/request-triggered           |
 | Knowledge intelligence  | Owner-scoped contextual retrieval, temporal reasoning, conflicts, entities, relationships and optional semantic vectors | `src/lib/modules/knowledge/intelligence`                            | Implemented; semantic embeddings require verification     |
 | Attachments             | Owner-scoped image, audio and document bytes, signatures, metadata, provider parts and cleanup                          | `src/lib/modules/attachments`                                       | Implemented; provider verification required               |
 | Execution services      | Planning, task state, approval gating, workspace files, isolated commands                                               | `src/lib/modules/planning`, `src/lib/modules/development`           | Implemented; previews via Docker                          |
 | Integrations            | Google Drive OAuth and metadata, APIs, research, image, voice                                                           | `src/lib/modules/google-drive`, `integrations` catalog              | Drive foundation implemented; others catalogued           |
 | Research                | Planning, staged investigation, safe pinned retrieval, gaps, independence, confidence and cited reports                 | `src/lib/modules/research`                                          | Implemented; external search requires a verified provider |
 | Security and governance | Sessions, roles, headers, audit-friendly logging                                                                        | `src/lib/identity`, `src/lib/platform`, `src/middleware.ts`         | Baseline implemented                                      |
-| Background jobs         | Scheduled work, notifications                                                                                           | Waterflow events now; worker process later                          | Not implemented                                           |
+| Background jobs         | Scheduled work, notifications                                                                                           | Waterflow events now; worker process later                          | Not implemented; no scheduler claim                       |
 | Preview infrastructure  | Tokenized Docker previews, proxy routing and browser verification                                                       | `src/lib/modules/development/preview`                               | Implemented; Docker required                              |
 | Browser automation      | Isolated Chromium sessions, page inspection, workflows, approvals and evidence                                          | `src/lib/modules/browser`                                           | Implemented; Docker required                              |
 | Multimodal reasoning    | Bounded image/audio/document parts, screenshot analysis and provenance                                                  | `src/lib/modules/intelligence`, `attachments`                       | Implemented; no speech output                             |
@@ -182,9 +182,9 @@ database driver is imported anywhere in `src/`, and A E's own storage layer is c
 `src/lib/db` and the conversation repository. That keeps the separation structural rather than
 aspirational.
 
-## Deliberate non-goals after Prompt 07
+## Deliberate non-goals after Prompt 15
 
-Drive content download for binary or Google-native files, embeddings/vector search, scheduled Drive
-sync, automatic retention cleanup, autonomous plan runners, full framework dev servers, SKILLFORGE,
-VIGIL monitoring, a durable Waterflow transport, CARAVAN funding data, payments and deployment
-automation. Their boundaries exist; their implementations do not.
+The core baseline is complete. Prompts 16–30 add features without replacing these boundaries:
+scheduled background work, a durable Waterflow transport, autonomous plan runners, full framework
+development servers, SKILLFORGE, VIGIL monitoring, CARAVAN funding data, payments, image generation,
+voice output and deployment automation. Their boundaries exist; their implementations do not.

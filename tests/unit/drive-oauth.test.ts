@@ -201,6 +201,19 @@ describe('Google Drive OAuth foundation', () => {
     expect(row.token_ciphertext).toBe('');
   });
 
+  it('removes Drive-indexed documents when the owner disconnects', async () => {
+    const state = await createDriveConnectionRepository({ db }).createState(OWNER, 'google-drive');
+    await service.completeConnection(OWNER, 'code', state);
+    await service.verify(OWNER);
+    await service.indexFile(OWNER, FILE.id);
+    expect(await documents.search(OWNER, 'rollback review')).not.toHaveLength(0);
+
+    const result = await service.disconnect(OWNER);
+    expect(result.removedDocuments).toBe(1);
+    expect(await documents.search(OWNER, 'rollback review')).toEqual([]);
+    expect((await documents.list(OWNER)).items).toEqual([]);
+  });
+
   it('indexes an owner-selected UTF-8 Drive file only after verification', async () => {
     const state = await createDriveConnectionRepository({ db }).createState(OWNER, 'google-drive');
     await service.completeConnection(OWNER, 'code', state);

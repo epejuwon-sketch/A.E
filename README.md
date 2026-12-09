@@ -8,10 +8,11 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–10 of 30: the engineering foundation, durable conversations,
-the live Gemini intelligence path, the personal memory / Google Drive foundation, durable task
-planning with approvals, the controlled development environment, isolated previews and browser
-automation, and multimodal conversation attachments**. The interface,
+This repository contains **Prompts 01–15 of 30: the completed core foundation**, including durable
+conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
+durable planning with approvals, controlled development and execution, isolated previews, browser
+automation, multimodal attachments, research and investigations, and contextual knowledge
+intelligence. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -30,16 +31,19 @@ and the interface never claims a connection until a live verification succeeds.
 | Development workspaces                                               | Owner-scoped files, hash revisions, path policy, artifact integrity                                                 |
 | Isolated commands                                                    | Allowlisted Docker runner, no network, read-only root, timeout and resource caps                                    |
 | Previews                                                             | Tokenized Docker runtimes, proxy routing, five-viewport browser verification                                        |
+| Research                                                             | Internal/external planning, staged investigations, safe retrieval, cited reports                                    |
+| Knowledge intelligence                                               | Owner-scoped contextual retrieval, freshness, conflicts, entities and optional embeddings                           |
 | Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence                         |
-| Google Drive                                                         | OAuth foundation, encrypted tokens, honest unconfigured state; no content sync yet                                  |
+| Google Drive                                                         | OAuth foundation, encrypted tokens, owner-selected UTF-8 indexing; no background or binary sync                     |
 | Documents                                                            | Local UTF-8 indexing with metadata-only unsupported formats                                                         |
 | Multimodal attachments                                               | Owner-scoped image, audio and document uploads; validated signatures and bounded provider parts                     |
 | Image understanding                                                  | Gemini image input through the verified provider; bounded to two image parts per request                            |
 | Voice input and transcription                                        | Explicit microphone recording, owner-only audio storage and Gemini transcription; speech output remains unavailable |
 | Browser visual analysis                                              | Screenshot capture, owner-only attachment storage and Gemini observations; no direct file edits                     |
-| Voice output, research, image generation                             | Catalogued as planned, not implemented                                                                              |
-| CARAVAN                                                              | Admin-gated route and API client; no database access exists in this codebase                                        |
-| VIGIL, SKILLFORGE, Waterflow                                         | Contracts only (Waterflow bus is implemented and tested)                                                            |
+| Voice output, image generation                                       | Catalogued as planned, not implemented                                                                              |
+| CARAVAN                                                              | Admin-gated route and API client; no database access; live CARAVAN check not performed                              |
+| Waterflow                                                            | In-process typed event bus implemented and tested; durable transport is later                                       |
+| VIGIL, SKILLFORGE                                                    | Roadmap boundaries only; not implemented in the core baseline                                                       |
 
 Nothing in the interface claims a capability that is not present. Where something is not connected,
 the interface says so. Without `GEMINI_API_KEY`, chat explains the missing configuration and refuses
@@ -62,8 +66,12 @@ Production-style run:
 
 ```bash
 SESSION_SECRET="$(openssl rand -base64 48)" APP_URL="https://your.host" npm run build
-SESSION_SECRET="…" APP_URL="https://your.host" npm run start
+SESSION_SECRET="…" APP_URL="https://your.host" \
+A_E_OWNER_PASSPHRASE_HASH="…" npm run start
 ```
+
+Generate the passphrase hash with `node scripts/hash-passphrase.mjs`. Production refuses to sign
+sessions without `SESSION_SECRET`, and `npm run check:env` reports missing owner/admin credentials.
 
 ## Commands
 
@@ -140,6 +148,8 @@ Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planni
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).
 Security posture: [`docs/security.md`](docs/security.md).
 Configuration: [`docs/environment.md`](docs/environment.md).
+Operations, owner setup, backup/restore, runbook and troubleshooting: [`docs/operations.md`](docs/operations.md).
+Provider setup and honest integration states: [`docs/providers.md`](docs/providers.md).
 Responsive behaviour and tested viewports: [`docs/responsive.md`](docs/responsive.md).
 
 ## Configuration

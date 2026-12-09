@@ -21,6 +21,7 @@ const integer = (minimum: number, maximum: number, fallback: number) =>
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_URL: z.preprocess(emptyToUndefined, z.url().default('http://localhost:3000')),
+  A_E_TRUST_PROXY: flag,
   LOG_LEVEL: z.preprocess(
     emptyToUndefined,
     z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -313,6 +314,13 @@ export function getEnvStatus(): EnvStatus {
 
   if (isProduction && !env.APP_URL.startsWith('https://')) {
     warnings.push({ variable: 'APP_URL', message: 'Production should be served over HTTPS.' });
+  }
+
+  if (isProduction && !env.A_E_OWNER_PASSPHRASE_HASH && !env.A_E_ADMIN_PASSPHRASE_HASH) {
+    issues.push({
+      variable: 'A_E_OWNER_PASSPHRASE_HASH',
+      message: 'At least one owner or admin passphrase hash is required in production.',
+    });
   }
 
   const sessionSigning: SessionSigning = env.SESSION_SECRET

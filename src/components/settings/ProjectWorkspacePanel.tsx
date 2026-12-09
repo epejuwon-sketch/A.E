@@ -466,7 +466,7 @@ export function ProjectWorkspacePanel({
           </button>
           {preview ? (
             <p className="ae-fineprint">
-              <a href={preview.url} target="_blank" rel="noreferrer">
+              <a href={preview.url} target="_blank" rel="noopener noreferrer">
                 Open preview
               </a>
               {preview.serviceId ? ' · service API proxied at /api/' : ''}

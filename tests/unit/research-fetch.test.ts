@@ -26,6 +26,9 @@ describe('safe research fetching', () => {
       'http://127.0.0.1/',
       'http://10.0.0.1/',
       'http://169.254.169.254/latest/meta-data',
+      'http://[::1]/',
+      'http://[0:0:0:0:0:0:0:1]/',
+      'http://[::127.0.0.1]/',
       'file:///etc/passwd',
       'https://user:pass@example.com/',
       'https://example.com:8443/',
@@ -151,8 +154,17 @@ describe('safe research fetching', () => {
   it('rejects IPv4-mapped IPv6 and reserved IPv6 ranges', () => {
     expect(isPrivateAddress('::ffff:127.0.0.1')).toBe(true);
     expect(isPrivateAddress('::ffff:7f00:1')).toBe(true);
+    expect(isPrivateAddress('::7f00:1')).toBe(true);
+    expect(isPrivateAddress('0:0:0:0:0:0:0:1')).toBe(true);
+    expect(isPrivateAddress('100::1')).toBe(true);
+    expect(isPrivateAddress('2001:2::1')).toBe(true);
     expect(isPrivateAddress('2001:db8::1')).toBe(true);
+    expect(isPrivateAddress('3fff::1')).toBe(true);
     expect(isPrivateAddress('fe80::1')).toBe(true);
+    expect(isPrivateAddress('fec0::1')).toBe(true);
+    expect(isPrivateAddress('fc00::1')).toBe(true);
+    expect(isPrivateAddress('ff02::1')).toBe(true);
     expect(isPrivateAddress('2001:4860:4860::8888')).toBe(false);
+    expect(isPrivateAddress('2606:4700:4700::1111')).toBe(false);
   });
 });

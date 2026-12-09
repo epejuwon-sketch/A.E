@@ -6,6 +6,7 @@ Copy `.env.example` to `.env.local` for development. Never commit real values.
 | --------------------------------------- | ----------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `NODE_ENV`                              | No          | `development`                                | Set by Next.js in `build`/`start`. Production enforces secret requirements.                                            |
 | `APP_URL`                               | Recommended | `http://localhost:3000`                      | Absolute origin for links and callbacks. Must be HTTPS in production.                                                  |
+| `A_E_TRUST_PROXY`                       | No          | `false`                                      | Trust `X-Forwarded-For`/`X-Real-IP` for rate limiting. Enable only behind a proxy that overwrites them.                |
 | `LOG_LEVEL`                             | No          | `info`                                       | `debug`, `info`, `warn`, `error`.                                                                                      |
 | `SESSION_SECRET`                        | Production  | —                                            | HMAC signing key, at least 32 characters. `openssl rand -base64 48`. Development generates an ephemeral key and warns. |
 | `GEMINI_API_KEY`                        | No          | —                                            | Presence marks Gemini `configured_unverified`. A live verification is still required.                                  |
@@ -113,8 +114,8 @@ Copy `.env.example` to `.env.local` for development. Never commit real values.
 | `A_E_ALLOW_DEV_SESSION`                 | No          | `false`                                      | Enables `POST /api/session` outside production only.                                                                   |
 | `A_E_DEV_SESSION_ADMIN`                 | No          | `false`                                      | Allows the development session to request the `admin` role.                                                            |
 | `A_E_DATABASE_PATH`                     | No          | `.data/a-e.db`                               | SQLite file for conversations, messages and sessions. `:memory:` is supported for tests.                               |
-| `A_E_OWNER_PASSPHRASE_HASH`             | No          | —                                            | scrypt hash enabling member sign-in. Generate with `node scripts/hash-passphrase.mjs`.                                 |
-| `A_E_ADMIN_PASSPHRASE_HASH`             | No          | —                                            | scrypt hash enabling administrative sign-in and CARAVAN access.                                                        |
+| `A_E_OWNER_PASSPHRASE_HASH`             | Production* | —                                            | scrypt hash enabling member sign-in. Generate with `node scripts/hash-passphrase.mjs`.                                 |
+| `A_E_ADMIN_PASSPHRASE_HASH`             | Production* | —                                            | scrypt hash enabling administrative sign-in and CARAVAN access.                                                        |
 | `A_E_AUTH_OIDC_ISSUER`                  | No          | —                                            | Reserved OIDC boundary. Presence is reported; no OIDC flow is implemented.                                             |
 | `A_E_LOGIN_RATE_LIMIT`                  | No          | `5`                                          | Attempts per five minutes per address. Test-only override; leave unset in production.                                  |
 | `A_E_CHAT_RATE_LIMIT`                   | No          | provider limit                               | Test-only chat requests-per-minute override; leave unset in production.                                                |
@@ -172,13 +173,17 @@ Development sessions are impossible under `NODE_ENV=production`; the flag is ign
 ```bash
 SESSION_SECRET="$(openssl rand -base64 48)" \
 APP_URL="https://your.host" \
+A_E_OWNER_PASSPHRASE_HASH="…" \
 NODE_ENV=production \
 npm run check:env
 
 npm run build
-SESSION_SECRET="…" APP_URL="https://your.host" npm run start
+SESSION_SECRET="…" APP_URL="https://your.host" A_E_OWNER_PASSPHRASE_HASH="…" npm run start
 ```
 
 - Serve over HTTPS so the session cookie is `Secure` and HSTS applies.
 - `GET /api/health` should return `200` with `"status":"ok"`.
 - `SESSION_SECRET` absence makes health `degraded` and session signing refuse to start.
+- Production also requires at least one owner or admin passphrase hash; otherwise health is
+  `degraded` because no one could sign in.
+- *One of the two passphrase hashes is required in production.

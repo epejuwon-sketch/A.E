@@ -65,7 +65,7 @@ function MessageAttachments({ attachments }: { attachments: AttachmentSummary[] 
       {attachments.map((attachment) => (
         <li className="ae-message__attachment" key={attachment.id}>
           {attachment.kind === 'image' ? (
-            <a href={attachment.url} target="_blank" rel="noreferrer">
+            <a href={attachment.url} target="_blank" rel="noopener noreferrer">
               <img src={attachment.url} alt={attachment.name} loading="lazy" />
             </a>
           ) : attachment.kind === 'audio' ? (
@@ -77,7 +77,7 @@ function MessageAttachments({ attachments }: { attachments: AttachmentSummary[] 
               className="ae-message__document"
               href={attachment.url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
             >
               <span aria-hidden="true">DOC</span>
               <span>{attachment.name}</span>

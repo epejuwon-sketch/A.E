@@ -15,6 +15,8 @@ const TOUCHED = [
   'CARAVAN_API_TOKEN',
   'A_E_ALLOW_DEV_SESSION',
   'A_E_DEV_SESSION_ADMIN',
+  'A_E_OWNER_PASSPHRASE_HASH',
+  'A_E_ADMIN_PASSPHRASE_HASH',
   'NEXT_PUBLIC_API_KEY',
 ] as const;
 
@@ -63,14 +65,26 @@ describe('environment validation', () => {
     expect(status.capabilities.sessionSigning).toBe('missing');
   });
 
-  it('accepts a production secret', () => {
+  it('accepts a production secret with an owner credential', () => {
+    setNodeEnv('production');
+    process.env.SESSION_SECRET = 'a'.repeat(48);
+    process.env.APP_URL = 'https://example.test';
+    process.env.A_E_OWNER_PASSPHRASE_HASH = 'scrypt$1$16384$8$1$c2FsdA$a2V5';
+
+    const status = getEnvStatus();
+    expect(status.ok).toBe(true);
+    expect(status.capabilities.sessionSigning).toBe('configured');
+    expect(status.capabilities.ownerAuthentication).toBe(true);
+  });
+
+  it('refuses a production environment with no sign-in credential', () => {
     setNodeEnv('production');
     process.env.SESSION_SECRET = 'a'.repeat(48);
     process.env.APP_URL = 'https://example.test';
 
     const status = getEnvStatus();
-    expect(status.ok).toBe(true);
-    expect(status.capabilities.sessionSigning).toBe('configured');
+    expect(status.ok).toBe(false);
+    expect(status.issues.map((issue) => issue.variable)).toContain('A_E_OWNER_PASSPHRASE_HASH');
   });
 
   it('flags secret-looking NEXT_PUBLIC variables', () => {

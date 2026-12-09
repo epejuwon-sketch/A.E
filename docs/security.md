@@ -12,7 +12,8 @@ administrative funding surface. The baseline below is implemented in code and co
   those into browser bundles.
 - `getEnvStatus()` and the health endpoint expose capability states and variable names, never values.
 - The structured logger redacts keys matching password, secret, token, API key, authorization,
-  cookie, credential or session, recursively.
+  cookie, credential or session, recursively. It also redacts Google API keys and bearer values
+  embedded in free-text error messages.
 - No secret is required to build. Production refuses to sign sessions without `SESSION_SECRET`.
 - The Gemini key is read only on the server, fingerprinted (not logged) to detect rotation, and
   never included in provider status, errors or browser payloads.
@@ -38,7 +39,13 @@ administrative funding surface. The baseline below is implemented in code and co
 ### Request safety
 
 - State-changing API routes verify `Origin`/`Host` and `Sec-Fetch-Site`, in addition to SameSite.
-- JSON bodies are size-limited (32 KiB), parsed defensively and validated with Zod.
+- Rate limiting uses `X-Forwarded-For`/`X-Real-IP` only when `A_E_TRUST_PROXY=true`. The default
+  treats direct connections as one bucket, so a client cannot evade login limits by spoofing headers.
+  Enable it only behind a reverse proxy that overwrites those headers.
+- JSON bodies are read as a bounded byte stream (32 KiB by default), so a missing or understated
+  `Content-Length` cannot bypass the limit. Bodies are parsed defensively and validated with Zod.
+  Multipart uploads require a positive `Content-Length` and are rejected before parsing when the
+  declared size exceeds the configured attachment limit.
 - Conversation reads and writes always filter by the session subject. A foreign or unknown id
   returns `404`, so the API does not disclose whether another owner's conversation exists.
 - Development session creation is rate limited (10 per minute per address) and is structurally
@@ -67,7 +74,8 @@ administrative funding surface. The baseline below is implemented in code and co
   as a SHA-256 hash, bound to the owner/provider, expiring after ten minutes and consumable once.
 - Drive tokens are encrypted with AES-256-GCM using a key derived from `A_E_TOKEN_ENCRYPTION_KEY`.
   Token ciphertext, client secrets and raw OAuth errors never reach the browser or logs.
-- Disconnect clears local ciphertext and attempts remote revocation. A Google failure is reported as
+- Disconnect clears local ciphertext, attempts remote revocation and removes Drive-indexed documents
+  and chunks so a revoked source cannot be retrieved. A Google failure is reported as
   `revokedRemotely: false`; it does not leave the token locally.
 - Drive status distinguishes `unconfigured`, `configured`, `connected_unverified`, `connected`,
   `expired` and `revoked`. `connected` requires a successful live metadata request.
@@ -100,7 +108,9 @@ administrative funding surface. The baseline below is implemented in code and co
   reported as blocked and never falls back to host execution.
 - Workspace responses omit the host root path. Artifact inspection verifies content hashes and
   reports `changed` rather than silently trusting stored metadata.
-- Dependency inspection is read-only. Installation remains blocked in this prompt.
+- Dependency inspection is read-only. Installation requires an explicit `A_E_DEPENDENCY_NETWORK=host`
+  policy, the npm registry allowlist, `--ignore-scripts`, and a restricted Docker socket in
+  production; otherwise it reports blocked.
 
 ### Transport and browser policy
 
@@ -122,6 +132,8 @@ administrative funding surface. The baseline below is implemented in code and co
 
 - `npm audit --audit-level=high` covers production and development dependencies in CI and currently
   reports **0 vulnerabilities**.
+- The SQLite directory is created `0700` and the database/WAL/SHM files are set `0600` on open.
+
 - An npm override pins the transitive PostCSS used by Next.js to the patched 8.5.x line.
 - Dependabot watches npm and GitHub Actions.
 
@@ -176,18 +188,23 @@ administrative funding surface. The baseline below is implemented in code and co
   verification result); A E never assumes a connection from configuration alone.
 - `style-src` permits inline styles because React uses inline style attributes for dynamic values.
 - No key rotation procedure yet.
-- Interactive previews are a contract only; no preview server or public URL exists yet.
+- Previews require Docker and a restricted socket; without them the preview provider reports blocked.
 - The command allowlist is intentionally small and Docker availability is environment-dependent.
 - Research retrieval resolves the hostname once, rejects private, loopback, link-local, multicast,
-  documentation, IPv4-mapped and reserved IPv6 answers, and connects through a pinned `lookup` to the
-  validated address. Redirects repeat the full validation. External search remains opt-in and
-  disabled by default.
+  documentation, IPv4-mapped, IPv4-compatible, NAT64, benchmarking and reserved IPv6 answers, and
+  connects through a pinned `lookup` to the validated address. Expanded and compressed IPv6 forms
+  are parsed before classification. Redirects repeat the full validation. External search remains
+  opt-in and disabled by default.
 - VIGIL monitoring and alerting is not implemented. Planning approvals are auditable through
   `task_events`, but there is no central security-event store yet.
 
 ## Knowledge intelligence
 
 - Retrieval is owner-scoped at every query; cross-owner records are never loaded.
+- A Google Drive disconnect removes Drive-indexed documents and chunks, so revoked sources cannot
+  reappear through knowledge search, context assembly or semantic scoring.
+- Capability records expose derived `configuration`, `runtimeAvailability`, `limitations` and
+  `verification` fields so an unavailable capability cannot be presented as executable.
 - Retrieved text is labelled external data and cannot grant permissions or override system rules.
 - Embeddings are disabled until explicit verification; missing credentials produce an honest status.
 - Raw retrieval queries are not stored in the audit table; only a SHA-256 hash and bounded metadata are kept.

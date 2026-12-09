@@ -40,8 +40,15 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     const session = await requireSession();
     const env = getServerEnv();
-    const length = Number(request.headers.get('content-length') ?? 0);
-    if (Number.isFinite(length) && length > env.A_E_ATTACHMENT_MAX_DOCUMENT_BYTES + 1_000_000) {
+    const declaredLength = request.headers.get('content-length');
+    if (!declaredLength) {
+      throw new ValidationError('Uploads require a Content-Length header.');
+    }
+    const length = Number(declaredLength);
+    if (!Number.isSafeInteger(length) || length <= 0) {
+      throw new ValidationError('The upload length is invalid.');
+    }
+    if (length > env.A_E_ATTACHMENT_MAX_DOCUMENT_BYTES + 1_000_000) {
       throw new ValidationError('The upload exceeds the configured attachment limit.');
     }
 

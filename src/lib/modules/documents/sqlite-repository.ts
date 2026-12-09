@@ -479,6 +479,41 @@ export function createSqliteDocumentRepository(
       }
     },
 
+    async removeBySourceType(ownerId, sourceType) {
+      const rows = db
+        .prepare(
+          `SELECT id, source_id FROM documents
+           WHERE owner_id = ? AND source_type = ? AND deleted_at IS NULL`,
+        )
+        .all(ownerId, sourceType) as Array<{ id: string; source_id: string }>;
+      if (rows.length === 0) return 0;
+      const timestamp = now();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const row of rows) {
+          db.prepare(
+            `UPDATE documents SET indexing_status = 'deleted', deleted_at = ?, updated_at = ?
+             WHERE id = ? AND owner_id = ?`,
+          ).run(timestamp, timestamp, row.id, ownerId);
+          db.prepare('DELETE FROM document_chunks WHERE owner_id = ? AND document_id = ?').run(
+            ownerId,
+            row.id,
+          );
+          audit(
+            ownerId,
+            'document.local_index_deleted',
+            { documentId: row.id, sourceType, sourceId: row.source_id, reason: 'source_revoked' },
+            timestamp,
+          );
+        }
+        db.exec('COMMIT');
+        return rows.length;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+
     async describe() {
       try {
         const row = db

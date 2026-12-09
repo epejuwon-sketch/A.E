@@ -18,4 +18,9 @@ export interface CapabilityRecord {
   risk?: 'low' | 'medium' | 'high' | 'critical';
   executionSupport?: 'none' | 'internal' | 'adapter';
   approvalPolicy?: 'none' | 'plan' | 'task';
+  /** Derived at read time so the UI never has to infer configuration state. */
+  configuration?: 'not_required' | 'configured' | 'unverified' | 'unconfigured';
+  runtimeAvailability?: 'ready' | 'blocked' | 'unavailable';
+  limitations?: string[];
+  verification?: 'unit' | 'integration' | 'e2e';
 }

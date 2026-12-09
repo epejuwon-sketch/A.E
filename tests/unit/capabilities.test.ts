@@ -74,4 +74,29 @@ describe('capability registry', () => {
       expect(capability.requirements.length).toBeGreaterThan(0);
     }
   });
+
+  it('reports configuration, runtime and limitations without overstating availability', () => {
+    const capabilities = listCapabilities({
+      provider: status({ state: 'configured_unverified', verified: false, usable: false }),
+      storageReady: true,
+    });
+    for (const capability of capabilities) {
+      expect(capability.configuration).toBeDefined();
+      expect(capability.runtimeAvailability).toBeDefined();
+      expect(capability.verification).toBeDefined();
+      expect(Array.isArray(capability.limitations)).toBe(true);
+      if (!capability.runnable) {
+        expect(capability.runtimeAvailability).not.toBe('ready');
+        expect(capability.limitations?.length).toBeGreaterThan(0);
+      }
+    }
+    expect(byId(capabilities, 'intelligence.reasoning')).toMatchObject({
+      configuration: 'unverified',
+      runtimeAvailability: 'blocked',
+    });
+    expect(byId(capabilities, 'planning.validate')).toMatchObject({
+      configuration: 'not_required',
+      runtimeAvailability: 'ready',
+    });
+  });
 });

@@ -66,6 +66,15 @@ describe('JSON body reader', () => {
     await expect(readJsonBody(request, schema)).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it('enforces the byte limit when content-length is absent and the body is multibyte', async () => {
+    const request = new Request('https://ae.test/api/session', {
+      method: 'POST',
+      headers: { host: 'ae.test', 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'member', note: 'é'.repeat(40) }),
+    });
+    await expect(readJsonBody(request, schema, 32)).rejects.toBeInstanceOf(ValidationError);
+  });
+
   it('reports validation issues without echoing values', async () => {
     try {
       await readJsonBody(post({}, { role: 'superuser' }), schema);
@@ -86,7 +95,10 @@ describe('request helpers', () => {
   });
 
   it('uses the first forwarded address', () => {
-    expect(clientAddress(post({ 'x-forwarded-for': '203.0.113.9, 10.0.0.1' }))).toBe('203.0.113.9');
-    expect(clientAddress(post({}))).toBe('unknown');
+    expect(clientAddress(post({ 'x-forwarded-for': '203.0.113.9, 10.0.0.1' }), true)).toBe(
+      '203.0.113.9',
+    );
+    expect(clientAddress(post({}), true)).toBe('unknown');
+    expect(clientAddress(post({ 'x-forwarded-for': '203.0.113.9' }), false)).toBe('direct');
   });
 });
