@@ -116,7 +116,7 @@ test('a local text document can be indexed and its index deleted without touchin
   await signIn(page);
   await page.goto('/settings');
   const label = uniqueLabel('Local document');
-  await page.locator('input[type=file]').setInputFiles({
+  await page.getByLabel('Index a text file').setInputFiles({
     name: `${label}.txt`,
     mimeType: 'text/plain',
     buffer: Buffer.from(`${label} contains a rollback checklist.`),

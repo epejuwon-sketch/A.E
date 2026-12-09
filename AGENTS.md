@@ -2,8 +2,8 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 16
-(owner account, secure account management and the unified Google ecosystem hub)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 17
+(durable background jobs, intelligent scheduling and notifications)**. Do not restart the project or replace completed work; build on it.
 
 ## Commands
 
@@ -30,6 +30,11 @@ npm run check:env
   Never add a third-party database driver. A E's own storage uses built-in `node:sqlite` in
   `src/lib/db` only.
 - Conversations and sessions are owner-scoped. Every repository query filters by `owner_id`.
+- Jobs, schedules, notifications and Waterflow outbox rows are owner-scoped. Claiming is transactional;
+  retries are bounded and dead-lettered. Do not claim a worker, browser channel or email provider is
+  live without runtime evidence. A_E_JOBS_WORKER=off forces manual ticks in tests.
+- The job runtime starts from `src/app/layout.tsx`, not `instrumentation.ts`: Next.js compiles edge
+  instrumentation together with middleware and its minifier currently rejects that bundle.
 - Auth supports the owner account (email/username + password) and owner/admin recovery passphrases,
   all with revocable server-side sessions. First-owner enrollment requires a one-time
   `A_E_OWNER_BOOTSTRAP_TOKEN`; no default password exists. Never log a passphrase, password, hash or

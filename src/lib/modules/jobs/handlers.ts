@@ -1,0 +1,573 @@
+import { getOwnerService } from '@/lib/modules/account';
+import { getBrowserService } from '@/lib/modules/browser/service';
+import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
+import { getDriveService } from '@/lib/modules/google-drive';
+import { getGoogleIntegrationService } from '@/lib/modules/google';
+import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getMemoryService } from '@/lib/modules/memory';
+import { getNotificationService, type NotificationService } from '@/lib/modules/notifications';
+import { getPlanningService } from '@/lib/modules/planning';
+import { getResearchService } from '@/lib/modules/research';
+import { getOutboxRepository, type OutboxRepository } from '@/lib/modules/waterflow';
+import { logger } from '@/lib/platform/logger';
+
+import type { JobRepository } from './repository';
+import { getJobRepository } from './repository';
+import { zonedParts } from './schedule';
+import type { JobExecutionResult, JobHandler } from './types';
+
+export class JobExecutionError extends Error {
+  readonly code: string;
+  readonly retryable: boolean;
+  constructor(code: string, detail: string, retryable = false) {
+    super(detail);
+    this.name = 'JobExecutionError';
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
+export interface JobHandlerDependencies {
+  jobs?: Pick<JobRepository, 'listJobs' | 'prune'>;
+  notifications?: Pick<NotificationService, 'create' | 'unreadCount' | 'prune'>;
+  research?: ReturnType<typeof getResearchService>;
+  memory?: ReturnType<typeof getMemoryService>;
+  drive?: ReturnType<typeof getDriveService>;
+  google?: ReturnType<typeof getGoogleIntegrationService>;
+  development?: ReturnType<typeof getDevelopmentService>;
+  browser?: ReturnType<typeof getBrowserService>;
+  planning?: ReturnType<typeof getPlanningService>;
+  provider?: ReturnType<typeof getDefaultProvider>;
+  outbox?: Pick<OutboxRepository, 'prune' | 'describe'>;
+  ownerTimeZone?: () => Promise<string>;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function block(title: string, lines: string[]): string {
+  return `${title}\n${lines.length ? lines.map((line) => `• ${line}`).join('\n') : '• Nothing recorded.'}`;
+}
+
+async function notify(
+  deps: JobHandlerDependencies,
+  input: Parameters<NotificationService['create']>[0],
+): ReturnType<NotificationService['create']> {
+  return (deps.notifications ?? getNotificationService()).create(input);
+}
+
+async function timeZone(deps: JobHandlerDependencies): Promise<string> {
+  if (deps.ownerTimeZone) return deps.ownerTimeZone();
+  try {
+    return (
+      (await getOwnerService().getProfile())?.timeZone ?? process.env.A_E_OWNER_TIME_ZONE ?? 'UTC'
+    );
+  } catch {
+    return process.env.A_E_OWNER_TIME_ZONE ?? 'UTC';
+  }
+}
+
+export function createJobHandlers(
+  dependencies: JobHandlerDependencies = {},
+): Map<string, JobHandler> {
+  const deps: JobHandlerDependencies = {
+    jobs: dependencies.jobs ?? getJobRepository(),
+    notifications: dependencies.notifications ?? getNotificationService(),
+    research: dependencies.research ?? getResearchService(),
+    memory: dependencies.memory ?? getMemoryService(),
+    drive: dependencies.drive ?? getDriveService(),
+    google: dependencies.google ?? getGoogleIntegrationService(),
+    development: dependencies.development ?? getDevelopmentService(),
+    browser: dependencies.browser ?? getBrowserService(),
+    planning: dependencies.planning ?? getPlanningService(),
+    provider: dependencies.provider ?? getDefaultProvider(),
+    outbox: dependencies.outbox ?? getOutboxRepository(),
+    ...(dependencies.ownerTimeZone ? { ownerTimeZone: dependencies.ownerTimeZone } : {}),
+  };
+
+  const handlers: JobHandler[] = [
+    {
+      jobType: 'reminder.deliver',
+      async execute({ ownerId, job }) {
+        const payload = record(job.payload);
+        const result = await notify(deps, {
+          ownerId,
+          category: 'reminder',
+          priority: 'high',
+          title:
+            `Reminder: ${typeof payload.title === 'string' ? payload.title : 'A E reminder'}`.slice(
+              0,
+              140,
+            ),
+          message: typeof payload.message === 'string' ? payload.message : '',
+          relatedJobId: job.id,
+          actionHref: '/jobs',
+          dedupeKey: `job:${job.id}:reminder`,
+          metadata: { jobId: job.id },
+        });
+        return {
+          status: 'completed',
+          summary: result.notification
+            ? 'Reminder notification created in the owner inbox.'
+            : 'Reminder completed, but notification preferences suppressed delivery.',
+          output: { notificationId: result.notification?.id ?? null },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
+      jobType: 'daily.briefing',
+      async execute({ ownerId, job }) {
+        const payload = record(job.payload);
+        const requested = Array.isArray(payload.sections)
+          ? payload.sections.filter((value): value is string => typeof value === 'string')
+          : [
+              'scheduled',
+              'approvals',
+              'completed',
+              'failed',
+              'research',
+              'projects',
+              'google',
+              'notifications',
+            ];
+        const zone = await timeZone(deps);
+        const now = new Date();
+        const today = zonedParts(now, zone);
+        const sections: string[] = [];
+        const recent = await deps.jobs!.listJobs(ownerId, { limit: 100 });
+        if (requested.includes('scheduled')) {
+          const scheduled = recent.items
+            .filter((entry) => !['cancelled', 'completed'].includes(entry.status))
+            .filter((entry) => {
+              const parts = zonedParts(new Date(entry.scheduledFor), zone);
+              return (
+                parts.year === today.year && parts.month === today.month && parts.day === today.day
+              );
+            })
+            .slice(0, 10)
+            .map((entry) => `${entry.title} — ${entry.status}`);
+          sections.push(block('Scheduled today', scheduled));
+        }
+        if (requested.includes('approvals')) {
+          sections.push(
+            block(
+              'Pending approvals',
+              recent.items
+                .filter((entry) => entry.status === 'awaiting_approval')
+                .slice(0, 10)
+                .map((entry) => `${entry.title} — awaiting owner approval`),
+            ),
+          );
+        }
+        const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
+        if (requested.includes('completed')) {
+          sections.push(
+            block(
+              'Completed in the last 24 hours',
+              recent.items
+                .filter(
+                  (entry) => entry.status === 'completed' && (entry.completedAt ?? '') >= dayAgo,
+                )
+                .slice(0, 10)
+                .map((entry) => entry.title),
+            ),
+          );
+        }
+        if (requested.includes('failed')) {
+          sections.push(
+            block(
+              'Failed work requiring attention',
+              recent.items
+                .filter((entry) => entry.status === 'failed' && (entry.failedAt ?? '') >= dayAgo)
+                .slice(0, 10)
+                .map((entry) => `${entry.title} — ${entry.lastErrorDetail ?? 'failed'}`),
+            ),
+          );
+        }
+        if (requested.includes('research')) {
+          try {
+            const research = await deps.research!.list(ownerId, { limit: 5 });
+            sections.push(
+              block(
+                'Research',
+                research.items.map((entry) => `${entry.title} — ${entry.status}`),
+              ),
+            );
+          } catch {
+            sections.push(block('Research', ['Research status is unavailable.']));
+          }
+        }
+        if (requested.includes('projects')) {
+          try {
+            const workspaces = await deps.development!.listWorkspaces(ownerId, { limit: 5 });
+            sections.push(
+              block(
+                'Projects and workspaces',
+                workspaces.items.map((entry) => `${entry.name} — ${entry.status}`),
+              ),
+            );
+          } catch {
+            sections.push(block('Projects and workspaces', ['Workspace status is unavailable.']));
+          }
+        }
+        if (requested.includes('google')) {
+          try {
+            const [google, drive] = await Promise.all([
+              deps.google!.status(ownerId),
+              deps.drive!.status(ownerId),
+            ]);
+            sections.push(
+              block('Google integrations', [
+                google.account.connected
+                  ? `Google account connected${google.account.email ? ` as ${google.account.email}` : ''}.`
+                  : 'Google account is not connected.',
+                `Drive: ${drive.state}. ${drive.detail}`,
+              ]),
+            );
+          } catch {
+            sections.push(block('Google integrations', ['Google status is unavailable.']));
+          }
+        }
+        if (requested.includes('notifications')) {
+          const unread = await deps.notifications!.unreadCount(ownerId);
+          sections.push(
+            block('Notifications', [`${unread} unread notification${unread === 1 ? '' : 's'}.`]),
+          );
+        }
+        const message =
+          `Daily briefing for ${today.day}/${today.month}/${today.year} (${zone})\n\n${sections.join('\n\n')}`.slice(
+            0,
+            4_000,
+          );
+        const result = await notify(deps, {
+          ownerId,
+          category: 'briefing',
+          priority: 'normal',
+          title: `Daily briefing — ${today.day}/${today.month}/${today.year}`,
+          message,
+          relatedJobId: job.id,
+          actionHref: '/jobs',
+          dedupeKey: `job:${job.id}:briefing`,
+          metadata: { jobId: job.id, timeZone: zone, sections: requested },
+        });
+        return {
+          status: 'completed',
+          summary: result.notification
+            ? 'Daily briefing created from available owner data.'
+            : 'Briefing completed, but notification preferences suppressed delivery.',
+          output: { notificationId: result.notification?.id ?? null, sections: requested },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
+      jobType: 'research.execute',
+      async execute({ ownerId, job }) {
+        const researchIdValue = record(job.payload).researchId;
+        const researchId = typeof researchIdValue === 'string' ? researchIdValue : '';
+        const detail = await deps.research!.run(ownerId, researchId);
+        if (detail.status !== 'completed')
+          throw new JobExecutionError(
+            'research_not_completed',
+            `Research finished with status ${detail.status}.`,
+            false,
+          );
+        await notify(deps, {
+          ownerId,
+          category: 'research',
+          priority: 'normal',
+          title: 'Research report ready',
+          message: `${detail.title} completed. Open Research to review the report and evidence.`,
+          relatedJobId: job.id,
+          actionHref: `/research/${researchId}`,
+          dedupeKey: `job:${job.id}:research`,
+          metadata: { researchId },
+        });
+        return {
+          status: 'completed',
+          summary: `Research completed: ${detail.title}.`,
+          output: { researchId, status: detail.status },
+          externalState: 'confirmed',
+        };
+      },
+    },
+    {
+      jobType: 'research.continue',
+      async execute({ ownerId, job }) {
+        const researchIdValue = record(job.payload).researchId;
+        const researchId = typeof researchIdValue === 'string' ? researchIdValue : '';
+        const detail = await deps.research!.continue(ownerId, researchId);
+        if (detail.status === 'failed')
+          throw new JobExecutionError(
+            'research_failed',
+            'The investigation continuation failed.',
+            false,
+          );
+        await notify(deps, {
+          ownerId,
+          category: 'research',
+          priority: 'normal',
+          title: 'Investigation updated',
+          message: `${detail.title} continued. Current status: ${detail.status}.`,
+          relatedJobId: job.id,
+          actionHref: `/research/${researchId}`,
+          dedupeKey: `job:${job.id}:research-continue`,
+          metadata: { researchId },
+        });
+        return {
+          status: 'completed',
+          summary: `Investigation continued: ${detail.title} (${detail.status}).`,
+          output: { researchId, status: detail.status },
+          externalState: 'confirmed',
+        };
+      },
+    },
+    {
+      jobType: 'memory.maintenance',
+      async execute({ ownerId }) {
+        const expired = await deps.memory!.expireDue(ownerId);
+        return {
+          status: 'completed',
+          summary: `Memory maintenance expired ${expired} due record${expired === 1 ? '' : 's'}.`,
+          output: { expired },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
+      jobType: 'drive.health_check',
+      async execute({ ownerId, job }) {
+        const status = await deps.drive!.status(ownerId);
+        if (['expired', 'revoked', 'error'].includes(status.state)) {
+          await notify(deps, {
+            ownerId,
+            category: 'google',
+            priority: 'high',
+            title: 'Google Drive needs attention',
+            message: `Drive state is ${status.state}. ${status.detail}`,
+            relatedJobId: job.id,
+            actionHref: '/integrations',
+            dedupeKey: `job:${job.id}:drive-health`,
+            metadata: { driveState: status.state },
+          });
+        }
+        return {
+          status: 'completed',
+          summary: `Drive health checked: ${status.state}. ${status.detail}`,
+          output: { state: status.state, connected: status.connected, verified: status.verified },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
+      jobType: 'drive.metadata_maintenance',
+      async execute({ ownerId, job }) {
+        const status = await deps.drive!.status(ownerId);
+        if (!status.connected)
+          return {
+            status: 'blocked',
+            summary: `Drive metadata maintenance is blocked: ${status.detail}`,
+            errorCode: 'drive_not_connected',
+            retryable: false,
+            externalState: 'not_attempted',
+          };
+        const pageSize =
+          typeof record(job.payload).pageSize === 'number'
+            ? Number(record(job.payload).pageSize)
+            : 100;
+        const result = await deps.drive!.syncMetadata(ownerId, pageSize);
+        return {
+          status: 'completed',
+          summary: `Drive metadata maintenance indexed ${result.indexed} of ${result.files} files.`,
+          output: result,
+          externalState: 'confirmed',
+        };
+      },
+    },
+    {
+      jobType: 'integration.health_check',
+      async execute({ ownerId, job }) {
+        const requested = Array.isArray(record(job.payload).services)
+          ? (record(job.payload).services as string[])
+          : ['gemini', 'drive', 'google', 'research', 'development', 'browser'];
+        const lines: string[] = [];
+        const issues: string[] = [];
+        if (requested.includes('gemini')) {
+          const provider = await deps.provider!.status();
+          lines.push(`Gemini: ${provider.state}. ${provider.detail}`);
+          if (!provider.usable) issues.push('Gemini is not usable.');
+        }
+        if (requested.includes('drive')) {
+          const drive = await deps.drive!.status(ownerId);
+          lines.push(`Drive: ${drive.state}. ${drive.detail}`);
+          if (['expired', 'revoked', 'error'].includes(drive.state))
+            issues.push('Drive needs attention.');
+        }
+        if (requested.includes('google')) {
+          const google = await deps.google!.status(ownerId);
+          lines.push(
+            google.account.connected
+              ? `Google account: connected${google.account.email ? ` as ${google.account.email}` : ''}.`
+              : 'Google account: not connected.',
+          );
+          if (google.account.expired || google.account.revoked)
+            issues.push('Google access is expired or revoked.');
+        }
+        if (requested.includes('research')) {
+          try {
+            const research = await deps.research!.status(ownerId);
+            lines.push(
+              `Research storage: ${research.storage.state}. Search provider: ${research.searchProvider.state}.`,
+            );
+            if (research.searchProvider.configured && !research.searchProvider.available)
+              issues.push('Research search is configured but unavailable.');
+          } catch {
+            lines.push('Research: status unavailable.');
+          }
+        }
+        if (requested.includes('development')) {
+          try {
+            const development = await deps.development!.status();
+            lines.push(
+              `Development storage: ${development.storage.state}. Preview: ${development.preview.state}.`,
+            );
+          } catch {
+            lines.push('Development: status unavailable.');
+          }
+        }
+        if (requested.includes('browser')) {
+          try {
+            const browser = await deps.browser!.status();
+            lines.push(`Browser runtime: ${browser.state}. ${browser.detail}`);
+            if (browser.state !== 'ready') issues.push('Browser runtime is not ready.');
+          } catch {
+            lines.push('Browser: status unavailable.');
+          }
+        }
+        if (issues.length)
+          await notify(deps, {
+            ownerId,
+            category: 'system',
+            priority: 'high',
+            title: 'Integration health check found issues',
+            message: issues.join('\n'),
+            relatedJobId: job.id,
+            actionHref: '/integrations',
+            dedupeKey: `job:${job.id}:integration-health`,
+            metadata: { issues },
+          });
+        return {
+          status: 'completed',
+          summary: issues.length
+            ? `Health check found ${issues.length} issue(s).`
+            : 'All checked integrations are in their reported states.',
+          output: { lines, issues },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
+      jobType: 'workspace.check',
+      async execute({ ownerId, job }) {
+        const workspaceId =
+          typeof record(job.payload).workspaceId === 'string'
+            ? String(record(job.payload).workspaceId)
+            : null;
+        if (workspaceId) {
+          const workspace = await deps.development!.getWorkspace(ownerId, workspaceId);
+          if (!workspace)
+            throw new JobExecutionError(
+              'workspace_not_found',
+              'The workspace was not found.',
+              false,
+            );
+          return {
+            status: 'completed',
+            summary: `Workspace ${workspace.name} is ${workspace.status}.`,
+            output: { workspaceId, status: workspace.status },
+            externalState: 'not_attempted',
+          };
+        }
+        const list = await deps.development!.listWorkspaces(ownerId, { limit: 50 });
+        return {
+          status: 'completed',
+          summary: `${list.total} workspace${list.total === 1 ? '' : 's'} checked.`,
+          output: {
+            total: list.total,
+            workspaces: list.items.map((entry) => ({
+              id: entry.id,
+              name: entry.name,
+              status: entry.status,
+            })),
+          },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
+      jobType: 'automation.owner_approved',
+      async execute({ ownerId, job }) {
+        const payload = record(job.payload);
+        const actionTitle =
+          typeof payload.actionTitle === 'string'
+            ? payload.actionTitle
+            : 'Owner-approved automation';
+        const actionSummary =
+          typeof payload.actionSummary === 'string' ? payload.actionSummary : '';
+        await notify(deps, {
+          ownerId,
+          category: 'job',
+          priority: 'normal',
+          title: 'Approved automation completed',
+          message: `${actionTitle}: ${actionSummary}`,
+          relatedJobId: job.id,
+          actionHref: '/jobs',
+          dedupeKey: `job:${job.id}:approved-automation`,
+          metadata: { jobId: job.id },
+        });
+        return {
+          status: 'completed',
+          summary: `Owner-approved automation completed: ${actionTitle}.`,
+          output: { actionTitle },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
+      jobType: 'system.retention',
+      async execute({ ownerId }) {
+        const notifications = await deps.notifications!.prune(ownerId);
+        const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
+        const jobs = await deps.jobs!.prune(ownerId, cutoff);
+        const outbox = await deps.outbox!.prune(cutoff, cutoff);
+        return {
+          status: 'completed',
+          summary: `Retention removed ${notifications} notification(s), ${jobs} job(s) and ${outbox} outbox event(s).`,
+          output: { notifications, jobs, outbox },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+  ];
+
+  return new Map(handlers.map((handler) => [handler.jobType, handler]));
+}
+
+let defaultHandlers: Map<string, JobHandler> | null = null;
+export function getJobHandlers(): Map<string, JobHandler> {
+  if (!defaultHandlers) {
+    try {
+      defaultHandlers = createJobHandlers();
+    } catch (error) {
+      logger.error('jobs.handlers_unavailable', { error });
+      defaultHandlers = new Map();
+    }
+  }
+  return defaultHandlers;
+}
+export function resetJobHandlersForTests(): void {
+  defaultHandlers = null;
+}
+export type { JobExecutionResult };

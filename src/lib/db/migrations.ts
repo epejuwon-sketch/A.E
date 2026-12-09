@@ -1622,6 +1622,270 @@ export const MIGRATIONS: readonly Migration[] = [
         ON google_oauth_states (owner_id, service_id, expires_at);
     `,
   },
+  {
+    version: 15,
+    name: 'durable_jobs_schedules_notifications_waterflow',
+    sql: `
+      CREATE TABLE job_schedules (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        job_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        schedule_kind TEXT NOT NULL CHECK (schedule_kind IN (
+          'once', 'hourly', 'daily', 'weekly', 'monthly', 'interval'
+        )),
+        interval_minutes INTEGER,
+        time_of_day TEXT,
+        day_of_week INTEGER,
+        day_of_month INTEGER,
+        timezone TEXT NOT NULL,
+        start_at TEXT NOT NULL,
+        end_at TEXT,
+        next_run_at TEXT,
+        last_run_at TEXT,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN (
+          'active', 'paused', 'cancelled', 'completed', 'error'
+        )),
+        missed_policy TEXT NOT NULL DEFAULT 'run_once' CHECK (missed_policy IN (
+          'skip', 'run_once', 'fail'
+        )),
+        priority INTEGER NOT NULL DEFAULT 50 CHECK (priority BETWEEN 0 AND 100),
+        max_retries INTEGER NOT NULL DEFAULT 3 CHECK (max_retries BETWEEN 0 AND 10),
+        timeout_ms INTEGER NOT NULL DEFAULT 60000 CHECK (timeout_ms BETWEEN 1000 AND 900000),
+        approval_required INTEGER NOT NULL DEFAULT 0,
+        notify_on TEXT NOT NULL DEFAULT 'always' CHECK (notify_on IN (
+          'always', 'failure', 'never'
+        )),
+        last_error_code TEXT,
+        last_error_detail TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, id)
+      );
+
+      CREATE INDEX job_schedules_owner_status_idx
+        ON job_schedules (owner_id, status, next_run_at);
+      CREATE INDEX job_schedules_due_idx
+        ON job_schedules (status, next_run_at);
+
+      CREATE TABLE jobs (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        job_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN (
+          'pending', 'queued', 'running', 'completed', 'failed', 'cancelled',
+          'paused', 'retry_waiting', 'expired', 'awaiting_approval', 'blocked'
+        )),
+        priority INTEGER NOT NULL DEFAULT 50 CHECK (priority BETWEEN 0 AND 100),
+        scheduled_for TEXT NOT NULL,
+        available_at TEXT NOT NULL,
+        expires_at TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        failed_at TEXT,
+        cancelled_at TEXT,
+        paused_at TEXT,
+        paused_from_status TEXT,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        max_retries INTEGER NOT NULL DEFAULT 3 CHECK (max_retries BETWEEN 0 AND 10),
+        timeout_ms INTEGER NOT NULL DEFAULT 60000 CHECK (timeout_ms BETWEEN 1000 AND 900000),
+        last_error_code TEXT,
+        last_error_detail TEXT,
+        result_summary TEXT,
+        result_json TEXT,
+        conversation_id TEXT,
+        project_id TEXT,
+        required_permissions_json TEXT NOT NULL DEFAULT '[]',
+        approval_required INTEGER NOT NULL DEFAULT 0,
+        approval_status TEXT NOT NULL DEFAULT 'not_required' CHECK (approval_status IN (
+          'not_required', 'pending', 'approved', 'rejected', 'expired', 'consumed'
+        )),
+        approval_hash TEXT,
+        approval_requested_at TEXT,
+        approval_decided_at TEXT,
+        approval_expires_at TEXT,
+        approval_reason TEXT,
+        idempotency_key TEXT,
+        schedule_id TEXT REFERENCES job_schedules (id) ON DELETE SET NULL,
+        notify_on TEXT NOT NULL DEFAULT 'always' CHECK (notify_on IN (
+          'always', 'failure', 'never'
+        )),
+        lease_expires_at TEXT,
+        worker_id TEXT,
+        cancel_requested INTEGER NOT NULL DEFAULT 0,
+        dead_lettered INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, idempotency_key)
+      );
+
+      CREATE INDEX jobs_owner_status_idx
+        ON jobs (owner_id, status, available_at);
+      CREATE INDEX jobs_owner_created_idx
+        ON jobs (owner_id, created_at DESC);
+      CREATE INDEX jobs_owner_scheduled_idx
+        ON jobs (owner_id, scheduled_for);
+      CREATE INDEX jobs_claim_idx
+        ON jobs (status, available_at, priority DESC, scheduled_for);
+      CREATE INDEX jobs_lease_idx
+        ON jobs (status, lease_expires_at);
+
+      CREATE TABLE job_events (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        job_id TEXT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+        event_type TEXT NOT NULL,
+        detail_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX job_events_job_idx
+        ON job_events (job_id, created_at DESC);
+
+      CREATE TABLE job_schedule_runs (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        schedule_id TEXT NOT NULL REFERENCES job_schedules (id) ON DELETE CASCADE,
+        scheduled_for TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'queued', 'missed', 'skipped', 'failed', 'completed'
+        )),
+        job_id TEXT,
+        detail TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (schedule_id, scheduled_for)
+      );
+
+      CREATE INDEX job_schedule_runs_schedule_idx
+        ON job_schedule_runs (schedule_id, scheduled_for DESC);
+      CREATE INDEX job_schedule_runs_owner_idx
+        ON job_schedule_runs (owner_id, status, scheduled_for DESC);
+
+      CREATE TABLE notifications (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN (
+          'job', 'schedule', 'research', 'google', 'security', 'account',
+          'reminder', 'briefing', 'goal', 'project', 'system'
+        )),
+        priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN (
+          'low', 'normal', 'high', 'critical'
+        )),
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        related_job_id TEXT,
+        related_schedule_id TEXT,
+        action_href TEXT,
+        dedupe_key TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        read_at TEXT,
+        archived_at TEXT,
+        expires_at TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, dedupe_key)
+      );
+
+      CREATE INDEX notifications_owner_created_idx
+        ON notifications (owner_id, created_at DESC);
+      CREATE INDEX notifications_owner_unread_idx
+        ON notifications (owner_id, read_at, archived_at, created_at DESC);
+      CREATE INDEX notifications_owner_category_idx
+        ON notifications (owner_id, category, priority, created_at DESC);
+      CREATE INDEX notifications_retention_idx
+        ON notifications (expires_at);
+
+      CREATE TABLE notification_deliveries (
+        id TEXT PRIMARY KEY,
+        notification_id TEXT NOT NULL REFERENCES notifications (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        channel TEXT NOT NULL CHECK (channel IN ('in_app', 'browser', 'email')),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'delivered', 'failed', 'unavailable')),
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        delivered_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (notification_id, channel)
+      );
+
+      CREATE INDEX notification_deliveries_pending_idx
+        ON notification_deliveries (owner_id, channel, status, created_at);
+
+      CREATE TABLE notification_settings (
+        owner_id TEXT PRIMARY KEY,
+        in_app_enabled INTEGER NOT NULL DEFAULT 1,
+        browser_enabled INTEGER NOT NULL DEFAULT 0,
+        email_enabled INTEGER NOT NULL DEFAULT 0,
+        categories_json TEXT NOT NULL DEFAULT '{}',
+        retention_days INTEGER NOT NULL DEFAULT 90 CHECK (retention_days BETWEEN 1 AND 3650),
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE waterflow_outbox (
+        event_id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        source TEXT NOT NULL,
+        destination_module TEXT,
+        job_id TEXT,
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
+          'pending', 'delivering', 'delivered', 'failed', 'dead_letter'
+        )),
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at TEXT NOT NULL,
+        last_error TEXT,
+        delivered_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX waterflow_outbox_due_idx
+        ON waterflow_outbox (status, next_attempt_at);
+      CREATE INDEX waterflow_outbox_owner_idx
+        ON waterflow_outbox (owner_id, occurred_at DESC);
+      CREATE INDEX waterflow_outbox_job_idx
+        ON waterflow_outbox (job_id, occurred_at DESC);
+
+      CREATE TABLE job_worker_state (
+        id TEXT PRIMARY KEY CHECK (id = 'default'),
+        state TEXT NOT NULL DEFAULT 'disabled' CHECK (state IN (
+          'disabled', 'running', 'stopping', 'error'
+        )),
+        worker_id TEXT,
+        last_tick_at TEXT,
+        last_error TEXT,
+        processed_count INTEGER NOT NULL DEFAULT 0,
+        started_at TEXT,
+        updated_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    version: 16,
+    name: 'job_dependencies',
+    sql: `
+      ALTER TABLE jobs ADD COLUMN depends_on_json TEXT NOT NULL DEFAULT '[]';
+
+      CREATE TABLE job_dependencies (
+        owner_id TEXT NOT NULL,
+        job_id TEXT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+        depends_on_job_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (job_id, depends_on_job_id)
+      );
+
+      CREATE INDEX job_dependencies_job_idx ON job_dependencies (job_id);
+      CREATE INDEX job_dependencies_parent_idx ON job_dependencies (depends_on_job_id);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

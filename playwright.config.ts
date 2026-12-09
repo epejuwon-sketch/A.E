@@ -33,6 +33,7 @@ export default defineConfig({
           A_E_DEVELOPMENT_DOCKER_HOST: process.env.A_E_DEVELOPMENT_DOCKER_HOST ?? '',
           A_E_DEVELOPMENT_IMAGE: process.env.A_E_DEVELOPMENT_IMAGE ?? 'node:24-alpine',
           A_E_LOGIN_RATE_LIMIT: '200',
+          A_E_JOBS_WORKER: 'off',
           A_E_RESEARCH_RATE_LIMIT: '100',
           A_E_OWNER_USERNAME: 'e2e-owner',
           A_E_OWNER_EMAIL: 'owner@e2e.test',

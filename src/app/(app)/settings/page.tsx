@@ -24,6 +24,7 @@ import { listCapabilities } from '@/lib/modules/capabilities';
 import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getGoogleOAuthConfigView } from '@/lib/modules/google';
+import { getJobService } from '@/lib/modules/jobs';
 import { getMemoryRepository, type MemoryRecord } from '@/lib/modules/memory';
 import { getPlanningService, type PlanningStatus } from '@/lib/modules/planning';
 import { getResearchService, type ResearchStatusSummary } from '@/lib/modules/research';
@@ -66,9 +67,10 @@ function providerStateTone(state: string): 'positive' | 'neutral' | 'warning' {
 
 export default async function SettingsPage() {
   const auth = await getPageAuth();
-  const [provider, storage] = await Promise.all([
+  const [provider, storage, jobs] = await Promise.all([
     getDefaultProvider().status(),
     getConversationRepository().describe(),
+    getJobService().status(OWNER_ID),
   ]);
   const env = getEnvStatus();
   const caravan = readCaravanLinkStatus();
@@ -187,6 +189,15 @@ export default async function SettingsPage() {
         }
       : undefined,
     browser: { runtimeReady: browserRuntimeReady },
+    jobs: {
+      storageReady: jobs.storage.state === 'ready',
+      workerState:
+        jobs.worker.state === 'running'
+          ? 'running'
+          : jobs.worker.state === 'error'
+            ? 'error'
+            : 'disabled',
+    },
     research: research
       ? {
           storageReady: research.storage.state === 'ready',

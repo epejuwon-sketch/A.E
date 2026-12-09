@@ -6,9 +6,17 @@ import { usePathname } from 'next/navigation';
 import { providerDescription, providerLabel, providerTone } from '@/components/ui/provider';
 import type { ProviderConnectionState } from '@/lib/modules/intelligence';
 
+import { NotificationBell } from '@/components/jobs/NotificationBell';
+
 import { navItems } from './nav-items';
 
-export function TopBar({ providerState }: { providerState: ProviderConnectionState }) {
+export function TopBar({
+  providerState,
+  authenticated,
+}: {
+  providerState: ProviderConnectionState;
+  authenticated: boolean;
+}) {
   const pathname = usePathname();
   const current = navItems.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
@@ -23,13 +31,19 @@ export function TopBar({ providerState }: { providerState: ProviderConnectionSta
         </Link>
         {pageLabel ? <span className="ae-topbar__page">{pageLabel}</span> : null}
       </div>
-      <span
-        className={`ae-pill ae-pill--${providerTone(providerState)}`}
-        title={providerDescription(providerState)}
-      >
-        <span className="ae-pill__dot" aria-hidden="true" />
-        <span className="ae-pill__label">{providerLabel(providerState)}</span>
-      </span>
+      <div className="ae-topbar__actions">
+        <Link href="/jobs" className="ae-topbar__link" aria-label="Open Job Centre">
+          Jobs
+        </Link>
+        <NotificationBell enabled={authenticated} />
+        <span
+          className={`ae-pill ae-pill--${providerTone(providerState)}`}
+          title={providerDescription(providerState)}
+        >
+          <span className="ae-pill__dot" aria-hidden="true" />
+          <span className="ae-pill__label">{providerLabel(providerState)}</span>
+        </span>
+      </div>
     </header>
   );
 }

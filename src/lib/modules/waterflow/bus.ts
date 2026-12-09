@@ -10,11 +10,21 @@ export interface WaterflowBus {
   listenerCount(topic: WaterflowTopic): number;
 }
 
+export interface WaterflowPersistence {
+  record(envelope: WaterflowEnvelope): Promise<string | null>;
+  markDelivered(eventId: string): Promise<void>;
+  markFailed(eventId: string, detail: string): Promise<void>;
+}
+
 /**
- * In-process Waterflow bus. Modules communicate through typed envelopes so the
- * transport can later become a queue without changing module contracts.
+ * In-process Waterflow bus. Modules communicate through typed envelopes. An
+ * optional persistence adapter turns publish into a durable outbox write
+ * before in-process dispatch, without changing module contracts.
  */
-export function createWaterflowBus(log: Logger = logger): WaterflowBus {
+export function createWaterflowBus(
+  log: Logger = logger,
+  persistence?: WaterflowPersistence,
+): WaterflowBus {
   const handlers = new Map<WaterflowTopic, Set<WaterflowHandler>>();
 
   return {
@@ -27,22 +37,42 @@ export function createWaterflowBus(log: Logger = logger): WaterflowBus {
         return false;
       }
 
-      const subscribers = handlers.get(parsed.data.topic);
-      if (!subscribers || subscribers.size === 0) return true;
-
-      const results = await Promise.allSettled(
-        [...subscribers].map(async (handler) => handler(parsed.data)),
-      );
-
-      results.forEach((result, index) => {
-        if (result.status === 'rejected') {
-          log.error('waterflow.handler_failed', {
-            topic: parsed.data.topic,
-            handlerIndex: index,
-            error: result.reason,
-          });
+      let recordId: string | null = null;
+      if (persistence) {
+        try {
+          recordId = await persistence.record(parsed.data);
+        } catch (error) {
+          log.warn('waterflow.outbox_write_failed', { topic: parsed.data.topic, error });
         }
-      });
+      }
+
+      const subscribers = handlers.get(parsed.data.topic);
+      let dispatched = true;
+      if (subscribers && subscribers.size > 0) {
+        const results = await Promise.allSettled(
+          [...subscribers].map(async (handler) => handler(parsed.data)),
+        );
+
+        results.forEach((result, index) => {
+          if (result.status === 'rejected') {
+            dispatched = false;
+            log.error('waterflow.handler_failed', {
+              topic: parsed.data.topic,
+              handlerIndex: index,
+              error: result.reason,
+            });
+          }
+        });
+      }
+
+      if (recordId) {
+        try {
+          if (dispatched) await persistence!.markDelivered(recordId);
+          else await persistence!.markFailed(recordId, 'one or more in-process handlers failed');
+        } catch (error) {
+          log.warn('waterflow.outbox_ack_failed', { topic: parsed.data.topic, error });
+        }
+      }
 
       return true;
     },
@@ -62,4 +92,35 @@ export function createWaterflowBus(log: Logger = logger): WaterflowBus {
   };
 }
 
-export const waterflow = createWaterflowBus();
+const lazyPersistence: WaterflowPersistence = {
+  async record(envelope) {
+    try {
+      const { getOutboxRepository } = await import('./outbox');
+      return await getOutboxRepository().record(envelope);
+    } catch (error) {
+      logger.warn('waterflow.outbox_unavailable', { topic: envelope.topic, error });
+      return null;
+    }
+  },
+  async markDelivered(eventId) {
+    try {
+      const { getOutboxRepository } = await import('./outbox');
+      await getOutboxRepository().markDelivered(eventId);
+    } catch {
+      // The outbox is best-effort for non-job events; job events use the transactional path.
+    }
+  },
+  async markFailed(eventId, detail) {
+    try {
+      const { getOutboxRepository } = await import('./outbox');
+      await getOutboxRepository().markFailed(eventId, detail);
+    } catch {
+      // A later delivery sweep retries.
+    }
+  },
+};
+
+const durableEnabled =
+  process.env.NODE_ENV !== 'test' && process.env.A_E_WATERFLOW_DURABLE !== 'off';
+
+export const waterflow = createWaterflowBus(logger, durableEnabled ? lazyPersistence : undefined);

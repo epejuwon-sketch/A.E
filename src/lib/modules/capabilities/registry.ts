@@ -26,6 +26,10 @@ export interface CapabilityContext {
     searchVerified: boolean;
     searchAvailable: boolean;
   };
+  jobs?: {
+    storageReady: boolean;
+    workerState: 'running' | 'disabled' | 'error';
+  };
   knowledge?: {
     semanticState?:
       'unconfigured' | 'configured_unverified' | 'connected' | 'degraded' | 'unavailable';
@@ -2239,6 +2243,105 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       risk: 'low',
       executionSupport: 'internal',
       approvalPolicy: 'none',
+    },
+    {
+      id: 'jobs.durable_queue',
+      name: 'Durable background jobs',
+      description:
+        'Owner-scoped jobs persist across restarts with priority, dependencies, expiry, cancellation, pause, retry and dead-letter states.',
+      status: context.jobs?.storageReady ? 'operational' : 'unavailable',
+      runnable: context.jobs?.storageReady === true,
+      provider: 'internal',
+      requirements: ['Writable job store', 'Owner session'],
+      evidence: ['tests/unit/job-service.test.ts', 'tests/unit/waterflow-outbox.test.ts'],
+      permission: 'member',
+      module: 'jobs',
+      inputSchema: 'Registered job type plus validated payload',
+      outputSchema: 'JobRecord with lifecycle events and durable Waterflow events',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'jobs.scheduler',
+      name: 'Intelligent scheduling',
+      description:
+        'Timezone-aware daily, weekly, monthly, interval and one-time schedules with missed-run policies and catch-up.',
+      status: context.jobs?.storageReady
+        ? context.jobs.workerState === 'running'
+          ? 'operational'
+          : 'configured_unverified'
+        : 'unavailable',
+      runnable: context.jobs?.storageReady === true,
+      provider: 'internal',
+      requirements: ['Writable job store', 'Background worker or manual tick'],
+      evidence: ['tests/unit/job-schedule.test.ts', 'tests/unit/job-service.test.ts'],
+      permission: 'member',
+      module: 'jobs',
+      inputSchema: 'Schedule timing, owner time zone and registered job type',
+      outputSchema: 'JobSchedule with durable runs and next execution',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'notifications.in_app',
+      name: 'Durable owner notifications',
+      description:
+        'Owner-scoped in-app notifications with categories, priorities, read and archive state, deduplication and retention.',
+      status: context.jobs?.storageReady ? 'operational' : 'unavailable',
+      runnable: context.jobs?.storageReady === true,
+      provider: 'internal',
+      requirements: ['Writable notification store', 'Owner session'],
+      evidence: ['tests/unit/notification-service.test.ts'],
+      permission: 'member',
+      module: 'notifications',
+      inputSchema: 'Category, priority, title, message and optional related job or schedule',
+      outputSchema: 'NotificationRecord with delivery records',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'notifications.browser',
+      name: 'Browser notifications',
+      description:
+        'Client-side delivery is acknowledged only after the browser displays an enabled notification.',
+      status: context.jobs?.storageReady ? 'configured_unverified' : 'unavailable',
+      runnable: context.jobs?.storageReady === true,
+      provider: 'internal',
+      requirements: ['Browser notification permission', 'Owner-enabled browser channel'],
+      evidence: ['tests/unit/notification-service.test.ts', 'tests/e2e/jobs.spec.ts'],
+      permission: 'member',
+      module: 'notifications',
+      inputSchema: 'Pending browser delivery',
+      outputSchema: 'Acknowledged delivery status',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'e2e',
+    },
+    {
+      id: 'notifications.email',
+      name: 'Email notifications',
+      description:
+        'An adapter contract exists, but no email provider is configured or verified. Email is unavailable.',
+      status: 'unavailable',
+      runnable: false,
+      provider: 'none',
+      requirements: ['Owner-configured email adapter'],
+      evidence: ['tests/unit/notification-service.test.ts'],
+      permission: 'member',
+      module: 'notifications',
+      inputSchema: 'Email notification message',
+      outputSchema: 'Unavailable delivery status',
+      risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
     },
   ];
 

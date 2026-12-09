@@ -3542,3 +3542,395 @@ html[data-motion='reduced'] *::after {
     flex-direction: column;
   }
 }
+
+/* ── Durable jobs, schedules and notifications ─────────────────────────── */
+.ae-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ae-space-2);
+  min-width: 0;
+}
+
+.ae-topbar__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 var(--ae-space-2);
+  border-radius: var(--ae-radius-sm);
+  color: var(--ae-text-secondary);
+  font-family: var(--ae-font-interface);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+}
+
+.ae-topbar__link:hover {
+  background: var(--ae-surface-hover);
+  color: var(--ae-text);
+}
+
+.ae-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--ae-radius-full);
+  color: var(--ae-text-secondary);
+}
+
+.ae-bell:hover {
+  background: var(--ae-surface-hover);
+  color: var(--ae-text);
+}
+
+.ae-bell__count {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.05rem;
+  min-width: 1rem;
+  padding: 0 0.2rem;
+  border-radius: var(--ae-radius-full);
+  background: var(--ae-danger);
+  color: var(--ae-text-inverse);
+  font-family: var(--ae-font-interface);
+  font-size: 0.5625rem;
+  line-height: 1rem;
+  text-align: center;
+}
+
+.ae-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-5);
+  min-width: 0;
+}
+
+.ae-jobs__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ae-space-3);
+  min-width: 0;
+}
+
+.ae-jobs__tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-1);
+  padding: var(--ae-space-1);
+  border: 1px solid var(--ae-line);
+  border-radius: var(--ae-radius-full);
+  background: var(--ae-surface-sunken);
+}
+
+.ae-jobs__tab {
+  min-height: 2.25rem;
+  padding: 0 var(--ae-space-3);
+  border: 0;
+  border-radius: var(--ae-radius-full);
+  background: transparent;
+  color: var(--ae-text-secondary);
+  font-family: var(--ae-font-interface);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.ae-jobs__tab[aria-selected='true'] {
+  background: var(--ae-surface-active);
+  color: var(--ae-text);
+  box-shadow: var(--ae-shadow-hairline);
+}
+
+.ae-jobs__runtime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ae-space-2);
+}
+
+.ae-jobs__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2) var(--ae-space-4);
+  padding: var(--ae-space-3) var(--ae-space-4);
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-sunken);
+  color: var(--ae-text-tertiary);
+  font-family: var(--ae-font-interface);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+}
+
+.ae-jobs__panel,
+.ae-schedules,
+.ae-notifications {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-4);
+  min-width: 0;
+}
+
+.ae-jobs__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ae-space-3);
+}
+
+.ae-jobs__filters .ae-field {
+  min-width: 9rem;
+}
+
+.ae-field--grow {
+  flex: 1 1 14rem;
+}
+
+.ae-field > span {
+  color: var(--ae-text-secondary);
+  font-family: var(--ae-font-interface);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+}
+
+.ae-field input,
+.ae-field select,
+.ae-field textarea {
+  width: 100%;
+  min-height: var(--ae-tap-target);
+  padding: var(--ae-space-2) var(--ae-space-3);
+  border: 1px solid var(--ae-line-strong);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-sunken);
+  color: var(--ae-text);
+  font-family: var(--ae-font-sans);
+  font-size: var(--ae-text-sm);
+}
+
+.ae-field textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.ae-field input:focus-visible,
+.ae-field select:focus-visible,
+.ae-field textarea:focus-visible {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+}
+
+.ae-form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--ae-space-3);
+}
+
+.ae-jobs__list,
+.ae-schedules__list,
+.ae-notifications__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+  min-width: 0;
+}
+
+.ae-job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--ae-space-2) var(--ae-space-4);
+  padding: var(--ae-space-4);
+  border: 1px solid var(--ae-line);
+  border-radius: var(--ae-radius-md);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent);
+}
+
+.ae-job__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-1);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ae-job__title {
+  color: var(--ae-text);
+  font-size: var(--ae-text-lg);
+  line-height: var(--ae-leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.ae-job__meta {
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-xs);
+  overflow-wrap: anywhere;
+}
+
+.ae-job__side {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.ae-job__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-1);
+  align-items: center;
+}
+
+.ae-job__error {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: var(--ae-space-2) var(--ae-space-3);
+  border-left: 2px solid var(--ae-danger);
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.ae-job__detail {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+  padding-top: var(--ae-space-3);
+  border-top: 1px solid var(--ae-line);
+  min-width: 0;
+}
+
+.ae-job__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--ae-space-2) var(--ae-space-4);
+  margin: 0;
+}
+
+.ae-job__facts dt {
+  color: var(--ae-text-tertiary);
+  font-family: var(--ae-font-interface);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+}
+
+.ae-job__facts dd {
+  margin: 0;
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.ae-job__events {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-1);
+  min-width: 0;
+}
+
+.ae-job__event {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ae-space-2);
+  padding: var(--ae-space-2) 0;
+  border-bottom: 1px solid var(--ae-line-faint);
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-xs);
+}
+
+.ae-schedule-form,
+.ae-intent,
+.ae-notification-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+}
+
+.ae-schedule {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+}
+
+.ae-schedule__head,
+.ae-notification__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ae-space-3);
+  min-width: 0;
+}
+
+.ae-intent__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-2);
+  padding: var(--ae-space-3);
+  border: 1px solid var(--ae-line-strong);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-sunken);
+}
+
+.ae-notification {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-2);
+  padding: var(--ae-space-4);
+  border: 1px solid var(--ae-line);
+  border-radius: var(--ae-radius-md);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.014), transparent);
+  min-width: 0;
+}
+
+.ae-notification--unread {
+  border-color: var(--ae-line-strong);
+  box-shadow: inset 2px 0 0 var(--ae-accent);
+}
+
+.ae-notification-settings__categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2) var(--ae-space-4);
+}
+
+.ae-notification-settings ul {
+  margin: 0;
+  padding-left: var(--ae-space-4);
+}
+
+@media (max-width: 620px) {
+  .ae-topbar__page,
+  .ae-topbar .ae-pill__label {
+    display: none;
+  }
+
+  .ae-job {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ae-job__side {
+    justify-content: flex-start;
+  }
+
+  .ae-jobs__filters .ae-field {
+    flex: 1 1 100%;
+  }
+
+  .ae-jobs__tab {
+    flex: 1 1 auto;
+  }
+}

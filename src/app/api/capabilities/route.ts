@@ -6,6 +6,7 @@ import { getDependencyInstaller } from '@/lib/modules/development/dependencies/i
 import { getServiceRuntime } from '@/lib/modules/development/services/docker-runtime';
 import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import { getJobService } from '@/lib/modules/jobs';
 import { getKnowledgeIntelligenceService } from '@/lib/modules/knowledge';
 import { getGoogleOAuthConfigView } from '@/lib/modules/google';
 import { getResearchService } from '@/lib/modules/research';
@@ -31,6 +32,7 @@ export async function GET(request: Request) {
       research,
       knowledge,
       googleConfig,
+      jobs,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -41,6 +43,7 @@ export async function GET(request: Request) {
       getResearchService().status(session.subject),
       getKnowledgeIntelligenceService().embeddingStatus(session.subject),
       getGoogleOAuthConfigView(),
+      getJobService().status(session.subject),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
@@ -60,6 +63,15 @@ export async function GET(request: Request) {
           searchConfigured: research.searchProvider.configured,
           searchVerified: research.searchProvider.verified,
           searchAvailable: research.searchProvider.available,
+        },
+        jobs: {
+          storageReady: jobs.storage.state === 'ready',
+          workerState:
+            jobs.worker.state === 'running'
+              ? 'running'
+              : jobs.worker.state === 'error'
+                ? 'error'
+                : 'disabled',
         },
         knowledge: {
           semanticState: knowledge.state,

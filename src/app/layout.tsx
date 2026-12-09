@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 
 import { ViewportSync } from '@/components/shell/ViewportSync';
+import { startBackgroundRuntime } from '@/lib/modules/jobs/runtime';
 import { APP_NAME } from '@/lib/version';
 
 import { bodyFont, displayFont, interfaceFont } from './fonts';
@@ -37,6 +38,10 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  if (process.env.NEXT_PHASE !== 'phase-production-build') {
+    startBackgroundRuntime();
+  }
+
   return (
     <html
       lang="en"
