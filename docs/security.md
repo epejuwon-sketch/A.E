@@ -178,8 +178,9 @@ administrative funding surface. The baseline below is implemented in code and co
 - No key rotation procedure yet.
 - Interactive previews are a contract only; no preview server or public URL exists yet.
 - The command allowlist is intentionally small and Docker availability is environment-dependent.
-- Research retrieval validates DNS before a request but does not pin the connection to the validated
-  address, so DNS rebinding remains a documented hardening gap. External search is opt-in and
+- Research retrieval resolves the hostname once, rejects private, loopback, link-local, multicast,
+  documentation, IPv4-mapped and reserved IPv6 answers, and connects through a pinned `lookup` to the
+  validated address. Redirects repeat the full validation. External search remains opt-in and
   disabled by default.
 - VIGIL monitoring and alerting is not implemented. Planning approvals are auditable through
   `task_events`, but there is no central security-event store yet.

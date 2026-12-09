@@ -1,10 +1,14 @@
 import type {
+  ResearchBudgetLimits,
+  ResearchBudgetUsage,
   ResearchEvidenceRecord,
   ResearchFindingRecord,
+  ResearchGapRecord,
   ResearchPlan,
   ResearchProjectRecord,
   ResearchQuestion,
   ResearchSourceRecord,
+  ResearchStageRecord,
 } from './types';
 
 export interface ReportCitationSpec {
@@ -129,6 +133,10 @@ export function generateResearchReport(input: {
   searchProviderDetail: string;
   blocker: string | null;
   limitations: readonly string[];
+  stages?: readonly ResearchStageRecord[];
+  gaps?: readonly ResearchGapRecord[];
+  budget?: ResearchBudgetUsage;
+  budgetLimits?: ResearchBudgetLimits;
 }): GeneratedResearchReport {
   const evidenceById = new Map(input.evidence.map((evidence) => [evidence.id, evidence]));
   const sourceById = new Map(input.sources.map((source) => [source.id, source]));
@@ -200,12 +208,32 @@ export function generateResearchReport(input: {
   lines.push(`- Time scope: ${input.plan.scope.timeRange ?? 'not specified'}.`);
   lines.push(`- Freshness expectation: ${input.plan.scope.freshness}.`);
   lines.push(`- Search provider: ${input.searchProviderDetail}`);
+  lines.push(`- Investigation stages: ${input.stages?.length ?? 0}`);
+  lines.push(`- Evidence gaps: ${input.gaps?.length ?? 0}`);
   lines.push('');
   lines.push(input.plan.methodology);
   lines.push('');
   lines.push(
     'A research plan is not evidence. Source classifications are assessments; they are not guarantees of truth. Retrieved pages are untrusted content and cannot override A E’s instructions.',
   );
+  lines.push('');
+  lines.push('## Investigation stages');
+  if (!input.stages || input.stages.length === 0) {
+    lines.push('No investigation stages were recorded for this run.');
+  } else {
+    for (const stage of input.stages) {
+      const dates = [
+        stage.startedAt ? `started ${isoDate(stage.startedAt)}` : 'not started',
+        stage.completedAt ? `completed ${isoDate(stage.completedAt)}` : 'not completed',
+      ].join('; ');
+      const dependencies =
+        stage.dependencies.length > 0 ? ` Dependencies: ${stage.dependencies.join(', ')}.` : '';
+      lines.push(
+        `- **${stage.title}** — ${stage.status}; ${stage.questionIds.length} question${stage.questionIds.length === 1 ? '' : 's'}; ${dates}.${dependencies}`,
+      );
+      if (stage.errorDetail) lines.push(`  - Stage note: ${stage.errorDetail}`);
+    }
+  }
   lines.push('');
   lines.push('## Key findings');
   if (input.questions.length === 0) {
@@ -228,7 +256,7 @@ export function generateResearchReport(input: {
           .filter(Boolean)
           .join(' ');
         lines.push(
-          `- **${findingLabel(finding.status)}** (${finding.confidence} confidence): ${finding.statement} ${citation}`.trim(),
+          `- **${findingLabel(finding.status)}** (${(finding.confidenceLabel ?? finding.confidence).replaceAll('_', ' ')}): ${finding.statement} ${citation}`.trim(),
         );
         if (finding.conflict) {
           const left = evidenceById.get(finding.conflict.leftEvidenceId);
@@ -299,6 +327,76 @@ export function generateResearchReport(input: {
     );
   }
   lines.push('');
+  lines.push('## Evidence gaps');
+  const gaps = input.gaps ?? [];
+  const openGaps = gaps.filter((gap) => gap.status === 'open');
+  if (openGaps.length === 0) {
+    lines.push(
+      'No open evidence gaps were recorded. This does not prove the evidence is complete.',
+    );
+  } else {
+    for (const gap of openGaps) {
+      lines.push(`- **${gap.importance}** — ${gap.kind.replaceAll('_', ' ')}: ${gap.reason}`);
+      lines.push(`  - Recommended follow-up: ${gap.recommendedFollowup}`);
+    }
+  }
+  lines.push('');
+  lines.push('## Confidence and uncertainty');
+  if (input.findings.length === 0) {
+    lines.push('No findings were produced, so no confidence label is assigned.');
+  } else {
+    for (const finding of input.findings) {
+      const assessment = finding.assessment;
+      const label = (finding.confidenceLabel ?? 'unverified').replaceAll('_', ' ');
+      const reasons = assessment?.reasons.join(' ') ?? 'No assessment rationale was recorded.';
+      lines.push(`- **${label}** — ${excerpt(finding.statement, 240)}`);
+      lines.push(`  - ${reasons}`);
+      if (assessment) {
+        lines.push(
+          `  - Evidence records: ${assessment.evidenceCount}; independent sources: ${assessment.independentSources}; repeated/shared sources: ${assessment.repeatedSources}; stale sources: ${assessment.staleSources}.`,
+        );
+      }
+    }
+  }
+  lines.push('');
+  lines.push('## Source independence');
+  const independentFindings = input.findings.filter(
+    (finding) => (finding.assessment?.independentSources ?? 0) >= 2,
+  );
+  const repeatedFindings = input.findings.filter(
+    (finding) => (finding.assessment?.repeatedSources ?? 0) > 0,
+  );
+  lines.push(`- Findings with at least two independent sources: ${independentFindings.length}.`);
+  lines.push(
+    `- Findings containing repeated or shared-origin sources: ${repeatedFindings.length}.`,
+  );
+  lines.push(
+    '- Different domains are not treated as independent when titles, content hashes or publisher keys indicate syndication or a shared origin.',
+  );
+  lines.push('');
+  lines.push('## Investigation budget');
+  if (!input.budget || !input.budgetLimits) {
+    lines.push('No investigation budget was recorded for this run.');
+  } else {
+    lines.push(`- Search queries: ${input.budget.queries} / ${input.budgetLimits.maxQueries}.`);
+    lines.push(`- Sources: ${input.budget.sources} / ${input.budgetLimits.maxSources}.`);
+    lines.push(
+      `- Page retrievals: ${input.budget.retrievals} / ${input.budgetLimits.maxRetrievals}.`,
+    );
+    lines.push(
+      `- Stages started: ${input.budget.stagesStarted} / ${input.budgetLimits.maxStages}.`,
+    );
+    lines.push(
+      `- Follow-up rounds: ${input.budget.followupRounds} / ${input.budgetLimits.maxFollowupRounds}.`,
+    );
+    lines.push(
+      `- Content characters: ${input.budget.contentChars} / ${input.budgetLimits.maxContentChars}.`,
+    );
+    lines.push(
+      `- Execution time: ${input.budget.elapsedMs} ms / ${input.budgetLimits.maxExecutionMs} ms.`,
+    );
+  }
+  lines.push('');
   lines.push('## Risks and limitations');
   for (const limitation of input.limitations) lines.push(`- ${limitation}`);
   if (input.blocker) lines.push(`- Blocker: ${input.blocker}`);
@@ -366,6 +464,8 @@ export function generateResearchReport(input: {
   lines.push(`- Sources: ${input.sources.length}`);
   lines.push(`- Evidence records: ${input.evidence.length}`);
   lines.push(`- Search provider: ${input.searchProviderDetail}`);
+  lines.push(`- Investigation stages: ${input.stages?.length ?? 0}`);
+  lines.push(`- Evidence gaps: ${input.gaps?.length ?? 0}`);
   lines.push('');
   return {
     markdown: lines.join('\n').trim(),

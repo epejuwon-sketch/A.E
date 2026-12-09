@@ -310,4 +310,49 @@ describe('research service', () => {
     expect(cancelled.latestReport).toBeNull();
     expect(published.some((event) => event.topic === 'research.cancelled')).toBe(true);
   });
+
+  it('records stages, evidence gaps and a budget for an internal investigation', async () => {
+    const service = createResearchService({
+      knowledge: knowledgeWith([hit('m1', 'The project is in Prompt 13 of 30.')]),
+      searchProvider: provider(false),
+      bus: bus(),
+    });
+    const created = await service.create(OWNER, {
+      objective: 'What do you remember about my project status?',
+      mode: 'internal',
+    });
+    const completed = await service.run(OWNER, created.id);
+    expect(completed.status).toBe('completed');
+    expect(completed.stages.length).toBeGreaterThanOrEqual(4);
+    expect(completed.stages.some((stage) => stage.kind === 'synthesis')).toBe(true);
+    expect(completed.stages.every((stage) => stage.status !== 'running')).toBe(true);
+    expect(completed.budget?.used.sources).toBeGreaterThan(0);
+    expect(completed.gaps.some((gap) => gap.kind === 'single_source')).toBe(true);
+    expect(completed.findings.every((finding) => finding.confidenceLabel !== undefined)).toBe(true);
+    expect(completed.latestReport?.markdown).toContain('## Investigation stages');
+    expect(completed.latestReport?.markdown).toContain('## Investigation budget');
+  });
+
+  it('pauses a planned investigation and resumes it without restarting the plan', async () => {
+    const service = createResearchService({
+      knowledge: knowledgeWith([hit('m1', 'The project is in Prompt 13 of 30.')]),
+      searchProvider: provider(false),
+      bus: bus(),
+    });
+    const created = await service.create(OWNER, {
+      objective: 'What do you remember about my project status?',
+      mode: 'internal',
+    });
+    const paused = await service.pause(OWNER, created.id);
+    expect(paused.status).toBe('paused');
+    const resumed = await service.resume(OWNER, created.id);
+    expect(['running', 'completed']).toContain(resumed.status);
+    let latest = await service.get(OWNER, created.id);
+    for (let attempt = 0; attempt < 50 && latest?.status === 'running'; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      latest = await service.get(OWNER, created.id);
+    }
+    expect(latest?.status).toBe('completed');
+    expect(published.some((event) => event.topic === 'research.investigation.resumed')).toBe(true);
+  });
 });

@@ -1,11 +1,7 @@
 import { getServerEnv } from '@/lib/platform/env';
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/platform/errors';
 import { logger } from '@/lib/platform/logger';
-import {
-  getKnowledgeService,
-  type KnowledgeHit,
-  type KnowledgeService,
-} from '@/lib/modules/knowledge';
+import { getKnowledgeService, type KnowledgeService } from '@/lib/modules/knowledge';
 import {
   createEnvelope,
   WATERFLOW_TOPICS,
@@ -14,37 +10,29 @@ import {
 import { waterflow, type WaterflowBus } from '@/lib/modules/waterflow/bus';
 
 import { buildResearchPlan } from './classification';
+import { ensureStages, resetStagesForRun, runInvestigation } from './investigation/engine';
 import {
-  assessSource,
-  compareEvidence,
-  extractEvidence,
-  findingConfidence,
-  findingStatus,
-  sourceConfidence,
-  type ComparedEvidence,
-} from './extract';
-import { fetchReadablePage, validateHttpUrl, type FetchedPage } from './fetch';
+  budgetLimitsFromEnv,
+  compareReportVersions,
+  emptyBudgetUsage,
+  InvestigationBudget,
+} from './investigation';
+import { fetchReadablePage, type FetchedPage } from './fetch';
 import { assertResearchRateLimit } from './limits';
 import { getSearchProvider, type SearchProvider } from './providers';
-import { generateResearchReport, validateReportCitations } from './report';
 import { detailFor, getResearchRepository } from './sqlite-repository';
 import type {
   CreateResearchInput,
   ResearchDetail,
   ResearchExport,
-  ResearchFindingRecord,
+  ResearchBudgetRecord,
   ResearchPlan,
   ResearchProjectRecord,
-  ResearchQuestion,
   ResearchRepository,
   ResearchScope,
-  ResearchSourceAssessment,
-  ResearchSourceKind,
-  ResearchSourceRecord,
-  ResearchSourceVerification,
   ResearchStatusSummary,
   ResearchStatus,
-  ResearchType,
+  ResearchVersionComparison,
   UpdateResearchInput,
 } from './types';
 
@@ -68,6 +56,14 @@ export interface ResearchService {
   remove(ownerId: string, researchId: string): Promise<void>;
   refresh(ownerId: string, researchId: string): Promise<ResearchDetail>;
   continue(ownerId: string, researchId: string): Promise<ResearchDetail>;
+  pause(ownerId: string, researchId: string): Promise<ResearchDetail>;
+  resume(ownerId: string, researchId: string): Promise<ResearchDetail>;
+  compareVersions(
+    ownerId: string,
+    researchId: string,
+    fromVersion?: number,
+    toVersion?: number,
+  ): Promise<ResearchVersionComparison>;
   providerStatus(): Promise<Awaited<ReturnType<SearchProvider['status']>>>;
   verifySearchProvider(ownerId: string): Promise<Awaited<ReturnType<SearchProvider['status']>>>;
   exportMarkdown(ownerId: string, researchId: string): Promise<ResearchExport>;
@@ -112,51 +108,6 @@ function slug(value: string): string {
       .replace(/^-+|-+$/g, '')
       .slice(0, 80) || 'research-report'
   );
-}
-
-function internalAssessment(
-  hit: KnowledgeHit,
-  researchType: ResearchType,
-): ResearchSourceAssessment {
-  const reliability =
-    hit.verification === 'assistant_unverified'
-      ? 'limited'
-      : hit.verification === 'document'
-        ? 'moderate'
-        : 'owner_verified';
-  return {
-    category: 'internal',
-    primarySource: false,
-    reliability,
-    independenceKey: `internal:${hit.source}:${hit.sourceRef.id}`,
-    staleness: researchType === 'internal_project' ? 'not_applicable' : 'unknown',
-    suspiciousContent: false,
-    rationale: [
-      hit.verification === 'assistant_unverified'
-        ? 'Unverified conversation content. It is a lead, not a verified research finding.'
-        : 'Owner-scoped internal knowledge. It is not independent external evidence.',
-      'Internal information may be historical. Check freshness before presenting it as current.',
-    ],
-  };
-}
-
-function verificationFor(hit: KnowledgeHit): ResearchSourceVerification {
-  switch (hit.verification) {
-    case 'owner_approved':
-      return 'owner_approved';
-    case 'owner_stated':
-      return 'owner_stated';
-    case 'document':
-      return 'document';
-    case 'assistant_unverified':
-      return 'assistant_unverified';
-    default:
-      return 'internal';
-  }
-}
-
-function mapInternalKind(hit: KnowledgeHit): ResearchSourceKind {
-  return hit.source;
 }
 
 function mergeScope(base: ResearchScope, patch: Partial<ResearchScope> | undefined): ResearchScope {
@@ -283,391 +234,45 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
     return searchProvider.status();
   }
 
-  async function createInternalSource(input: {
-    project: ResearchProjectRecord;
-    questionId: string | null;
-    hit: KnowledgeHit;
-    at: string;
-  }): Promise<ResearchSourceRecord> {
-    const assessment = internalAssessment(input.hit, input.project.researchType);
-    const source = await repository.createSource({
-      id: crypto.randomUUID(),
-      researchId: input.project.id,
-      ownerId: input.project.ownerId,
-      questionId: input.questionId,
-      kind: mapInternalKind(input.hit),
-      url: input.hit.sourceRef.url ?? null,
-      canonicalUrl: null,
-      title: input.hit.title,
-      publisher: 'A E internal knowledge',
-      publishedAt: null,
-      sourceUpdatedAt: input.hit.updatedAt,
-      retrievedAt: input.at,
-      verification: verificationFor(input.hit),
-      assessment,
-      excerpt: input.hit.excerpt,
-      contentHash: null,
-      contentChars: input.hit.excerpt.length,
-      state: 'internal',
-      errorCode: null,
-      createdAt: input.at,
-    });
-    await repository.createEvidence({
-      id: crypto.randomUUID(),
-      researchId: input.project.id,
-      ownerId: input.project.ownerId,
-      sourceId: source.id,
-      questionId: input.questionId,
-      claim: input.hit.excerpt.slice(0, 400),
-      excerpt: input.hit.excerpt.slice(0, 400),
-      location: 'internal knowledge excerpt',
-      extractionMethod: 'knowledge_excerpt_v1',
-      verificationState: 'internal',
-      confidence: sourceConfidence(assessment.reliability),
-      createdAt: input.at,
-    });
-    await record(input.project, WATERFLOW_TOPICS.researchEvidenceExtracted, 'internal_knowledge', {
-      questionId: input.questionId,
-      sourceId: source.id,
-      kind: source.kind,
-    });
-    return source;
-  }
-
-  async function createPreviousReportSources(
-    project: ResearchProjectRecord,
-    questionId: string | null,
-    at: string,
-  ): Promise<void> {
-    const reports = await repository.searchReports(project.ownerId, project.objective, 5);
-    const report = reports.find((entry) => entry.researchId === project.parentResearchId);
-    if (!report) return;
-    {
-      const assessment: ResearchSourceAssessment = {
-        category: 'internal',
-        primarySource: false,
-        reliability: 'owner_verified',
-        independenceKey: `internal:research_report:${report.researchId}`,
-        staleness:
-          project.plan.scope.freshness === 'current'
-            ? now().getTime() - new Date(report.generatedAt).getTime() >
-              env.A_E_RESEARCH_STALE_DAYS * 86_400_000
-              ? 'stale'
-              : 'fresh'
-            : 'not_applicable',
-        suspiciousContent: false,
-        rationale: [
-          'A previous A E research report. It is owner-scoped internal knowledge, not independent external evidence.',
-          'Check its retrieval and publication dates before treating it as current.',
-        ],
-      };
-      const reportText = report.markdown.replace(/\[S\d+\]/g, '').slice(0, 12_000);
-      const excerpt = reportText.replace(/\s+/g, ' ').slice(0, 800);
-      const source = await repository.createSource({
-        id: crypto.randomUUID(),
-        researchId: project.id,
-        ownerId: project.ownerId,
-        questionId,
-        kind: 'research_report',
-        url: `/research/${report.researchId}`,
-        canonicalUrl: null,
-        title: `Previous research report ${report.researchId}`,
-        publisher: 'A E previous research',
-        publishedAt: report.generatedAt,
-        sourceUpdatedAt: report.generatedAt,
-        retrievedAt: at,
-        verification: 'internal',
-        assessment,
-        excerpt,
-        contentHash: null,
-        contentChars: excerpt.length,
-        state: 'internal',
-        errorCode: null,
-        createdAt: at,
-      });
-      const extracted = extractEvidence({
-        text: reportText,
-        query: project.objective,
-        max: env.A_E_RESEARCH_MAX_EVIDENCE_PER_SOURCE,
-      });
-      for (const evidence of extracted) {
-        await repository.createEvidence({
-          id: crypto.randomUUID(),
-          researchId: project.id,
-          ownerId: project.ownerId,
-          sourceId: source.id,
-          questionId,
-          claim: evidence.claim,
-          excerpt: evidence.excerpt,
-          location: 'previous research report',
-          extractionMethod: evidence.extractionMethod,
-          verificationState: 'internal',
-          confidence: sourceConfidence(assessment.reliability),
-          createdAt: at,
-        });
-      }
-      await record(project, WATERFLOW_TOPICS.researchSourceRetrieved, 'internal_knowledge', {
-        sourceId: source.id,
-        kind: 'research_report',
-        stale: assessment.staleness === 'stale',
-      });
-    }
-  }
-
   async function execute(
     ownerId: string,
     researchId: string,
     controller: AbortController,
   ): Promise<void> {
-    let project = await getOrThrow(ownerId, researchId);
-    const startedAt = project.startedAt ?? iso(now());
-    let blocker: string | null = null;
+    const project = await getOrThrow(ownerId, researchId);
+    const runStartedAt = project.startedAt ?? iso(now());
+    const { budget, createdAt: budgetCreatedAt } = await loadBudget(
+      ownerId,
+      researchId,
+      runStartedAt,
+    );
     try {
-      project = await updateProgress(
+      const result = await runInvestigation({
         ownerId,
         researchId,
-        'internal_knowledge',
-        'Searching approved internal knowledge.',
-      );
-      const questions = await repository.listQuestions(ownerId, researchId);
-      const seenInternal = new Set<string>();
-      const internalQuestionId = questions[0]?.id ?? null;
-
-      if (project.parentResearchId) {
-        await createPreviousReportSources(project, internalQuestionId, iso(now()));
-      }
-
-      for (const question of questions) {
-        if (
-          controller.signal.aborted ||
-          (await repository.getProject(ownerId, researchId))?.cancelRequested
-        ) {
-          await finishCancelled(ownerId, researchId);
-          return;
-        }
-        await repository.updateQuestion(ownerId, question.id, { status: 'searching' });
-        const result = await knowledge.search(ownerId, question.question, {
-          sources: ['memory', 'project', 'document', 'drive', 'conversation'],
-          limit: 3,
-        });
-        for (const hit of result.hits) {
-          const key = `${hit.source}:${hit.sourceRef.id}`;
-          if (seenInternal.has(key)) continue;
-          seenInternal.add(key);
-          await createInternalSource({
-            project,
-            questionId: question.id,
-            hit,
-            at: iso(now()),
-          });
-        }
-        if (result.hits.length === 0) {
-          await repository.updateQuestion(ownerId, question.id, { status: 'pending' });
-        }
-      }
-
-      const searchStatus = await searchStatusDetail();
-      project = await repository.updateProject(ownerId, researchId, {
-        searchProvider: searchStatus.id,
+        project,
+        runStartedAt,
+        controller,
+        repository,
+        knowledge,
+        searchProvider,
+        pageFetcher,
+        env,
+        searchStatus: await searchStatusDetail(),
+        budget,
+        budgetCreatedAt,
+        now,
+        getProject: () => getOrThrow(ownerId, researchId),
+        record,
+        updateProgress: (stage, message) => updateProgress(ownerId, researchId, stage, message),
+        saveBudget: (nextBudget, createdAt) =>
+          saveBudget(ownerId, researchId, nextBudget, createdAt),
       });
-      if (project.plan.mode === 'hybrid') {
-        if (!searchStatus.available) {
-          blocker = `External search is ${searchStatus.state.replaceAll('_', ' ')}. ${searchStatus.detail}`;
-          await record(project, WATERFLOW_TOPICS.researchSearchFailed, 'searching', {
-            provider: searchStatus.id,
-            state: searchStatus.state,
-            reason: 'provider_unavailable',
-          });
-        } else {
-          blocker = await runExternalSearches(ownerId, researchId, project, questions, controller);
-        }
-      }
-
-      if (controller.signal.aborted) {
+      if (result.outcome === 'cancelled') {
         await finishCancelled(ownerId, researchId);
-        return;
+      } else if (result.outcome === 'paused') {
+        await finishPaused(ownerId, researchId);
       }
-
-      project = await updateProgress(
-        ownerId,
-        researchId,
-        'comparing',
-        'Comparing evidence and checking for conflicts.',
-      );
-      const runEvidence = (await repository.listEvidence(ownerId, researchId)).filter(
-        (evidence) => evidence.createdAt >= startedAt,
-      );
-      const runSources = await repository.listSources(ownerId, researchId);
-      const sourceById = new Map(runSources.map((source) => [source.id, source]));
-      const findings: ResearchFindingRecord[] = [];
-      for (const question of questions) {
-        const questionEvidence = runEvidence.filter(
-          (evidence) => evidence.questionId === question.id,
-        );
-        const compared: ComparedEvidence[] = questionEvidence
-          .map((evidence) => {
-            const source = sourceById.get(evidence.sourceId);
-            return source ? { evidence, source } : null;
-          })
-          .filter((entry): entry is ComparedEvidence => entry !== null);
-        const comparison = compareEvidence(compared);
-        const independentSources = new Set(
-          compared.map((entry) => entry.source.assessment.independenceKey),
-        ).size;
-        const status = findingStatus({
-          evidenceCount: questionEvidence.length,
-          independentSources,
-          conflictCount: comparison.conflicts.length,
-        });
-        const firstConflict = comparison.conflicts[0] ?? null;
-        const statement =
-          status === 'conflicting'
-            ? `Sources disagree about: ${question.question}`
-            : (questionEvidence[0]?.claim ?? 'No evidence was retrieved for this question.');
-        const confidence = findingConfidence({
-          status,
-          reliabilities: compared.map((entry) => entry.source.reliability),
-        });
-        const finding = await repository.createFinding({
-          id: crypto.randomUUID(),
-          researchId,
-          ownerId,
-          questionId: question.id,
-          statement,
-          status,
-          confidence,
-          evidenceIds: questionEvidence.map((evidence) => evidence.id),
-          conflict: firstConflict
-            ? {
-                reason: firstConflict.reason,
-                leftEvidenceId: firstConflict.left.id,
-                rightEvidenceId: firstConflict.right.id,
-                leftSourceId: firstConflict.left.sourceId,
-                rightSourceId: firstConflict.right.sourceId,
-              }
-            : null,
-          createdAt: iso(now()),
-          updatedAt: iso(now()),
-        });
-        findings.push(finding);
-        await repository.updateQuestion(ownerId, question.id, {
-          status:
-            status === 'conflicting'
-              ? 'conflicting'
-              : status === 'insufficient'
-                ? 'insufficient'
-                : 'answered',
-          answer: statement,
-        });
-        if (firstConflict) {
-          await record(project, WATERFLOW_TOPICS.researchConflictDetected, 'comparing', {
-            questionId: question.id,
-            leftSourceId: firstConflict.left.sourceId,
-            rightSourceId: firstConflict.right.sourceId,
-          });
-        }
-        await record(project, WATERFLOW_TOPICS.researchEvidenceVerified, 'comparing', {
-          questionId: question.id,
-          findingId: finding.id,
-          status,
-        });
-      }
-
-      if (controller.signal.aborted) {
-        await finishCancelled(ownerId, researchId);
-        return;
-      }
-
-      project = await updateProgress(
-        ownerId,
-        researchId,
-        'synthesizing',
-        'Generating a cited research report.',
-      );
-      await record(project, WATERFLOW_TOPICS.researchSynthesisStarted, 'synthesizing', {
-        findingCount: findings.length,
-      });
-      const limitations = unique([
-        ...project.limitations,
-        ...project.plan.limitations,
-        ...(blocker ? [blocker] : []),
-      ]);
-      const allInsufficient =
-        findings.length === 0 || findings.every((finding) => finding.status === 'insufficient');
-      const finalStatus: ResearchStatus = blocker
-        ? runEvidence.length > 0
-          ? 'needs_review'
-          : 'blocked'
-        : allInsufficient
-          ? 'needs_review'
-          : 'completed';
-      const generated = generateResearchReport({
-        project: { ...project, status: finalStatus },
-        plan: project.plan,
-        questions,
-        findings,
-        sources: runSources,
-        evidence: runEvidence,
-        generatedAt: iso(now()),
-        searchProviderDetail: `${searchStatus.displayName} (${searchStatus.state})`,
-        blocker,
-        limitations,
-      });
-      const validation = validateReportCitations(generated.markdown, generated.sourceOrder);
-      if (!validation.ok) {
-        throw new Error(`Report contains invalid citations: ${validation.invalid.join(', ')}`);
-      }
-      const citations = [];
-      for (const spec of generated.citationSpecs) {
-        citations.push(
-          await repository.createCitation({
-            id: crypto.randomUUID(),
-            researchId,
-            ownerId,
-            evidenceId: spec.evidenceId,
-            sourceId: spec.sourceId,
-            claim: spec.claim,
-            createdAt: iso(now()),
-          }),
-        );
-      }
-      const version = project.reportVersion + 1;
-      await repository.createReport({
-        id: crypto.randomUUID(),
-        researchId,
-        ownerId,
-        version,
-        markdown: generated.markdown,
-        findings,
-        limitations,
-        citations,
-        generatedAt: iso(now()),
-        createdAt: iso(now()),
-      });
-      await repository.updateProject(ownerId, researchId, {
-        status: finalStatus,
-        stage: finalStatus === 'blocked' ? 'blocked' : 'completed',
-        reportVersion: version,
-        limitations,
-        completedAt: iso(now()),
-        errorCode: blocker ? 'search_unavailable' : null,
-        errorDetail: blocker,
-      });
-      const finalProject = await getOrThrow(ownerId, researchId);
-      await updateProgress(
-        ownerId,
-        researchId,
-        finalStatus === 'blocked' ? 'blocked' : 'completed',
-        finalStatus === 'blocked'
-          ? 'Research is blocked because no external search provider is available and no internal evidence was found.'
-          : 'Research report generated.',
-      );
-      await record(finalProject, WATERFLOW_TOPICS.researchReportCompleted, finalProject.stage, {
-        reportVersion: version,
-        status: finalStatus,
-        sourceCount: generated.sourceOrder.length,
-        findingCount: findings.length,
-      });
     } catch (error) {
       const latest = await repository.getProject(ownerId, researchId);
       if (controller.signal.aborted || latest?.cancelRequested) {
@@ -682,6 +287,7 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
         errorCode: 'research_failed',
         errorDetail: 'The research run failed. Inspect the recorded events and retry.',
         completedAt: at,
+        updatedAt: at,
       });
       await record(failed, WATERFLOW_TOPICS.researchFailed, 'failed', {
         reason: 'research_failed',
@@ -690,6 +296,59 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
     } finally {
       active.delete(researchId);
     }
+  }
+
+  async function loadBudget(
+    ownerId: string,
+    researchId: string,
+    startedAt: string | null,
+  ): Promise<{ budget: InvestigationBudget; createdAt: string }> {
+    const record = await repository.getBudget(ownerId, researchId);
+    const at = record?.createdAt ?? iso(now());
+    return {
+      budget: new InvestigationBudget(record, new Date(startedAt ?? at).getTime()),
+      createdAt: at,
+    };
+  }
+
+  async function saveBudget(
+    ownerId: string,
+    researchId: string,
+    budget: InvestigationBudget,
+    createdAt: string,
+  ): Promise<ResearchBudgetRecord> {
+    return repository.saveBudget({
+      researchId,
+      ownerId,
+      limits: budget.limits,
+      used: budget.snapshot(),
+      exhaustedReason: budget.exhaustedReason,
+      createdAt,
+      updatedAt: iso(now()),
+    });
+  }
+
+  async function finishPaused(ownerId: string, researchId: string): Promise<void> {
+    const at = iso(now());
+    for (const stage of await repository.listStages(ownerId, researchId)) {
+      if (stage.status === 'running') {
+        await repository.updateStage(ownerId, stage.id, {
+          status: 'paused',
+          errorCode: 'owner_paused',
+          errorDetail: 'Paused by the owner.',
+          updatedAt: at,
+        });
+      }
+    }
+    const paused = await repository.updateProject(ownerId, researchId, {
+      status: 'paused',
+      pauseRequested: true,
+      updatedAt: at,
+    });
+    await record(paused, WATERFLOW_TOPICS.researchInvestigationPaused, 'planned', {
+      reason: 'owner_paused',
+    });
+    await updateProgress(ownerId, researchId, 'planned', 'Investigation paused by the owner.');
   }
 
   async function finishCancelled(ownerId: string, researchId: string): Promise<void> {
@@ -705,219 +364,6 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
       reason: 'owner_cancelled',
     });
     await updateProgress(ownerId, researchId, 'cancelled', 'Research cancelled by the owner.');
-  }
-
-  async function runExternalSearches(
-    ownerId: string,
-    researchId: string,
-    project: ResearchProjectRecord,
-    questions: readonly ResearchQuestion[],
-    controller: AbortController,
-  ): Promise<string | null> {
-    const seen = new Set<string>();
-    let searches = 0;
-    let sources = 0;
-    let blocker: string | null = null;
-    for (const question of questions) {
-      if (searches >= env.A_E_RESEARCH_MAX_QUERIES) break;
-      if (sources >= env.A_E_RESEARCH_MAX_SOURCES) break;
-      if (controller.signal.aborted) break;
-      searches += 1;
-      const search = await repository.createSearch({
-        id: crypto.randomUUID(),
-        researchId,
-        ownerId,
-        questionId: question.id,
-        query: question.question,
-        provider: searchProvider.id,
-        status: 'running',
-        resultCount: 0,
-        errorCode: null,
-        startedAt: iso(now()),
-        completedAt: null,
-        createdAt: iso(now()),
-      });
-      await record(project, WATERFLOW_TOPICS.researchSearchStarted, 'searching', {
-        questionId: question.id,
-        queryIndex: searches,
-      });
-      let results;
-      try {
-        results = await searchProvider.search(question.question, {
-          maxResults: env.A_E_RESEARCH_MAX_RESULTS_PER_QUERY,
-          signal: controller.signal,
-        });
-        await repository.updateSearch(ownerId, search.id, {
-          status: 'completed',
-          resultCount: results.length,
-          completedAt: iso(now()),
-        });
-        await record(project, WATERFLOW_TOPICS.researchSearchCompleted, 'searching', {
-          questionId: question.id,
-          resultCount: results.length,
-        });
-      } catch (error) {
-        const code = searchErrorCode(error);
-        await repository.updateSearch(ownerId, search.id, {
-          status: controller.signal.aborted ? 'cancelled' : 'failed',
-          errorCode: code,
-          completedAt: iso(now()),
-        });
-        await record(project, WATERFLOW_TOPICS.researchSearchFailed, 'searching', {
-          questionId: question.id,
-          code,
-        });
-        if (code === 'search_rate_limited' || code === 'search_authentication_failed') {
-          blocker = `External search stopped: ${code.replaceAll('_', ' ')}.`;
-          break;
-        }
-        continue;
-      }
-
-      for (const result of results) {
-        if (sources >= env.A_E_RESEARCH_MAX_SOURCES) break;
-        if (controller.signal.aborted) break;
-        let canonical: string;
-        try {
-          canonical = validateHttpUrl(result.url).toString();
-        } catch {
-          await record(project, WATERFLOW_TOPICS.researchSourceRejected, 'retrieving', {
-            reason: 'unsafe_url',
-          });
-          continue;
-        }
-        if (seen.has(canonical)) continue;
-        seen.add(canonical);
-        sources += 1;
-        await record(project, WATERFLOW_TOPICS.researchSourceDiscovered, 'retrieving', {
-          questionId: question.id,
-          url: canonical,
-        });
-        try {
-          const page = await pageFetcher(canonical, { signal: controller.signal });
-          const assessment = assessSource({
-            id: crypto.randomUUID(),
-            kind: 'web',
-            url: page.finalUrl,
-            publisher: page.publisher,
-            publishedAt: page.publishedAt ?? result.publishedAt,
-            updatedAt: page.updatedAt,
-            text: page.text,
-            freshness: project.plan.scope.freshness,
-            now: now(),
-            staleDays: env.A_E_RESEARCH_STALE_DAYS,
-          });
-          let safeCanonical: string | null = null;
-          if (page.canonicalUrl) {
-            try {
-              safeCanonical = validateHttpUrl(page.canonicalUrl).toString();
-            } catch {
-              safeCanonical = null;
-            }
-          }
-          const source = await repository.createSource({
-            id: crypto.randomUUID(),
-            researchId,
-            ownerId,
-            questionId: question.id,
-            kind: 'web',
-            url: page.finalUrl,
-            canonicalUrl: safeCanonical ?? page.finalUrl,
-            title: page.title,
-            publisher: page.publisher,
-            publishedAt: page.publishedAt ?? result.publishedAt,
-            sourceUpdatedAt: page.updatedAt,
-            retrievedAt: page.retrievedAt,
-            verification: assessment.suspiciousContent ? 'unavailable' : 'retrieved',
-            assessment,
-            excerpt: page.excerpt,
-            contentHash: page.contentHash,
-            contentChars: page.contentChars,
-            state: assessment.suspiciousContent ? 'rejected' : 'retrieved',
-            errorCode: assessment.suspiciousContent ? 'prompt_injection_suspected' : null,
-            createdAt: iso(now()),
-          });
-          if (assessment.suspiciousContent) {
-            await record(project, WATERFLOW_TOPICS.researchSourceRejected, 'extracting', {
-              questionId: question.id,
-              sourceId: source.id,
-              reason: 'prompt_injection_suspected',
-            });
-            continue;
-          }
-          await record(project, WATERFLOW_TOPICS.researchSourceRetrieved, 'retrieving', {
-            questionId: question.id,
-            sourceId: source.id,
-            category: assessment.category,
-            stale: assessment.staleness === 'stale',
-          });
-          const extracted = extractEvidence({
-            text: page.text,
-            query: question.question,
-            max: env.A_E_RESEARCH_MAX_EVIDENCE_PER_SOURCE,
-          });
-          for (const evidence of extracted) {
-            await repository.createEvidence({
-              id: crypto.randomUUID(),
-              researchId,
-              ownerId,
-              sourceId: source.id,
-              questionId: question.id,
-              claim: evidence.claim,
-              excerpt: evidence.excerpt,
-              location: evidence.location,
-              extractionMethod: evidence.extractionMethod,
-              verificationState: 'unverified',
-              confidence: sourceConfidence(assessment.reliability),
-              createdAt: iso(now()),
-            });
-            await record(project, WATERFLOW_TOPICS.researchEvidenceExtracted, 'extracting', {
-              questionId: question.id,
-              sourceId: source.id,
-            });
-          }
-        } catch (error) {
-          const code =
-            error instanceof Error && 'code' in error ? String(error.code) : 'fetch_failed';
-          const assessment: ResearchSourceAssessment = {
-            category: 'unknown',
-            primarySource: false,
-            reliability: 'unknown',
-            independenceKey: new URL(canonical).hostname.replace(/^www\./, ''),
-            staleness: 'unknown',
-            suspiciousContent: false,
-            rationale: ['The source could not be retrieved; no claim was extracted from it.'],
-          };
-          await repository.createSource({
-            id: crypto.randomUUID(),
-            researchId,
-            ownerId,
-            questionId: question.id,
-            kind: 'web',
-            url: canonical,
-            canonicalUrl: canonical,
-            title: result.title || new URL(canonical).hostname,
-            publisher: result.publisher,
-            publishedAt: result.publishedAt,
-            sourceUpdatedAt: null,
-            retrievedAt: iso(now()),
-            verification: 'unavailable',
-            assessment,
-            excerpt: '',
-            contentHash: null,
-            contentChars: 0,
-            state: 'unavailable',
-            errorCode: code,
-            createdAt: iso(now()),
-          });
-          await record(project, WATERFLOW_TOPICS.researchSourceRejected, 'retrieving', {
-            questionId: question.id,
-            reason: code,
-          });
-        }
-      }
-    }
-    return blocker;
   }
 
   async function create(ownerId: string, input: CreateResearchInput): Promise<ResearchDetail> {
@@ -1080,11 +526,25 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
       completedAt: null,
       cancelledAt: null,
       cancelRequested: false,
+      pauseRequested: false,
       errorCode: null,
       errorDetail: null,
+      updatedAt: at,
+    });
+    await resetStagesForRun(repository, ownerId, researchId, now);
+    const questions = await repository.listQuestions(ownerId, researchId);
+    await ensureStages(repository, ownerId, running, questions, now);
+    await repository.saveBudget({
+      researchId,
+      ownerId,
+      limits: budgetLimitsFromEnv(),
+      used: emptyBudgetUsage(),
+      exhaustedReason: null,
+      createdAt: at,
+      updatedAt: at,
     });
     await record(running, WATERFLOW_TOPICS.researchStarted, 'planned', {
-      questionCount: (await repository.listQuestions(ownerId, researchId)).length,
+      questionCount: questions.length,
     });
     const controller = new AbortController();
     active.set(researchId, controller);
@@ -1092,6 +552,48 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
       await execute(ownerId, researchId, controller);
       return detailOrThrow(ownerId, researchId);
     }
+    void execute(ownerId, researchId, controller).catch((error: unknown) => {
+      logger.error('research.background_failed', { researchId, error });
+    });
+    return detailOrThrow(ownerId, researchId);
+  }
+
+  async function resumeRun(ownerId: string, researchId: string): Promise<ResearchDetail> {
+    assertResearchRateLimit(ownerId);
+    const project = await getOrThrow(ownerId, researchId);
+    if (project.status === 'completed' || project.status === 'archived') {
+      throw new ConflictError('Completed or archived research cannot be resumed.');
+    }
+    if (active.has(researchId)) throw new ConflictError('This research is already running.');
+    const at = iso(now());
+    const stages = await repository.listStages(ownerId, researchId);
+    for (const stage of stages) {
+      if (stage.status === 'running' || stage.status === 'paused') {
+        await repository.updateStage(ownerId, stage.id, {
+          status: 'pending',
+          errorCode: null,
+          errorDetail: null,
+          updatedAt: at,
+        });
+      }
+    }
+    const running = await repository.updateProject(ownerId, researchId, {
+      status: 'running',
+      stage: 'planned',
+      startedAt: project.startedAt ?? at,
+      completedAt: null,
+      cancelledAt: null,
+      cancelRequested: false,
+      pauseRequested: false,
+      errorCode: null,
+      errorDetail: null,
+      updatedAt: at,
+    });
+    await record(running, WATERFLOW_TOPICS.researchInvestigationResumed, 'planned', {
+      resumeCount: (running.progress as unknown as { resumeCount?: number }).resumeCount ?? 0,
+    });
+    const controller = new AbortController();
+    active.set(researchId, controller);
     void execute(ownerId, researchId, controller).catch((error: unknown) => {
       logger.error('research.background_failed', { researchId, error });
     });
@@ -1215,6 +717,63 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
     refresh: (ownerId, researchId) => followUp(ownerId, researchId, true),
 
     continue: (ownerId, researchId) => followUp(ownerId, researchId, false),
+
+    async pause(ownerId, researchId) {
+      const project = await getOrThrow(ownerId, researchId);
+      if (
+        isTerminal(project.status) &&
+        project.status !== 'needs_review' &&
+        project.status !== 'blocked'
+      ) {
+        return detailOrThrow(ownerId, researchId);
+      }
+      const at = iso(now());
+      const paused = await repository.updateProject(ownerId, researchId, {
+        status: 'paused',
+        pauseRequested: true,
+        updatedAt: at,
+      });
+      for (const stage of await repository.listStages(ownerId, researchId)) {
+        if (stage.status === 'running') {
+          await repository.updateStage(ownerId, stage.id, {
+            status: 'paused',
+            errorCode: 'owner_paused',
+            errorDetail: 'Paused by the owner.',
+            updatedAt: at,
+          });
+        }
+      }
+      await record(paused, WATERFLOW_TOPICS.researchInvestigationPaused, 'planned', {
+        reason: 'owner_paused',
+      });
+      await updateProgress(ownerId, researchId, 'planned', 'Investigation paused by the owner.');
+      return detailOrThrow(ownerId, researchId);
+    },
+
+    resume: (ownerId, researchId) => resumeRun(ownerId, researchId),
+
+    async compareVersions(ownerId, researchId, fromVersion, toVersion) {
+      for (const value of [fromVersion, toVersion]) {
+        if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+          throw new ValidationError('Report versions must be positive integers.');
+        }
+      }
+      const detail = await detailOrThrow(ownerId, researchId);
+      if (detail.reports.length < 2) {
+        throw new ValidationError('At least two report versions are required for a comparison.');
+      }
+      const latest = detail.reports[0];
+      const targetVersion = toVersion ?? latest?.version;
+      const sourceVersion = fromVersion ?? Math.max(1, (targetVersion ?? 1) - 1);
+      if (!targetVersion) throw new ValidationError('No report version is available.');
+      return compareReportVersions({
+        researchId,
+        reports: detail.reports,
+        sources: detail.sources,
+        fromVersion: sourceVersion,
+        toVersion: targetVersion,
+      });
+    },
 
     providerStatus: searchStatusDetail,
 

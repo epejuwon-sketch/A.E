@@ -7,7 +7,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { MarkdownMessage } from '@/components/chat/MarkdownMessage';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { ApiError, api } from '@/lib/client/api';
-import type { ResearchDetail, ResearchStatus } from '@/lib/modules/research';
+import type {
+  ResearchDetail,
+  ResearchStatus,
+  ResearchVersionComparison,
+} from '@/lib/modules/research';
 
 function statusTone(status: ResearchStatus): 'neutral' | 'positive' | 'warning' | 'danger' {
   if (status === 'completed') return 'positive';
@@ -57,6 +61,8 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
   const [selectedReportId, setSelectedReportId] = useState<string | null>(
     initialResearch.latestReport?.id ?? null,
   );
+  const [comparison, setComparison] = useState<ResearchVersionComparison | null>(null);
+  const [comparing, setComparing] = useState(false);
 
   const running = research.status === 'running';
   const selectedReport = useMemo(
@@ -141,6 +147,22 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
     }
   }
 
+  async function compareVersions() {
+    if (comparing || research.reports.length < 2) return;
+    setComparing(true);
+    setError(null);
+    try {
+      const result = await api.get<{ comparison: ResearchVersionComparison }>(
+        `/api/research/${research.id}/compare`,
+      );
+      setComparison(result.comparison);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'The versions could not be compared.');
+    } finally {
+      setComparing(false);
+    }
+  }
+
   const canStart = ['planned', 'needs_review', 'blocked', 'failed', 'cancelled', 'paused'].includes(
     research.status,
   );
@@ -197,13 +219,33 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
             </button>
           ) : null}
           {running ? (
+            <>
+              <button
+                type="button"
+                className="ae-button ae-button--quiet"
+                onClick={() => void action('pause')}
+                disabled={busy}
+              >
+                Pause
+              </button>
+              <button
+                type="button"
+                className="ae-button ae-button--danger"
+                onClick={() => void action('cancel')}
+                disabled={busy}
+              >
+                Cancel research
+              </button>
+            </>
+          ) : null}
+          {research.status === 'paused' ? (
             <button
               type="button"
-              className="ae-button ae-button--danger"
-              onClick={() => void action('cancel')}
+              className="ae-button"
+              onClick={() => void action('resume')}
               disabled={busy}
             >
-              Cancel research
+              Resume investigation
             </button>
           ) : null}
           {canFollowUp ? (
@@ -321,6 +363,160 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
             </div>
             {running ? (
               <p className="ae-fineprint">This view refreshes from recorded events.</p>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="ae-section" aria-labelledby="research-timeline">
+          <h2 className="ae-section__title" id="research-timeline">
+            Investigation timeline
+          </h2>
+          {research.stages.length === 0 ? (
+            <div className="ae-card">
+              <p className="ae-fineprint">
+                Stages are created when the investigation starts. Nothing is marked complete before
+                its questions and evidence conditions are recorded.
+              </p>
+            </div>
+          ) : (
+            <ol className="ae-research__timeline">
+              {research.stages.map((stage) => (
+                <li key={stage.id} className="ae-card ae-research__stage">
+                  <div className="ae-research__stage-head">
+                    <div>
+                      <strong>{stage.title}</strong>
+                      <p className="ae-fineprint">{stage.objective}</p>
+                    </div>
+                    <StatusPill
+                      tone={
+                        stage.status === 'completed'
+                          ? 'positive'
+                          : stage.status === 'failed' || stage.status === 'blocked'
+                            ? 'warning'
+                            : 'neutral'
+                      }
+                    >
+                      {stage.status}
+                    </StatusPill>
+                  </div>
+                  <div className="ae-research__meta">
+                    <span>{stage.questionIds.length} questions</span>
+                    <span>Attempt {stage.attempt}</span>
+                    <span>Started {formatDate(stage.startedAt)}</span>
+                    <span>Completed {formatDate(stage.completedAt)}</span>
+                    {stage.dependencies.length > 0 ? (
+                      <span>Depends on {stage.dependencies.join(', ')}</span>
+                    ) : null}
+                  </div>
+                  {stage.errorDetail ? <p className="ae-fineprint">{stage.errorDetail}</p> : null}
+                  {stage.questionIds.length > 0 ? (
+                    <details className="ae-research__stage-details">
+                      <summary>Inspect stage questions and evidence</summary>
+                      <ul className="ae-research__stage-questions">
+                        {research.questions
+                          .filter((question) => stage.questionIds.includes(question.id))
+                          .map((question) => (
+                            <li key={question.id}>
+                              <span>{question.question}</span>
+                              <span className="ae-fineprint">
+                                {' '}
+                                —{' '}
+                                {
+                                  research.evidence.filter(
+                                    (item) => item.questionId === question.id,
+                                  ).length
+                                }{' '}
+                                evidence records
+                              </span>
+                            </li>
+                          ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <section className="ae-section" aria-labelledby="research-gaps">
+          <h2 className="ae-section__title" id="research-gaps">
+            Evidence gaps
+          </h2>
+          {research.gaps.length === 0 ? (
+            <div className="ae-card">
+              <p className="ae-fineprint">
+                No evidence gaps recorded. This does not prove the evidence is complete.
+              </p>
+            </div>
+          ) : (
+            <ul className="ae-research__gaps">
+              {research.gaps.map((gap) => (
+                <li key={gap.id} className="ae-card ae-research__gap">
+                  <div className="ae-research__gap-head">
+                    <StatusPill
+                      tone={
+                        gap.importance === 'high'
+                          ? 'danger'
+                          : gap.importance === 'medium'
+                            ? 'warning'
+                            : 'neutral'
+                      }
+                    >
+                      {gap.importance}
+                    </StatusPill>
+                    <strong>{gap.kind.replaceAll('_', ' ')}</strong>
+                    <StatusPill tone={gap.status === 'resolved' ? 'positive' : 'neutral'}>
+                      {gap.status}
+                    </StatusPill>
+                  </div>
+                  <p>{gap.reason}</p>
+                  <p className="ae-fineprint">Follow-up: {gap.recommendedFollowup}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="ae-section" aria-labelledby="research-budget">
+          <h2 className="ae-section__title" id="research-budget">
+            Investigation budget
+          </h2>
+          <div className="ae-card">
+            {research.budget ? (
+              <div className="ae-research__budget">
+                <span>
+                  Queries <b>{research.budget.used.queries}</b> /{' '}
+                  {research.budget.limits.maxQueries}
+                </span>
+                <span>
+                  Sources <b>{research.budget.used.sources}</b> /{' '}
+                  {research.budget.limits.maxSources}
+                </span>
+                <span>
+                  Retrievals <b>{research.budget.used.retrievals}</b> /{' '}
+                  {research.budget.limits.maxRetrievals}
+                </span>
+                <span>
+                  Stages <b>{research.budget.used.stagesStarted}</b> /{' '}
+                  {research.budget.limits.maxStages}
+                </span>
+                <span>
+                  Follow-ups <b>{research.budget.used.followupRounds}</b> /{' '}
+                  {research.budget.limits.maxFollowupRounds}
+                </span>
+                <span>
+                  Content <b>{research.budget.used.contentChars}</b> /{' '}
+                  {research.budget.limits.maxContentChars} chars
+                </span>
+              </div>
+            ) : (
+              <p className="ae-fineprint">No budget has been recorded yet.</p>
+            )}
+            {research.budget?.exhaustedReason ? (
+              <p className="ae-form-error" role="alert">
+                {research.budget.exhaustedReason}
+              </p>
             ) : null}
           </div>
         </section>
@@ -459,13 +655,65 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
                     <StatusPill tone={toneForFinding(finding.status)}>
                       {finding.status.replaceAll('_', ' ')}
                     </StatusPill>
-                    <span className="ae-fineprint">{finding.confidence} confidence</span>
+                    <span className="ae-fineprint">
+                      {(finding.confidenceLabel ?? finding.confidence).replaceAll('_', ' ')}
+                    </span>
                   </div>
                   <p>{finding.statement}</p>
                 </li>
               ))}
             </ul>
           )}
+        </section>
+
+        <section className="ae-section" aria-labelledby="research-compare">
+          <h2 className="ae-section__title" id="research-compare">
+            Version comparison
+          </h2>
+          <div className="ae-card">
+            {research.reports.length < 2 ? (
+              <p className="ae-fineprint">
+                A comparison becomes available when a second report version is preserved.
+              </p>
+            ) : (
+              <>
+                <div className="ae-inline">
+                  <button
+                    type="button"
+                    className="ae-button ae-button--sm"
+                    onClick={() => void compareVersions()}
+                    disabled={comparing}
+                  >
+                    {comparing ? 'Comparing…' : 'Compare latest versions'}
+                  </button>
+                  <span className="ae-fineprint">{research.reports.length} preserved versions</span>
+                </div>
+                {comparison ? (
+                  <div className="ae-research__comparison">
+                    <p>
+                      Version {comparison.fromVersion} → {comparison.toVersion}
+                    </p>
+                    <p className="ae-fineprint">
+                      New sources: {comparison.newSources.length}; removed sources:{' '}
+                      {comparison.removedSources.length}; changed findings:{' '}
+                      {comparison.changedFindings.length}; resolved conflicts:{' '}
+                      {comparison.resolvedConflicts.length}; new conflicts:{' '}
+                      {comparison.newConflicts.length}; newly stale: {comparison.newlyStale.length}.
+                    </p>
+                    {comparison.changedFindings.length > 0 ? (
+                      <ul>
+                        {comparison.changedFindings.slice(0, 8).map((change) => (
+                          <li key={`${change.from.id}-${change.to.id}`}>
+                            {change.to.statement} ({change.from.status} → {change.to.status})
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
         </section>
 
         <section className="ae-section" aria-labelledby="research-sources">

@@ -5,21 +5,27 @@ import { getDatabase } from '@/lib/db';
 import { NotFoundError } from '@/lib/platform/errors';
 
 import type {
+  CreateBudgetRecordInput,
   CreateCitationRecordInput,
   CreateEventRecordInput,
   CreateEvidenceRecordInput,
   CreateFindingRecordInput,
+  CreateGapRecordInput,
   CreateProjectRecordInput,
   CreateQuestionRecordInput,
   CreateReportRecordInput,
+  CreateSourceRelationRecordInput,
   CreateSearchRecordInput,
   CreateSourceRecordInput,
   ListResearchOptions,
+  ResearchBudgetRecord,
   ResearchCitationRecord,
   ResearchDetail,
   ResearchEventRecord,
   ResearchEvidenceRecord,
+  ResearchFindingAssessment,
   ResearchFindingRecord,
+  ResearchGapRecord,
   ResearchListResult,
   ResearchPlan,
   ResearchProgress,
@@ -31,8 +37,11 @@ import type {
   ResearchSearchRecord,
   ResearchSourceAssessment,
   ResearchSourceRecord,
+  ResearchSourceRelationRecord,
+  ResearchStageRecord,
   ResearchStorageStatus,
   UpdateProjectRecordInput,
+  UpdateStageRecordInput,
 } from './types';
 
 function now(): string {
@@ -69,6 +78,7 @@ interface ProjectRow {
   idempotency_key: string | null;
   report_version: number;
   cancel_requested: number;
+  pause_requested: number;
   error_code: string | null;
   error_detail: string | null;
   started_at: string | null;
@@ -90,6 +100,10 @@ interface QuestionRow {
   source_types_json: string;
   status: ResearchQuestion['status'];
   answer: string | null;
+  stage_id: string | null;
+  parent_question_id: string | null;
+  gap_id: string | null;
+  followup_round: number;
   created_at: string;
   updated_at: string;
 }
@@ -162,6 +176,8 @@ interface FindingRow {
   confidence: ResearchFindingRecord['confidence'];
   evidence_ids_json: string;
   conflict_json: string;
+  confidence_label: ResearchFindingRecord['confidenceLabel'];
+  assessment_json: string;
   created_at: string;
   updated_at: string;
 }
@@ -198,6 +214,150 @@ interface EventRow {
   payload_json: string;
   correlation_id: string;
   created_at: string;
+}
+
+interface StageRow {
+  id: string;
+  research_id: string;
+  owner_id: string;
+  sequence: number;
+  key: string;
+  kind: ResearchStageRecord['kind'];
+  title: string;
+  objective: string;
+  status: ResearchStageRecord['status'];
+  dependencies_json: string;
+  started_at: string | null;
+  completed_at: string | null;
+  error_code: string | null;
+  error_detail: string | null;
+  attempt: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface GapRow {
+  id: string;
+  research_id: string;
+  owner_id: string;
+  stage_id: string | null;
+  question_id: string | null;
+  finding_id: string | null;
+  kind: ResearchGapRecord['kind'];
+  importance: ResearchGapRecord['importance'];
+  status: ResearchGapRecord['status'];
+  reason: string;
+  recommended_followup: string;
+  evidence_ids_json: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface BudgetRow {
+  research_id: string;
+  owner_id: string;
+  limits_json: string;
+  used_json: string;
+  exhausted_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface RelationRow {
+  id: string;
+  research_id: string;
+  owner_id: string;
+  left_source_id: string;
+  right_source_id: string;
+  relation: ResearchSourceRelationRecord['relation'];
+  rationale: string;
+  created_at: string;
+}
+
+function toStage(row: StageRow, questionIds: string[]): ResearchStageRecord {
+  return {
+    id: row.id,
+    researchId: row.research_id,
+    ownerId: row.owner_id,
+    sequence: row.sequence,
+    key: row.key,
+    kind: row.kind,
+    title: row.title,
+    objective: row.objective,
+    status: row.status,
+    dependencies: json<string[]>(row.dependencies_json, []),
+    questionIds,
+    attempt: row.attempt,
+    startedAt: row.started_at,
+    completedAt: row.completed_at,
+    errorCode: row.error_code,
+    errorDetail: row.error_detail,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toGap(row: GapRow): ResearchGapRecord {
+  return {
+    id: row.id,
+    researchId: row.research_id,
+    ownerId: row.owner_id,
+    stageId: row.stage_id,
+    questionId: row.question_id,
+    findingId: row.finding_id,
+    kind: row.kind,
+    importance: row.importance,
+    status: row.status,
+    reason: row.reason,
+    recommendedFollowup: row.recommended_followup,
+    evidenceIds: json<string[]>(row.evidence_ids_json, []),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toBudget(row: BudgetRow): ResearchBudgetRecord {
+  return {
+    researchId: row.research_id,
+    ownerId: row.owner_id,
+    limits: json<ResearchBudgetRecord['limits']>(row.limits_json, {
+      maxQueries: 0,
+      maxSources: 0,
+      maxRetrievals: 0,
+      maxStages: 0,
+      maxExecutionMs: 0,
+      maxConcurrent: 1,
+      maxFollowupRounds: 0,
+      maxContentChars: 0,
+      maxRetries: 0,
+    }),
+    used: json<ResearchBudgetRecord['used']>(row.used_json, {
+      queries: 0,
+      sources: 0,
+      retrievals: 0,
+      stagesStarted: 0,
+      contentChars: 0,
+      followupRounds: 0,
+      retries: 0,
+      elapsedMs: 0,
+    }),
+    exhaustedReason: row.exhausted_reason,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toRelation(row: RelationRow): ResearchSourceRelationRecord {
+  return {
+    id: row.id,
+    researchId: row.research_id,
+    ownerId: row.owner_id,
+    leftSourceId: row.left_source_id,
+    rightSourceId: row.right_source_id,
+    relation: row.relation,
+    rationale: row.rationale,
+    createdAt: row.created_at,
+  };
 }
 
 function toProject(row: ProjectRow): ResearchProjectRecord {
@@ -261,6 +421,7 @@ function toProject(row: ProjectRow): ResearchProjectRecord {
     idempotencyKey: row.idempotency_key,
     reportVersion: row.report_version,
     cancelRequested: row.cancel_requested === 1,
+    pauseRequested: row.pause_requested === 1,
     errorCode: row.error_code,
     errorDetail: row.error_detail,
     startedAt: row.started_at,
@@ -284,6 +445,10 @@ function toQuestion(row: QuestionRow): ResearchQuestion {
     sourceTypes: json(row.source_types_json, []),
     status: row.status,
     answer: row.answer,
+    stageId: row.stage_id,
+    parentQuestionId: row.parent_question_id,
+    gapId: row.gap_id,
+    followupRound: row.followup_round,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -372,6 +537,8 @@ function toFinding(row: FindingRow): ResearchFindingRecord {
     confidence: row.confidence,
     evidenceIds: json(row.evidence_ids_json, []),
     conflict: json(row.conflict_json, null),
+    confidenceLabel: row.confidence_label ?? 'unverified',
+    assessment: json<ResearchFindingAssessment | undefined>(row.assessment_json, undefined),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -537,6 +704,7 @@ export function createSqliteResearchRepository(): ResearchRepository {
       if (patch.reportVersion !== undefined) set('report_version', patch.reportVersion);
       if (patch.cancelRequested !== undefined)
         set('cancel_requested', patch.cancelRequested ? 1 : 0);
+      if (patch.pauseRequested !== undefined) set('pause_requested', patch.pauseRequested ? 1 : 0);
       if (patch.errorCode !== undefined) set('error_code', patch.errorCode);
       if (patch.errorDetail !== undefined) set('error_detail', patch.errorDetail);
       if (patch.startedAt !== undefined) set('started_at', patch.startedAt);
@@ -591,8 +759,9 @@ export function createSqliteResearchRepository(): ResearchRepository {
         const insert = db().prepare(
           `INSERT INTO research_questions (
             id, research_id, owner_id, sequence, question, rationale, source_types_json,
-            status, answer, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            status, answer, stage_id, parent_question_id, gap_id, followup_round,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
         for (const question of questions) {
           insert.run(
@@ -605,6 +774,10 @@ export function createSqliteResearchRepository(): ResearchRepository {
             JSON.stringify(question.sourceTypes),
             question.status,
             question.answer,
+            question.stageId ?? null,
+            question.parentQuestionId ?? null,
+            question.gapId ?? null,
+            question.followupRound ?? 0,
             question.createdAt,
             question.updatedAt,
           );
@@ -615,6 +788,39 @@ export function createSqliteResearchRepository(): ResearchRepository {
         throw error;
       }
       return this.listQuestions(ownerId, researchId);
+    },
+
+    async createQuestion(input: CreateQuestionRecordInput) {
+      db()
+        .prepare(
+          `INSERT INTO research_questions (
+            id, research_id, owner_id, sequence, question, rationale, source_types_json,
+            status, answer, stage_id, parent_question_id, gap_id, followup_round,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.id,
+          input.researchId,
+          input.ownerId,
+          input.sequence,
+          input.question,
+          input.rationale,
+          JSON.stringify(input.sourceTypes),
+          input.status,
+          input.answer,
+          input.stageId ?? null,
+          input.parentQuestionId ?? null,
+          input.gapId ?? null,
+          input.followupRound ?? 0,
+          input.createdAt,
+          input.updatedAt,
+        );
+      const row = db()
+        .prepare('SELECT * FROM research_questions WHERE owner_id = ? AND id = ?')
+        .get(input.ownerId, input.id) as QuestionRow | undefined;
+      if (!row) throw new NotFoundError('Research question not found.');
+      return toQuestion(row);
     },
 
     async listQuestions(ownerId, researchId) {
@@ -822,8 +1028,9 @@ export function createSqliteResearchRepository(): ResearchRepository {
         .prepare(
           `INSERT INTO research_findings (
             id, research_id, owner_id, question_id, statement, status, confidence,
-            evidence_ids_json, conflict_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            evidence_ids_json, conflict_json, confidence_label, assessment_json,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.id,
@@ -835,6 +1042,8 @@ export function createSqliteResearchRepository(): ResearchRepository {
           input.confidence,
           JSON.stringify(input.evidenceIds),
           JSON.stringify(input.conflict),
+          input.confidenceLabel ?? 'unverified',
+          JSON.stringify(input.assessment ?? {}),
           input.createdAt,
           input.updatedAt,
         );
@@ -966,6 +1175,287 @@ export function createSqliteResearchRepository(): ResearchRepository {
         .all(ownerId, researchId, Math.min(200, Math.max(1, limit))) as unknown as EventRow[];
       return rows.reverse().map(toEvent);
     },
+
+    async createStages(ownerId, researchId, stages) {
+      db().exec('BEGIN IMMEDIATE');
+      try {
+        const insert = db().prepare(
+          `INSERT INTO research_stages (
+            id, research_id, owner_id, sequence, key, kind, title, objective, status,
+            dependencies_json, attempt, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+        );
+        const link = db().prepare(
+          `INSERT OR IGNORE INTO research_stage_questions (
+            research_id, owner_id, stage_id, question_id
+          ) VALUES (?, ?, ?, ?)`,
+        );
+        for (const stage of stages) {
+          insert.run(
+            stage.id,
+            stage.researchId,
+            stage.ownerId,
+            stage.sequence,
+            stage.key,
+            stage.kind,
+            stage.title,
+            stage.objective,
+            stage.status,
+            JSON.stringify(stage.dependencies),
+            stage.createdAt,
+            stage.updatedAt,
+          );
+          for (const questionId of stage.questionIds) {
+            link.run(researchId, ownerId, stage.id, questionId);
+          }
+        }
+        db().exec('COMMIT');
+      } catch (error) {
+        db().exec('ROLLBACK');
+        throw error;
+      }
+      return this.listStages(ownerId, researchId);
+    },
+
+    async listStages(ownerId, researchId) {
+      const rows = db()
+        .prepare(
+          `SELECT * FROM research_stages WHERE owner_id = ? AND research_id = ?
+           ORDER BY sequence ASC`,
+        )
+        .all(ownerId, researchId) as unknown as StageRow[];
+      if (rows.length === 0) return [];
+      const links = db()
+        .prepare(
+          `SELECT stage_id, question_id FROM research_stage_questions
+           WHERE owner_id = ? AND research_id = ? ORDER BY rowid ASC`,
+        )
+        .all(ownerId, researchId) as unknown as Array<{ stage_id: string; question_id: string }>;
+      const byStage = new Map<string, string[]>();
+      for (const link of links) {
+        const list = byStage.get(link.stage_id) ?? [];
+        list.push(link.question_id);
+        byStage.set(link.stage_id, list);
+      }
+      return rows.map((row) => toStage(row, byStage.get(row.id) ?? []));
+    },
+
+    async updateStage(ownerId, stageId, patch: UpdateStageRecordInput) {
+      const fields: string[] = [];
+      const params: Array<string | number | null> = [];
+      const set = (column: string, value: string | number | null) => {
+        fields.push(`${column} = ?`);
+        params.push(value);
+      };
+      if (patch.status !== undefined) set('status', patch.status);
+      if (patch.dependencies !== undefined)
+        set('dependencies_json', JSON.stringify(patch.dependencies));
+      if (patch.startedAt !== undefined) set('started_at', patch.startedAt);
+      if (patch.completedAt !== undefined) set('completed_at', patch.completedAt);
+      if (patch.errorCode !== undefined) set('error_code', patch.errorCode);
+      if (patch.errorDetail !== undefined) set('error_detail', patch.errorDetail);
+      if (patch.attempt !== undefined) set('attempt', patch.attempt);
+      set('updated_at', patch.updatedAt ?? now());
+      params.push(ownerId, stageId);
+      const result = db()
+        .prepare(`UPDATE research_stages SET ${fields.join(', ')} WHERE owner_id = ? AND id = ?`)
+        .run(...params);
+      if (Number(result.changes) === 0) return null;
+      const row = db()
+        .prepare('SELECT * FROM research_stages WHERE owner_id = ? AND id = ?')
+        .get(ownerId, stageId) as StageRow | undefined;
+      if (!row) return null;
+      const links = db()
+        .prepare(
+          `SELECT question_id FROM research_stage_questions
+           WHERE owner_id = ? AND stage_id = ? ORDER BY rowid ASC`,
+        )
+        .all(ownerId, stageId) as unknown as Array<{ question_id: string }>;
+      return toStage(
+        row,
+        links.map((link) => link.question_id),
+      );
+    },
+
+    async attachStageQuestions(ownerId, researchId, stageId, questionIds) {
+      const insert = db().prepare(
+        `INSERT OR IGNORE INTO research_stage_questions (
+          research_id, owner_id, stage_id, question_id
+        ) VALUES (?, ?, ?, ?)`,
+      );
+      for (const questionId of questionIds) insert.run(researchId, ownerId, stageId, questionId);
+    },
+
+    async listGaps(ownerId, researchId) {
+      const rows = db()
+        .prepare(
+          `SELECT * FROM research_gaps WHERE owner_id = ? AND research_id = ?
+           ORDER BY CASE importance WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+             created_at ASC`,
+        )
+        .all(ownerId, researchId) as unknown as GapRow[];
+      return rows.map(toGap);
+    },
+
+    async upsertGap(input: CreateGapRecordInput) {
+      const existing = db()
+        .prepare(
+          `SELECT * FROM research_gaps
+           WHERE research_id = ? AND kind = ?
+             AND COALESCE(question_id, '') = COALESCE(?, '')
+             AND COALESCE(finding_id, '') = COALESCE(?, '')`,
+        )
+        .get(input.researchId, input.kind, input.questionId, input.findingId) as GapRow | undefined;
+      if (existing) {
+        db()
+          .prepare(
+            `UPDATE research_gaps SET stage_id = ?, importance = ?, reason = ?,
+             recommended_followup = ?, evidence_ids_json = ?, updated_at = ?
+             WHERE owner_id = ? AND id = ?`,
+          )
+          .run(
+            input.stageId,
+            input.importance,
+            input.reason,
+            input.recommendedFollowup,
+            JSON.stringify(input.evidenceIds),
+            input.updatedAt,
+            input.ownerId,
+            existing.id,
+          );
+        const row = db()
+          .prepare('SELECT * FROM research_gaps WHERE owner_id = ? AND id = ?')
+          .get(input.ownerId, existing.id) as GapRow | undefined;
+        if (!row) throw new NotFoundError('Research gap not found.');
+        return toGap(row);
+      }
+      db()
+        .prepare(
+          `INSERT INTO research_gaps (
+            id, research_id, owner_id, stage_id, question_id, finding_id, kind,
+            importance, status, reason, recommended_followup, evidence_ids_json,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.id,
+          input.researchId,
+          input.ownerId,
+          input.stageId,
+          input.questionId,
+          input.findingId,
+          input.kind,
+          input.importance,
+          input.status,
+          input.reason,
+          input.recommendedFollowup,
+          JSON.stringify(input.evidenceIds),
+          input.createdAt,
+          input.updatedAt,
+        );
+      const row = db()
+        .prepare('SELECT * FROM research_gaps WHERE owner_id = ? AND id = ?')
+        .get(input.ownerId, input.id) as GapRow | undefined;
+      if (!row) throw new NotFoundError('Research gap not found.');
+      return toGap(row);
+    },
+
+    async updateGap(ownerId, gapId, patch) {
+      const fields: string[] = [];
+      const params: Array<string> = [];
+      if (patch.status !== undefined) {
+        fields.push('status = ?');
+        params.push(patch.status);
+      }
+      if (patch.recommendedFollowup !== undefined) {
+        fields.push('recommended_followup = ?');
+        params.push(patch.recommendedFollowup);
+      }
+      fields.push('updated_at = ?');
+      params.push(now());
+      params.push(ownerId, gapId);
+      const result = db()
+        .prepare(`UPDATE research_gaps SET ${fields.join(', ')} WHERE owner_id = ? AND id = ?`)
+        .run(...params);
+      if (Number(result.changes) === 0) return null;
+      const row = db()
+        .prepare('SELECT * FROM research_gaps WHERE owner_id = ? AND id = ?')
+        .get(ownerId, gapId) as GapRow | undefined;
+      return row ? toGap(row) : null;
+    },
+
+    async getBudget(ownerId, researchId) {
+      const row = db()
+        .prepare('SELECT * FROM research_budgets WHERE owner_id = ? AND research_id = ?')
+        .get(ownerId, researchId) as BudgetRow | undefined;
+      return row ? toBudget(row) : null;
+    },
+
+    async saveBudget(input: CreateBudgetRecordInput) {
+      db()
+        .prepare(
+          `INSERT INTO research_budgets (
+            research_id, owner_id, limits_json, used_json, exhausted_reason, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(research_id) DO UPDATE SET
+            limits_json = excluded.limits_json,
+            used_json = excluded.used_json,
+            exhausted_reason = excluded.exhausted_reason,
+            updated_at = excluded.updated_at`,
+        )
+        .run(
+          input.researchId,
+          input.ownerId,
+          JSON.stringify(input.limits),
+          JSON.stringify(input.used),
+          input.exhaustedReason,
+          input.createdAt,
+          input.updatedAt,
+        );
+      const row = db()
+        .prepare('SELECT * FROM research_budgets WHERE owner_id = ? AND research_id = ?')
+        .get(input.ownerId, input.researchId) as BudgetRow | undefined;
+      if (!row) throw new NotFoundError('Research budget not found.');
+      return toBudget(row);
+    },
+
+    async createSourceRelation(input: CreateSourceRelationRecordInput) {
+      db()
+        .prepare(
+          `INSERT OR IGNORE INTO research_source_relations (
+            id, research_id, owner_id, left_source_id, right_source_id, relation,
+            rationale, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.id,
+          input.researchId,
+          input.ownerId,
+          input.leftSourceId,
+          input.rightSourceId,
+          input.relation,
+          input.rationale,
+          input.createdAt,
+        );
+      const row = db()
+        .prepare(
+          `SELECT * FROM research_source_relations
+           WHERE research_id = ? AND left_source_id = ? AND right_source_id = ?`,
+        )
+        .get(input.researchId, input.leftSourceId, input.rightSourceId) as RelationRow | undefined;
+      if (!row) throw new NotFoundError('Research source relation not found.');
+      return toRelation(row);
+    },
+
+    async listSourceRelations(ownerId, researchId) {
+      const rows = db()
+        .prepare(
+          `SELECT * FROM research_source_relations WHERE owner_id = ? AND research_id = ?
+           ORDER BY created_at ASC`,
+        )
+        .all(ownerId, researchId) as unknown as RelationRow[];
+      return rows.map(toRelation);
+    },
   };
 }
 
@@ -976,17 +1466,33 @@ export async function detailFor(
 ): Promise<ResearchDetail | null> {
   const project = await repository.getProject(ownerId, researchId);
   if (!project) return null;
-  const [questions, searches, sources, evidence, findings, citations, reports, events] =
-    await Promise.all([
-      repository.listQuestions(ownerId, researchId),
-      repository.listSearches(ownerId, researchId),
-      repository.listSources(ownerId, researchId),
-      repository.listEvidence(ownerId, researchId),
-      repository.listFindings(ownerId, researchId),
-      repository.listCitations(ownerId, researchId),
-      repository.listReports(ownerId, researchId),
-      repository.listEvents(ownerId, researchId),
-    ]);
+  const [
+    questions,
+    searches,
+    sources,
+    evidence,
+    findings,
+    citations,
+    reports,
+    events,
+    stages,
+    gaps,
+    budget,
+    sourceRelations,
+  ] = await Promise.all([
+    repository.listQuestions(ownerId, researchId),
+    repository.listSearches(ownerId, researchId),
+    repository.listSources(ownerId, researchId),
+    repository.listEvidence(ownerId, researchId),
+    repository.listFindings(ownerId, researchId),
+    repository.listCitations(ownerId, researchId),
+    repository.listReports(ownerId, researchId),
+    repository.listEvents(ownerId, researchId),
+    repository.listStages(ownerId, researchId),
+    repository.listGaps(ownerId, researchId),
+    repository.getBudget(ownerId, researchId),
+    repository.listSourceRelations(ownerId, researchId),
+  ]);
   const latestReport = reports[0] ?? null;
   return {
     ...project,
@@ -999,6 +1505,10 @@ export async function detailFor(
     reports,
     latestReport,
     events,
+    stages,
+    gaps,
+    budget,
+    sourceRelations,
   };
 }
 

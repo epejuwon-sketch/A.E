@@ -1225,6 +1225,115 @@ export const MIGRATIONS: readonly Migration[] = [
         ON research_events (owner_id, research_id, created_at);
     `,
   },
+  {
+    version: 12,
+    name: 'multi_stage_investigation_graph',
+    sql: `
+      ALTER TABLE research_projects ADD COLUMN pause_requested INTEGER NOT NULL DEFAULT 0;
+
+      ALTER TABLE research_questions ADD COLUMN stage_id TEXT;
+      ALTER TABLE research_questions ADD COLUMN parent_question_id TEXT;
+      ALTER TABLE research_questions ADD COLUMN gap_id TEXT;
+      ALTER TABLE research_questions ADD COLUMN followup_round INTEGER NOT NULL DEFAULT 0;
+
+      ALTER TABLE research_findings ADD COLUMN confidence_label TEXT NOT NULL DEFAULT 'unverified';
+      ALTER TABLE research_findings ADD COLUMN assessment_json TEXT NOT NULL DEFAULT '{}';
+
+      CREATE TABLE research_stages (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN (
+          'landscape', 'investigation', 'verification', 'follow_up', 'comparison', 'synthesis'
+        )),
+        title TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'pending', 'running', 'paused', 'completed', 'failed', 'blocked', 'skipped', 'cancelled'
+        )),
+        dependencies_json TEXT NOT NULL DEFAULT '[]',
+        started_at TEXT,
+        completed_at TEXT,
+        error_code TEXT,
+        error_detail TEXT,
+        attempt INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (research_id, key)
+      );
+
+      CREATE INDEX research_stages_research_idx
+        ON research_stages (owner_id, research_id, sequence);
+
+      CREATE TABLE research_stage_questions (
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        stage_id TEXT NOT NULL REFERENCES research_stages (id) ON DELETE CASCADE,
+        question_id TEXT NOT NULL REFERENCES research_questions (id) ON DELETE CASCADE,
+        PRIMARY KEY (stage_id, question_id)
+      );
+
+      CREATE INDEX research_stage_questions_question_idx
+        ON research_stage_questions (owner_id, research_id, question_id);
+
+      CREATE TABLE research_gaps (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        stage_id TEXT REFERENCES research_stages (id) ON DELETE SET NULL,
+        question_id TEXT REFERENCES research_questions (id) ON DELETE SET NULL,
+        finding_id TEXT REFERENCES research_findings (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN (
+          'no_evidence', 'single_source', 'conflicting', 'missing_date', 'stale',
+          'missing_official', 'unsupported_numeric', 'missing_geographic',
+          'missing_eligibility', 'missing_effective_date', 'assumption_dependency'
+        )),
+        importance TEXT NOT NULL CHECK (importance IN ('high', 'medium', 'low')),
+        status TEXT NOT NULL CHECK (status IN ('open', 'resolved', 'dismissed')),
+        reason TEXT NOT NULL,
+        recommended_followup TEXT NOT NULL,
+        evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE UNIQUE INDEX research_gaps_identity_idx
+        ON research_gaps (
+          research_id, kind, COALESCE(question_id, ''), COALESCE(finding_id, '')
+        );
+      CREATE INDEX research_gaps_research_idx
+        ON research_gaps (owner_id, research_id, status, importance);
+
+      CREATE TABLE research_budgets (
+        research_id TEXT PRIMARY KEY REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        limits_json TEXT NOT NULL,
+        used_json TEXT NOT NULL,
+        exhausted_reason TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE research_source_relations (
+        id TEXT PRIMARY KEY,
+        research_id TEXT NOT NULL REFERENCES research_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        left_source_id TEXT NOT NULL REFERENCES research_sources (id) ON DELETE CASCADE,
+        right_source_id TEXT NOT NULL REFERENCES research_sources (id) ON DELETE CASCADE,
+        relation TEXT NOT NULL CHECK (relation IN (
+          'independent', 'repeated_publication', 'shared_origin', 'unknown'
+        )),
+        rationale TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (research_id, left_source_id, right_source_id)
+      );
+
+      CREATE INDEX research_source_relations_research_idx
+        ON research_source_relations (owner_id, research_id, relation);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

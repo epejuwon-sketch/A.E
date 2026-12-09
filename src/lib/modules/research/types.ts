@@ -35,6 +35,68 @@ export const RESEARCH_STATUSES = [
 ] as const;
 export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
 
+export const RESEARCH_STAGE_STATUSES = [
+  'pending',
+  'running',
+  'paused',
+  'completed',
+  'failed',
+  'blocked',
+  'skipped',
+  'cancelled',
+] as const;
+export type ResearchStageStatus = (typeof RESEARCH_STAGE_STATUSES)[number];
+
+export const RESEARCH_STAGE_KINDS = [
+  'landscape',
+  'investigation',
+  'verification',
+  'follow_up',
+  'comparison',
+  'synthesis',
+] as const;
+export type ResearchStageKind = (typeof RESEARCH_STAGE_KINDS)[number];
+
+export const RESEARCH_GAP_KINDS = [
+  'no_evidence',
+  'single_source',
+  'conflicting',
+  'missing_date',
+  'stale',
+  'missing_official',
+  'unsupported_numeric',
+  'missing_geographic',
+  'missing_eligibility',
+  'missing_effective_date',
+  'assumption_dependency',
+] as const;
+export type ResearchGapKind = (typeof RESEARCH_GAP_KINDS)[number];
+
+export const RESEARCH_GAP_IMPORTANCE = ['high', 'medium', 'low'] as const;
+export type ResearchGapImportance = (typeof RESEARCH_GAP_IMPORTANCE)[number];
+
+export const RESEARCH_GAP_STATUSES = ['open', 'resolved', 'dismissed'] as const;
+export type ResearchGapStatus = (typeof RESEARCH_GAP_STATUSES)[number];
+
+export const RESEARCH_INDEPENDENCE_RELATIONS = [
+  'independent',
+  'repeated_publication',
+  'shared_origin',
+  'unknown',
+] as const;
+export type ResearchIndependenceRelation = (typeof RESEARCH_INDEPENDENCE_RELATIONS)[number];
+
+export const RESEARCH_CONFIDENCE_LABELS = [
+  'strongly_supported',
+  'supported',
+  'tentative',
+  'conflicting',
+  'insufficient',
+  'outdated',
+  'unverified',
+] as const;
+export type ResearchConfidenceLabel = (typeof RESEARCH_CONFIDENCE_LABELS)[number];
+
 export const RESEARCH_STAGES = [
   'created',
   'planned',
@@ -162,6 +224,10 @@ export interface ResearchQuestion {
   sourceTypes: ResearchSourceCategory[];
   status: ResearchQuestionStatus;
   answer: string | null;
+  stageId?: string | null;
+  parentQuestionId?: string | null;
+  gapId?: string | null;
+  followupRound?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -247,6 +313,18 @@ export interface ResearchConflict {
   rightSourceId: string;
 }
 
+export interface ResearchFindingAssessment {
+  evidenceCount: number;
+  independentSources: number;
+  repeatedSources: number;
+  highQualitySources: number;
+  staleSources: number;
+  contradictionCount: number;
+  missingInformation: string[];
+  label: ResearchConfidenceLabel;
+  reasons: string[];
+}
+
 export interface ResearchFindingRecord {
   id: string;
   researchId: string;
@@ -257,6 +335,8 @@ export interface ResearchFindingRecord {
   confidence: ResearchConfidence;
   evidenceIds: string[];
   conflict: ResearchConflict | null;
+  confidenceLabel?: ResearchConfidenceLabel;
+  assessment?: ResearchFindingAssessment;
   createdAt: string;
   updatedAt: string;
 }
@@ -293,6 +373,106 @@ export interface ResearchEventRecord {
   payload: Record<string, unknown>;
   correlationId: string;
   createdAt: string;
+}
+
+export interface ResearchStageRecord {
+  id: string;
+  researchId: string;
+  ownerId: string;
+  sequence: number;
+  key: string;
+  kind: ResearchStageKind;
+  title: string;
+  objective: string;
+  status: ResearchStageStatus;
+  dependencies: string[];
+  questionIds: string[];
+  attempt: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  errorCode: string | null;
+  errorDetail: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResearchGapRecord {
+  id: string;
+  researchId: string;
+  ownerId: string;
+  stageId: string | null;
+  questionId: string | null;
+  findingId: string | null;
+  kind: ResearchGapKind;
+  importance: ResearchGapImportance;
+  status: ResearchGapStatus;
+  reason: string;
+  recommendedFollowup: string;
+  evidenceIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResearchBudgetLimits {
+  maxQueries: number;
+  maxSources: number;
+  maxRetrievals: number;
+  maxStages: number;
+  maxExecutionMs: number;
+  maxConcurrent: number;
+  maxFollowupRounds: number;
+  maxContentChars: number;
+  maxRetries: number;
+}
+
+export interface ResearchBudgetUsage {
+  queries: number;
+  sources: number;
+  retrievals: number;
+  stagesStarted: number;
+  contentChars: number;
+  followupRounds: number;
+  retries: number;
+  elapsedMs: number;
+}
+
+export interface ResearchBudgetRecord {
+  researchId: string;
+  ownerId: string;
+  limits: ResearchBudgetLimits;
+  used: ResearchBudgetUsage;
+  exhaustedReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ResearchSourceRelationRecord {
+  id: string;
+  researchId: string;
+  ownerId: string;
+  leftSourceId: string;
+  rightSourceId: string;
+  relation: ResearchIndependenceRelation;
+  rationale: string;
+  createdAt: string;
+}
+
+export interface ResearchVersionComparison {
+  researchId: string;
+  fromVersion: number;
+  toVersion: number;
+  newSources: ResearchSourceRecord[];
+  removedSources: ResearchSourceRecord[];
+  newFindings: ResearchFindingRecord[];
+  changedFindings: Array<{
+    questionId: string | null;
+    from: ResearchFindingRecord;
+    to: ResearchFindingRecord;
+  }>;
+  resolvedConflicts: ResearchFindingRecord[];
+  newConflicts: ResearchFindingRecord[];
+  newlyStale: ResearchFindingRecord[];
+  unchangedFindings: ResearchFindingRecord[];
 }
 
 export interface ResearchSearchRecord {
@@ -346,6 +526,7 @@ export interface ResearchProjectRecord {
   idempotencyKey: string | null;
   reportVersion: number;
   cancelRequested: boolean;
+  pauseRequested?: boolean;
   errorCode: string | null;
   errorDetail: string | null;
   startedAt: string | null;
@@ -367,6 +548,10 @@ export interface ResearchDetail extends ResearchProjectRecord {
   reports: ResearchReportRecord[];
   latestReport: ResearchReportRecord | null;
   events: ResearchEventRecord[];
+  stages: ResearchStageRecord[];
+  gaps: ResearchGapRecord[];
+  budget: ResearchBudgetRecord | null;
+  sourceRelations: ResearchSourceRelationRecord[];
 }
 
 export interface ResearchListResult {
@@ -446,6 +631,7 @@ export interface UpdateProjectRecordInput {
   searchProvider?: string | null;
   reportVersion?: number;
   cancelRequested?: boolean;
+  pauseRequested?: boolean;
   errorCode?: string | null;
   errorDetail?: string | null;
   startedAt?: string | null;
@@ -466,6 +652,10 @@ export interface CreateQuestionRecordInput {
   sourceTypes: ResearchSourceCategory[];
   status: ResearchQuestionStatus;
   answer: string | null;
+  stageId?: string | null;
+  parentQuestionId?: string | null;
+  gapId?: string | null;
+  followupRound?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -533,6 +723,8 @@ export interface CreateFindingRecordInput {
   confidence: ResearchConfidence;
   evidenceIds: string[];
   conflict: ResearchConflict | null;
+  confidenceLabel?: ResearchConfidenceLabel;
+  assessment?: ResearchFindingAssessment;
   createdAt: string;
   updatedAt: string;
 }
@@ -618,6 +810,102 @@ export interface ResearchRepository {
   searchReports(ownerId: string, query: string, limit?: number): Promise<ResearchReportRecord[]>;
   appendEvent(input: CreateEventRecordInput): Promise<ResearchEventRecord>;
   listEvents(ownerId: string, researchId: string, limit?: number): Promise<ResearchEventRecord[]>;
+  createStages(
+    ownerId: string,
+    researchId: string,
+    stages: readonly CreateStageRecordInput[],
+  ): Promise<ResearchStageRecord[]>;
+  listStages(ownerId: string, researchId: string): Promise<ResearchStageRecord[]>;
+  updateStage(
+    ownerId: string,
+    stageId: string,
+    patch: UpdateStageRecordInput,
+  ): Promise<ResearchStageRecord | null>;
+  attachStageQuestions(
+    ownerId: string,
+    researchId: string,
+    stageId: string,
+    questionIds: readonly string[],
+  ): Promise<void>;
+  createQuestion(input: CreateQuestionRecordInput): Promise<ResearchQuestion>;
+  listGaps(ownerId: string, researchId: string): Promise<ResearchGapRecord[]>;
+  upsertGap(input: CreateGapRecordInput): Promise<ResearchGapRecord>;
+  updateGap(
+    ownerId: string,
+    gapId: string,
+    patch: { status?: ResearchGapStatus; recommendedFollowup?: string },
+  ): Promise<ResearchGapRecord | null>;
+  getBudget(ownerId: string, researchId: string): Promise<ResearchBudgetRecord | null>;
+  saveBudget(input: CreateBudgetRecordInput): Promise<ResearchBudgetRecord>;
+  createSourceRelation(
+    input: CreateSourceRelationRecordInput,
+  ): Promise<ResearchSourceRelationRecord>;
+  listSourceRelations(ownerId: string, researchId: string): Promise<ResearchSourceRelationRecord[]>;
+}
+
+export interface CreateStageRecordInput {
+  id: string;
+  researchId: string;
+  ownerId: string;
+  sequence: number;
+  key: string;
+  kind: ResearchStageKind;
+  title: string;
+  objective: string;
+  status: ResearchStageStatus;
+  dependencies: string[];
+  questionIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpdateStageRecordInput {
+  status?: ResearchStageStatus;
+  dependencies?: string[];
+  startedAt?: string | null;
+  completedAt?: string | null;
+  errorCode?: string | null;
+  errorDetail?: string | null;
+  attempt?: number;
+  updatedAt?: string;
+}
+
+export interface CreateGapRecordInput {
+  id: string;
+  researchId: string;
+  ownerId: string;
+  stageId: string | null;
+  questionId: string | null;
+  findingId: string | null;
+  kind: ResearchGapKind;
+  importance: ResearchGapImportance;
+  status: ResearchGapStatus;
+  reason: string;
+  recommendedFollowup: string;
+  evidenceIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBudgetRecordInput {
+  researchId: string;
+  ownerId: string;
+  limits: ResearchBudgetLimits;
+  used: ResearchBudgetUsage;
+  exhaustedReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSourceRelationRecordInput {
+  id: string;
+  researchId: string;
+  ownerId: string;
+  leftSourceId: string;
+  rightSourceId: string;
+  relation: ResearchIndependenceRelation;
+  rationale: string;
+  createdAt: string;
 }
 
 export interface ResearchStatusSummary {

@@ -86,6 +86,28 @@ test('research plans, runs and reports honestly without an external provider', a
     expect(reportMarkdown).not.toContain('No evidence was retrieved for this run');
   }
 
+  const stages = await request.get(`/api/research/${createdBody.research.id}/stages`);
+  expect(stages.status()).toBe(200);
+  const stagesBody = (await stages.json()) as {
+    stages: { kind: string; status: string }[];
+  };
+  expect(stagesBody.stages.length).toBeGreaterThanOrEqual(4);
+  expect(stagesBody.stages.some((stage) => stage.kind === 'synthesis')).toBe(true);
+  expect(stagesBody.stages.every((stage) => stage.status !== 'running')).toBe(true);
+
+  const gaps = await request.get(`/api/research/${createdBody.research.id}/gaps`);
+  expect(gaps.status()).toBe(200);
+  const gapsBody = (await gaps.json()) as { gaps: { kind: string }[] };
+  expect(Array.isArray(gapsBody.gaps)).toBe(true);
+
+  const budget = await request.get(`/api/research/${createdBody.research.id}/budget`);
+  expect(budget.status()).toBe(200);
+  const budgetBody = (await budget.json()) as {
+    budget: { used: { sources: number }; limits: { maxStages: number } };
+  };
+  expect(budgetBody.budget.limits.maxStages).toBeGreaterThan(0);
+  expect(budgetBody.budget.used.sources).toBeGreaterThanOrEqual(0);
+
   const exported = await request.get(`/api/research/${createdBody.research.id}/export`);
   expect(exported.status()).toBe(200);
   expect(exported.headers()['content-type']).toContain('text/markdown');
@@ -101,6 +123,8 @@ test('research plans, runs and reports honestly without an external provider', a
   await page.goto(`/research/${createdBody.research.id}`);
   await expect(page.locator('h1.ae-title')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Report', exact: true })).toBeVisible();
+  await expect(page.locator('#research-timeline')).toBeVisible();
+  await expect(page.locator('#research-budget')).toBeVisible();
   await expect(page.getByText('No report has been generated')).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 

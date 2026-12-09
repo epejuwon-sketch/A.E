@@ -54,6 +54,26 @@ export {
   type SearchResultItem,
 } from './providers';
 export { generateResearchReport, validateReportCitations } from './report';
+export { ensureStages, resetStagesForRun, runInvestigation } from './investigation/engine';
+export {
+  analyzeEvidenceGaps,
+  assessFindingConfidence,
+  assessSourceRelations,
+  compareReportVersions,
+  compareSourceIndependence,
+  independentSourceCount,
+  InvestigationBudget,
+  planFollowupStage,
+  planInvestigationStages,
+} from './investigation';
+export {
+  createPinnedLookup,
+  requestPinned,
+  resolvePinnedAddress,
+  type PinnedAddress,
+  type PinnedRequester,
+  type PinnedResponse,
+} from './pinned';
 export {
   RESEARCH_EVIDENCE_VERIFICATIONS,
   RESEARCH_FINDING_STATUSES,
@@ -66,6 +86,13 @@ export {
   RESEARCH_STALENESS,
   RESEARCH_STATUSES,
   RESEARCH_TYPES,
+  RESEARCH_STAGE_STATUSES,
+  RESEARCH_STAGE_KINDS,
+  RESEARCH_GAP_KINDS,
+  RESEARCH_GAP_IMPORTANCE,
+  RESEARCH_GAP_STATUSES,
+  RESEARCH_INDEPENDENCE_RELATIONS,
+  RESEARCH_CONFIDENCE_LABELS,
 } from './types';
 export type {
   CreateResearchInput,
@@ -97,5 +124,20 @@ export type {
   ResearchStatusSummary,
   ResearchStorageStatus,
   ResearchType,
+  ResearchStageRecord,
+  ResearchStageStatus,
+  ResearchStageKind,
+  ResearchGapRecord,
+  ResearchGapKind,
+  ResearchGapImportance,
+  ResearchGapStatus,
+  ResearchBudgetLimits,
+  ResearchBudgetUsage,
+  ResearchBudgetRecord,
+  ResearchSourceRelationRecord,
+  ResearchVersionComparison,
+  ResearchFindingAssessment,
+  ResearchConfidenceLabel,
+  ResearchIndependenceRelation,
   UpdateResearchInput,
 } from './types';

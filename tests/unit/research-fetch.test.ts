@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { Readable } from 'node:stream';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -89,5 +91,68 @@ describe('safe research fetching', () => {
     });
     expect(page.finalUrl).toBe('https://example.com/next');
     expect(page.text).toContain('Final content');
+  });
+
+  it('uses the validated address for the connection instead of resolving the hostname again', async () => {
+    let resolverCalls = 0;
+    let pinnedLookupAddress = '';
+    const page = await fetchReadablePage('https://example.gov/funding', {
+      resolver: () => {
+        resolverCalls += 1;
+        return Promise.resolve(
+          resolverCalls === 1 ? [{ address: '93.184.216.34' }] : [{ address: '127.0.0.1' }],
+        );
+      },
+      pinnedRequester: (url, pinned, options) => {
+        expect(pinned.address).toBe('93.184.216.34');
+        options.lookup(url.hostname, {}, (error, address) => {
+          expect(error).toBeNull();
+          pinnedLookupAddress = address;
+        });
+        return Promise.resolve({
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+          body: Readable.from([
+            '<html><body><p>The pinned connection returned readable content for this source.</p></body></html>',
+          ]),
+        });
+      },
+    });
+    expect(page.text).toContain('pinned connection');
+    expect(resolverCalls).toBe(1);
+    expect(pinnedLookupAddress).toBe('93.184.216.34');
+  });
+
+  it('revalidates every redirect and blocks a rebinding answer', async () => {
+    let resolverCalls = 0;
+    let requests = 0;
+    await expect(
+      fetchReadablePage('https://example.com/start', {
+        resolver: () => {
+          resolverCalls += 1;
+          return Promise.resolve(
+            resolverCalls === 1 ? [{ address: '93.184.216.34' }] : [{ address: '127.0.0.1' }],
+          );
+        },
+        pinnedRequester: () => {
+          requests += 1;
+          return Promise.resolve({
+            status: 302,
+            headers: { location: 'https://rebind.example/secret' },
+            body: Readable.from([]),
+          });
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'private_network' });
+    expect(requests).toBe(1);
+    expect(resolverCalls).toBe(2);
+  });
+
+  it('rejects IPv4-mapped IPv6 and reserved IPv6 ranges', () => {
+    expect(isPrivateAddress('::ffff:127.0.0.1')).toBe(true);
+    expect(isPrivateAddress('::ffff:7f00:1')).toBe(true);
+    expect(isPrivateAddress('2001:db8::1')).toBe(true);
+    expect(isPrivateAddress('fe80::1')).toBe(true);
+    expect(isPrivateAddress('2001:4860:4860::8888')).toBe(false);
   });
 });
