@@ -25,6 +25,10 @@ import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/docume
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getGoogleOAuthConfigView } from '@/lib/modules/google';
 import { getGoogleCloudService, googleCloudCapabilityContext } from '@/lib/modules/google-cloud';
+import {
+  getGoogleDigitalService,
+  googleDigitalCapabilityContext,
+} from '@/lib/modules/google-digital';
 import { getPersonalService, personalCapabilityContext } from '@/lib/modules/google-personal';
 import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { getJobService } from '@/lib/modules/jobs';
@@ -116,6 +120,7 @@ export default async function SettingsPage() {
   let workspaceContext: ReturnType<typeof workspaceCapabilityContext> | undefined;
   let personalContext: ReturnType<typeof personalCapabilityContext> | undefined;
   let cloudContext: ReturnType<typeof googleCloudCapabilityContext> | undefined;
+  let digitalContext: ReturnType<typeof googleDigitalCapabilityContext> | undefined;
   let drive: DriveStatus = {
     state: 'unconfigured',
     configured: false,
@@ -143,6 +148,7 @@ export default async function SettingsPage() {
         workspaceStatus,
         personalStatus,
         cloudStatus,
+        digitalStatus,
       ] = await Promise.all([
         getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
         getDriveService().status(auth.session.subject),
@@ -155,6 +161,7 @@ export default async function SettingsPage() {
         getWorkspaceService().status(auth.session.subject),
         getPersonalService().status(auth.session.subject),
         getGoogleCloudService().status(auth.session.subject),
+        getGoogleDigitalService().status(auth.session.subject),
       ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
@@ -168,6 +175,7 @@ export default async function SettingsPage() {
       workspaceContext = workspaceCapabilityContext(workspaceStatus);
       personalContext = personalCapabilityContext(personalStatus);
       cloudContext = googleCloudCapabilityContext(cloudStatus);
+      digitalContext = googleDigitalCapabilityContext(digitalStatus);
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -199,6 +207,7 @@ export default async function SettingsPage() {
     ...(workspaceContext ? { workspace: workspaceContext } : {}),
     ...(personalContext ? { personal: personalContext } : {}),
     ...(cloudContext ? { cloud: cloudContext } : {}),
+    ...(digitalContext ? { digital: digitalContext } : {}),
     development: development
       ? {
           storageReady: development.storage.state === 'ready',

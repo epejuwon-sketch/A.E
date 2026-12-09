@@ -147,6 +147,7 @@ Memory, knowledge search and the Google Drive foundation: [`docs/memory-and-driv
 Operational Drive, Docs, Sheets, Slides and Forms integration: [`docs/google-workspace.md`](docs/google-workspace.md).
 Gmail, Calendar, Tasks, Contacts, approvals and briefings: [`docs/google-personal.md`](docs/google-personal.md).
 Google Cloud, Firebase, IAM/billing reads and approved Cloud mutations: [`docs/google-cloud.md`](docs/google-cloud.md).
+YouTube, GA4, Search Console, Ads, Maps, reports and approved digital mutations: [`docs/google-digital.md`](docs/google-digital.md).
 
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).

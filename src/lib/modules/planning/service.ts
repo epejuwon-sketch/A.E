@@ -1,6 +1,10 @@
 import { getDriveService } from '@/lib/modules/google-drive';
 import { getPersonalService, personalCapabilityContext } from '@/lib/modules/google-personal';
 import { getGoogleCloudService, googleCloudCapabilityContext } from '@/lib/modules/google-cloud';
+import {
+  getGoogleDigitalService,
+  googleDigitalCapabilityContext,
+} from '@/lib/modules/google-digital';
 import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { getResearchService } from '@/lib/modules/research';
 import { getDevelopmentEnvironment } from '@/lib/modules/development/environment/status';
@@ -221,18 +225,22 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
     let workspace: ReturnType<typeof workspaceCapabilityContext> | undefined;
     let personal: ReturnType<typeof personalCapabilityContext> | undefined;
     let cloud: ReturnType<typeof googleCloudCapabilityContext> | undefined;
+    let digital: ReturnType<typeof googleDigitalCapabilityContext> | undefined;
     try {
-      const [drive, workspaceStatus, personalStatus, cloudStatus] = await Promise.all([
-        getDriveService().status(ownerId),
-        getWorkspaceService().status(ownerId),
-        getPersonalService().status(ownerId),
-        getGoogleCloudService().status(ownerId),
-      ]);
+      const [drive, workspaceStatus, personalStatus, cloudStatus, digitalStatus] =
+        await Promise.all([
+          getDriveService().status(ownerId),
+          getWorkspaceService().status(ownerId),
+          getPersonalService().status(ownerId),
+          getGoogleCloudService().status(ownerId),
+          getGoogleDigitalService().status(ownerId),
+        ]);
       driveConfigured = drive.configured;
       driveState = drive.state;
       workspace = workspaceCapabilityContext(workspaceStatus);
       personal = personalCapabilityContext(personalStatus);
       cloud = googleCloudCapabilityContext(cloudStatus);
+      digital = googleDigitalCapabilityContext(digitalStatus);
     } catch {
       // Drive and Workspace are optional for planning; their capabilities stay unavailable.
     }
@@ -279,6 +287,7 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
         ...(workspace ? { workspace } : {}),
         ...(personal ? { personal } : {}),
         ...(cloud ? { cloud } : {}),
+        ...(digital ? { digital } : {}),
         development,
         research,
       }),

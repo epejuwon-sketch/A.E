@@ -4,6 +4,11 @@ import { getGoogleCloudService, googleCloudCapabilityContext } from '@/lib/modul
 import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { createPersonalExecutionAdapters } from '@/lib/modules/google-personal/execution';
 import { createCloudExecutionAdapters } from '@/lib/modules/google-cloud/execution';
+import { createDigitalExecutionAdapters } from '@/lib/modules/google-digital/execution';
+import {
+  getGoogleDigitalService,
+  googleDigitalCapabilityContext,
+} from '@/lib/modules/google-digital';
 import { createWorkspaceExecutionAdapters } from '@/lib/modules/google-workspace/execution';
 import { NotImplementedError, NotFoundError, ValidationError } from '@/lib/platform/errors';
 import { ConflictError } from '@/lib/platform/errors';
@@ -147,15 +152,18 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
       let workspace: ReturnType<typeof workspaceCapabilityContext> | undefined;
       let personal: ReturnType<typeof personalCapabilityContext> | undefined;
       let cloud: ReturnType<typeof googleCloudCapabilityContext> | undefined;
+      let digital: ReturnType<typeof googleDigitalCapabilityContext> | undefined;
       try {
-        const [workspaceStatus, personalStatus, cloudStatus] = await Promise.all([
+        const [workspaceStatus, personalStatus, cloudStatus, digitalStatus] = await Promise.all([
           getWorkspaceService().status(ownerId),
           getPersonalService().status(ownerId),
           getGoogleCloudService().status(ownerId),
+          getGoogleDigitalService().status(ownerId),
         ]);
         workspace = workspaceCapabilityContext(workspaceStatus);
         personal = personalCapabilityContext(personalStatus);
         cloud = googleCloudCapabilityContext(cloudStatus);
+        digital = googleDigitalCapabilityContext(digitalStatus);
       } catch {
         // Google capabilities remain unavailable when the connection cannot be inspected.
       }
@@ -165,6 +173,7 @@ export function createExecutionGateway(options: ExecutionGatewayOptions = {}): E
         ...(workspace ? { workspace } : {}),
         ...(personal ? { personal } : {}),
         ...(cloud ? { cloud } : {}),
+        ...(digital ? { digital } : {}),
         development,
       });
       if (task.capabilities.length !== 1) {
@@ -392,6 +401,7 @@ export function getExecutionGateway(): ExecutionGateway {
       ...createWorkspaceExecutionAdapters(),
       ...createPersonalExecutionAdapters(),
       ...createCloudExecutionAdapters(),
+      ...createDigitalExecutionAdapters(),
     ],
   });
   return gateway;

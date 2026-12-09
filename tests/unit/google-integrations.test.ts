@@ -60,7 +60,7 @@ describe('Google service catalogue', () => {
     const drive = googleServiceCatalog.find((service) => service.id === 'google-drive');
     const maps = googleServiceCatalog.find((service) => service.id === 'google-maps');
     expect(drive?.implementationState).toBe('implemented');
-    expect(maps?.implementationState).toBe('not_implemented');
+    expect(maps?.implementationState).toBe('implemented');
     expect(
       googleServiceCatalog.filter((service) => service.implementationState === 'implemented')
         .length,
@@ -72,7 +72,7 @@ describe('Google service catalogue', () => {
     expect(
       googleServiceCatalog.filter((service) => service.implementationState === 'not_implemented')
         .length,
-    ).toBeGreaterThan(0);
+    ).toBe(0);
   });
 });
 

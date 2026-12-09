@@ -166,6 +166,11 @@ const envSchema = z.object({
   GOOGLE_OAUTH_CLIENT_SECRET: optionalString(8),
   GOOGLE_OAUTH_REDIRECT_URI: z.preprocess(emptyToUndefined, z.url().optional()),
   GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON: optionalString(32),
+  GOOGLE_ADS_DEVELOPER_TOKEN: optionalString(8),
+  GOOGLE_ADS_LOGIN_CUSTOMER_ID: optionalString(3),
+  GOOGLE_ADS_API_VERSION: optionalString(2),
+  GOOGLE_MAPS_API_KEY: optionalString(8),
+  GOOGLE_MAPS_API_KEY_CIPHERTEXT: optionalString(8),
   GOOGLE_CLOUD_PROJECT_ALLOWLIST: z.preprocess(
     emptyToUndefined,
     z

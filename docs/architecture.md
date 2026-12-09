@@ -214,3 +214,11 @@ changes IAM, billing, public access or security rules. Status is scope-based; `v
 real provider call. A project allowlist, when configured, is checked before any project-scoped
 provider request, filters the project list, and verifies bucket-to-project membership. Provider evidence is separated from inference in incident investigations.
 See [`google-cloud.md`](google-cloud.md).
+
+## Google digital boundary
+
+`src/lib/modules/google-digital` owns YouTube, Google Analytics 4, Search Console, Google Ads and
+Google Maps Platform. Reads and reports use provider evidence; mutating operations are durable jobs
+with exact-payload approval. Ads requires OAuth project access and an explicit API version;
+developer tokens are optional after Google's 2026 sunset. Maps uses a server-only key header.
+See [`google-digital.md`](google-digital.md).

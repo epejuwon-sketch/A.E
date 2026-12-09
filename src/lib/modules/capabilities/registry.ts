@@ -1,6 +1,7 @@
 import type { ProviderStatus } from '@/lib/modules/intelligence';
 
 import { CLOUD_OPERATIONS, CLOUD_SERVICES } from '@/lib/modules/google-cloud/catalog';
+import { DIGITAL_OPERATIONS } from '@/lib/modules/google-digital/catalog';
 import { PERSONAL_OPERATIONS, personalServiceById } from '@/lib/modules/google-personal/catalog';
 
 import type { CapabilityRecord, CapabilityStatus } from './types';
@@ -26,6 +27,13 @@ export interface CapabilityContext {
     verifiedServiceIds?: string[];
     readyOperationIds?: string[];
     operationsCredentialConfigured?: boolean;
+  };
+  digital?: {
+    readyProviderIds?: string[];
+    verifiedProviderIds?: string[];
+    readyOperationIds?: string[];
+    adsDeveloperTokenConfigured?: boolean;
+    mapsApiKeyConfigured?: boolean;
   };
   development?: {
     storageReady: boolean;
@@ -81,6 +89,8 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const personalVerified = new Set(context.personal?.verifiedServiceIds ?? []);
   const cloudReadyOperations = new Set(context.cloud?.readyOperationIds ?? []);
   const cloudVerifiedServices = new Set(context.cloud?.verifiedServiceIds ?? []);
+  const digitalReadyOperations = new Set(context.digital?.readyOperationIds ?? []);
+  const digitalVerifiedProviders = new Set(context.digital?.verifiedProviderIds ?? []);
   const memoryStatus: CapabilityStatus = memoryReady ? 'operational' : 'unavailable';
   const planningStatus: CapabilityStatus = context.storageReady ? 'operational' : 'unavailable';
   const developmentStorage = context.development?.storageReady === true;
@@ -2729,6 +2739,44 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
         module: 'google-cloud',
         inputSchema: 'Operation-specific Google Cloud input',
         outputSchema: 'CloudOperationResult with provider read-back evidence',
+        risk: operation.risk,
+        executionSupport: 'adapter',
+        approvalPolicy: operation.approvalRequired ? 'task' : 'none',
+      };
+    }),
+    ...DIGITAL_OPERATIONS.map((operation): CapabilityRecord => {
+      const ready = digitalReadyOperations.has(operation.operation);
+      const verified = digitalVerifiedProviders.has(operation.provider);
+      const readableName = operation.operation
+        .replace(/^google\.(digital|youtube|analytics|search_console|ads|maps)\./, '')
+        .split('.')
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
+      return {
+        id: operation.operation,
+        name: `Digital: ${readableName}`,
+        description: operation.description,
+        status: ready ? (verified ? 'operational' : 'configured_unverified') : 'unavailable',
+        runnable: ready,
+        provider: 'google',
+        requirements: [
+          operation.credential === 'api_key'
+            ? 'Server-only Google Maps API key'
+            : operation.credential === 'oauth_developer_token'
+              ? 'Google OAuth project access plus an explicit Ads API version; developer token optional'
+              : 'Exact Google OAuth scope',
+          ...(operation.approvalRequired ? ['Explicit owner approval for the exact payload'] : []),
+          ...(operation.financial ? ['Financial impact review before approval'] : []),
+        ],
+        evidence: [
+          'tests/unit/google-digital-service.test.ts',
+          'tests/unit/google-digital-adapters.test.ts',
+          'tests/unit/google-digital-jobs.test.ts',
+        ],
+        permission: 'member',
+        module: 'google-digital',
+        inputSchema: 'Operation-specific Google digital input',
+        outputSchema: 'DigitalOperationResult with provider observation and limitations',
         risk: operation.risk,
         executionSupport: 'adapter',
         approvalPolicy: operation.approvalRequired ? 'task' : 'none',

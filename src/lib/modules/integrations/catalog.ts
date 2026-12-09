@@ -96,6 +96,57 @@ export const integrationCatalog: readonly IntegrationEntry[] = [
     availabilityNote: 'Connection arrives in a later prompt.',
   },
   {
+    id: 'youtube',
+    name: 'YouTube',
+    category: 'digital',
+    description: 'Read channel, video, playlist and comment evidence with approved Studio actions.',
+    status: 'unconfigured',
+    auth: 'oauth2',
+    availabilityNote:
+      'Reads and reports are implemented. Metadata, playlist and comment mutations require exact owner approval. Upload and publishing are not implemented.',
+  },
+  {
+    id: 'google-analytics',
+    name: 'Google Analytics 4',
+    category: 'digital',
+    description: 'Inspect GA4 accounts, properties, metadata, reports and realtime rows.',
+    status: 'unconfigured',
+    auth: 'oauth2',
+    availabilityNote:
+      'Read-only reporting is implemented. A GA4 property and the Admin and Data APIs are required.',
+  },
+  {
+    id: 'google-search-console',
+    name: 'Google Search Console',
+    category: 'digital',
+    description: 'Read verified search performance, inspect URLs and manage sitemap entries.',
+    status: 'unconfigured',
+    auth: 'oauth2',
+    availabilityNote:
+      'Reads are implemented. Sitemap submit and delete are approved mutations. Only verified properties are available.',
+  },
+  {
+    id: 'google-ads',
+    name: 'Google Ads',
+    category: 'digital',
+    description:
+      'Read campaign performance and apply approved campaign, budget and keyword changes.',
+    status: 'unconfigured',
+    auth: 'oauth2',
+    availabilityNote:
+      'Requires OAuth project access and an explicit API version; the developer token is optional. Campaign, budget and keyword changes are financially consequential and require exact approval.',
+  },
+  {
+    id: 'google-maps',
+    name: 'Google Maps Platform',
+    category: 'digital',
+    description: 'Search places, inspect details, geocode addresses and estimate routes.',
+    status: 'unconfigured',
+    auth: 'api_key',
+    availabilityNote:
+      'Requires a server-only Maps key with billing and the Places, Geocoding and Routes APIs enabled. Provider usage may incur charges.',
+  },
+  {
     id: 'caravan',
     name: 'CARAVAN',
     category: 'administration',

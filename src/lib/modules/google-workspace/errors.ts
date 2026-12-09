@@ -49,7 +49,7 @@ export function workspaceErrorFromStatus(
       status: 403,
       message: `Google denied ${serviceId} access.${detail}`,
       publicMessage:
-        'Google denied this operation. Check the granted scopes and API enablement, then reconnect.',
+        'Google denied this operation. Check scopes, API enablement, project access level and quota, then retry or reconnect.',
       providerCode: 'permission_denied',
       serviceId,
     });

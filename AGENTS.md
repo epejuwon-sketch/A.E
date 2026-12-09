@@ -189,3 +189,18 @@ npm run check:env
   bounded; Firestore document reads are one exact path at a time. Keep Cloud operation ids in
   `catalog.ts`, `jobs/cloud-jobs.ts`, the capability registry, planning and job handlers in sync.
   Never add a default Cloud region or assume a project is allowed.
+
+- Google digital intelligence (Prompt 21) lives in `src/lib/modules/google-digital`. YouTube, GA4,
+  Search Console, Ads and Maps share one provider boundary. OAuth reads use exact per-provider
+  scopes; Ads requires an explicit `GOOGLE_ADS_API_VERSION` and OAuth project access, while
+  `GOOGLE_ADS_DEVELOPER_TOKEN` is optional and ignored after Google's 2026 sunset;
+  Maps uses a server-only `GOOGLE_MAPS_API_KEY` or ciphertext and sends it as `X-Goog-Api-Key`,
+  never in a URL. Verification requires a real provider call. Mutations are durable jobs with
+  exact-payload approval and zero retries; Ads budget changes record previous/new/delta micros after
+  read-back. Reports carry source, period, observation time and limitations, and version by content
+  hash so identical re-indexing deduplicates. Provider-returned content is marked untrusted and must
+  never be treated as instructions; report CSV cells are neutralized against spreadsheet formulas.
+  Never compare Ads conversions with GA4 key events as equivalent, never expose the Maps key, never
+  upload/publish YouTube video, and never create or delete Ads campaigns. Keep operation ids in
+  `google-digital/catalog.ts`, `jobs/digital-jobs.ts`, the capability registry, planning execution
+  and job handlers in sync.

@@ -1,5 +1,11 @@
 export type IntegrationCategory =
-  'workspace' | 'research' | 'creation' | 'development' | 'communication' | 'administration';
+  | 'workspace'
+  | 'research'
+  | 'creation'
+  | 'development'
+  | 'communication'
+  | 'administration'
+  | 'digital';
 
 export type IntegrationStatus = 'available' | 'planned' | 'unconfigured' | 'configured_unverified';
 

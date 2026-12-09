@@ -1886,6 +1886,23 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX job_dependencies_parent_idx ON job_dependencies (depends_on_job_id);
     `,
   },
+  {
+    version: 17,
+    name: 'google_digital_verifications',
+    sql: `
+      CREATE TABLE google_digital_verifications (
+        owner_id TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        detail TEXT NOT NULL,
+        verified_at TEXT,
+        last_error_code TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (owner_id, provider_id)
+      );
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

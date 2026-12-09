@@ -4,6 +4,7 @@ import { getDevelopmentService } from '@/lib/modules/development/workspace/servi
 import { getDriveService } from '@/lib/modules/google-drive';
 import { getGoogleIntegrationService } from '@/lib/modules/google';
 import { CLOUD_OPERATIONS, getGoogleCloudService } from '@/lib/modules/google-cloud';
+import { DIGITAL_OPERATIONS, getGoogleDigitalService } from '@/lib/modules/google-digital';
 import { getPersonalService, PERSONAL_OPERATIONS } from '@/lib/modules/google-personal';
 import { getWorkspaceService, WorkspaceError } from '@/lib/modules/google-workspace';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
@@ -38,6 +39,7 @@ export interface JobHandlerDependencies {
   drive?: ReturnType<typeof getDriveService>;
   google?: ReturnType<typeof getGoogleIntegrationService>;
   cloud?: ReturnType<typeof getGoogleCloudService>;
+  digital?: ReturnType<typeof getGoogleDigitalService>;
   workspace?: ReturnType<typeof getWorkspaceService>;
   personal?: ReturnType<typeof getPersonalService>;
   development?: ReturnType<typeof getDevelopmentService>;
@@ -136,6 +138,27 @@ function requireCloudApproval(job: {
   }
 }
 
+const DIGITAL_APPROVAL_JOBS = new Set(
+  DIGITAL_OPERATIONS.filter((operation) => operation.approvalRequired).map(
+    (operation) => operation.operation,
+  ),
+);
+
+function requireDigitalApproval(job: {
+  jobType: string;
+  approvalRequired: boolean;
+  approvalStatus: string;
+}): void {
+  if (!DIGITAL_APPROVAL_JOBS.has(job.jobType)) return;
+  if (!job.approvalRequired || job.approvalStatus !== 'approved') {
+    throw new JobExecutionError(
+      'approval_required',
+      'This Google digital mutation requires explicit owner approval for its exact payload.',
+      false,
+    );
+  }
+}
+
 const PERSONAL_JOB_OPERATIONS = PERSONAL_OPERATIONS.map((operation) => ({
   jobType: operation.operation,
   operation: operation.operation,
@@ -171,6 +194,7 @@ export function createJobHandlers(
     drive: dependencies.drive ?? getDriveService(),
     google: dependencies.google ?? getGoogleIntegrationService(),
     cloud: dependencies.cloud ?? getGoogleCloudService(),
+    digital: dependencies.digital ?? getGoogleDigitalService(),
     workspace: dependencies.workspace ?? getWorkspaceService(),
     personal: dependencies.personal ?? getPersonalService(),
     development: dependencies.development ?? getDevelopmentService(),
@@ -320,10 +344,64 @@ export function createJobHandlers(
     },
   }));
 
+  const digitalHandlers: JobHandler[] = DIGITAL_OPERATIONS.map((entry) => ({
+    jobType: entry.operation,
+    async execute({ ownerId, job }) {
+      requireDigitalApproval(job);
+      try {
+        const result = await deps.digital!.execute(ownerId, entry.operation, record(job.payload));
+        if (entry.mutating || entry.operation.startsWith('google.digital.')) {
+          await notify(deps, {
+            ownerId,
+            category: 'job',
+            priority: result.verified ? 'normal' : entry.mutating ? 'high' : 'normal',
+            title: entry.mutating
+              ? result.verified
+                ? 'Approved Google digital change verified'
+                : 'Google digital change needs verification'
+              : 'Google digital report ready',
+            message: result.detail,
+            relatedJobId: job.id,
+            actionHref: '/integrations',
+            dedupeKey: `job:${job.id}:digital`,
+            metadata: { operation: entry.operation, verified: result.verified },
+          });
+        }
+        return {
+          status: 'completed',
+          summary: result.detail,
+          output: {
+            ...result.output,
+            resourceId: result.resourceId,
+            resourceUrl: result.resourceUrl,
+            verified: result.verified,
+          },
+          externalState: entry.mutating
+            ? result.verified
+              ? 'confirmed'
+              : 'unknown'
+            : 'not_attempted',
+        };
+      } catch (error) {
+        if (entry.mutating) {
+          throw new JobExecutionError(
+            'digital_mutation_failed',
+            error instanceof WorkspaceError
+              ? error.publicMessage
+              : 'The Google digital operation did not complete. Check provider state before retrying.',
+            false,
+          );
+        }
+        workspaceFailure(error);
+      }
+    },
+  }));
+
   const handlers: JobHandler[] = [
     personalBriefingHandler,
     ...personalHandlers,
     ...cloudHandlers,
+    ...digitalHandlers,
     {
       jobType: 'reminder.deliver',
       async execute({ ownerId, job }) {

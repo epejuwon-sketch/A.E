@@ -213,7 +213,10 @@ test.describe.serial('owner account and Google hub', () => {
       implementationState: 'implemented',
       connectionState: 'not_connected',
     });
-    expect(maps).toMatchObject({ implementationState: 'not_implemented' });
+    expect(maps).toMatchObject({
+      implementationState: 'implemented',
+      connectionState: 'not_connected',
+    });
 
     const rejected = await request.put('/api/integrations/google/config', {
       data: {
