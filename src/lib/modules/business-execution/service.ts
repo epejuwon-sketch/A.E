@@ -137,6 +137,14 @@ export interface BusinessExecutionServiceOptions {
     | 'updateSop'
     | 'createWorkflow'
     | 'generateReport'
+    | 'authoriseInvoiceDispatch'
+    | 'applyCreditNote'
+    | 'applyBudgetRevision'
+    | 'verifyFinancialEntry'
+    | 'getInvoice'
+    | 'getCreditNote'
+    | 'getBudgetRevision'
+    | 'getFinancialEntry'
   >;
   research?: Pick<ResearchService, 'create' | 'get'>;
   business?: Pick<BusinessIntelligenceService, 'overview' | 'createMonitor' | 'controlMonitor'>;

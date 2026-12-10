@@ -7,6 +7,7 @@ import type {
   ApprovalReferenceRecord,
   BudgetLine,
   BusinessBudgetRecord,
+  BusinessBudgetRevisionRecord,
   BusinessDepartmentRecord,
   BusinessOperationsRepository,
   BusinessOperationsStatus,
@@ -21,6 +22,13 @@ import type {
   CandidateRecord,
   CrmContactRecord,
   CrmInteractionRecord,
+  FinanceAuditRecord,
+  FinanceCreditNoteRecord,
+  FinanceForecastRecord,
+  FinanceInvoiceLineRecord,
+  FinanceInvoicePaymentRecord,
+  FinanceInvoiceRecord,
+  FinanceRecurringCostRecord,
   FinancialEntryRecord,
   HiringPlanRecord,
   KpiDefinitionRecord,
@@ -66,6 +74,16 @@ function stringArray(value: unknown): string[] {
     return Array.isArray(parsed)
       ? parsed.filter((entry): entry is string => typeof entry === 'string')
       : [];
+  } catch {
+    return [];
+  }
+}
+
+function arrayValue(value: unknown): unknown[] {
+  if (typeof value !== 'string') return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -375,6 +393,9 @@ function budget(row: Row): BusinessBudgetRecord {
     ownerId: requiredText(row.owner_id),
     organisationId: requiredText(row.organisation_id),
     departmentId: text(row.department_id),
+    projectId: text(row.project_id),
+    campaignId: text(row.campaign_id),
+    scope: (requiredText(row.scope) || 'organisation') as BusinessBudgetRecord['scope'],
     name: requiredText(row.name),
     periodStart: requiredText(row.period_start),
     periodEnd: requiredText(row.period_end),
@@ -382,28 +403,223 @@ function budget(row: Row): BusinessBudgetRecord {
     lines: budgetLines(row.lines_json),
     status: requiredText(row.status) as BusinessBudgetRecord['status'],
     approvalRequired: bool(row.approval_required),
+    thresholdPercent: numberValue(row.threshold_percent) || 80,
+    version: numberValue(row.version) || 1,
+    approvedAt: text(row.approved_at),
+    approvedBy: text(row.approved_by),
     createdAt: requiredText(row.created_at),
     updatedAt: requiredText(row.updated_at),
   };
 }
 
 function financialEntry(row: Row): FinancialEntryRecord {
+  const kind = requiredText(row.kind) as FinancialEntryRecord['kind'];
+  const amountMinor = numberValue(row.amount_minor);
   return {
     id: requiredText(row.id),
     ownerId: requiredText(row.owner_id),
     organisationId: requiredText(row.organisation_id),
     departmentId: text(row.department_id),
     budgetId: text(row.budget_id),
-    kind: requiredText(row.kind) as FinancialEntryRecord['kind'],
+    kind,
+    entryType: (requiredText(row.entry_type) ||
+      (kind === 'revenue' ? 'income' : 'operating_expense')) as FinancialEntryRecord['entryType'],
+    provenance: (requiredText(row.provenance) || 'manual') as FinancialEntryRecord['provenance'],
     category: requiredText(row.category),
-    amountMinor: numberValue(row.amount_minor),
+    vendor: text(row.vendor),
+    customerId: text(row.customer_id),
+    campaignId: text(row.campaign_id),
+    costCentre: text(row.cost_centre),
+    amountMinor,
+    baseAmountMinor:
+      row.base_amount_minor === null || row.base_amount_minor === undefined
+        ? amountMinor
+        : numberValue(row.base_amount_minor),
     currency: requiredText(row.currency) || 'NGN',
+    exchangeRate: nullableNumber(row.exchange_rate),
+    exchangeRateSource: text(row.exchange_rate_source),
     occurredOn: requiredText(row.occurred_on),
+    dueOn: text(row.due_on),
+    settledOn: text(row.settled_on),
     description: requiredText(row.description),
+    evidenceRef: text(row.evidence_ref),
+    sourceRef: text(row.source_ref),
     source: requiredText(row.source) as FinancialEntryRecord['source'],
     verification: requiredText(row.verification) as FinancialEntryRecord['verification'],
+    reversesEntryId: text(row.reverses_entry_id),
+    idempotencyKey: text(row.idempotency_key),
+    createdBy: requiredText(row.created_by) || 'owner',
+    updatedBy: requiredText(row.updated_by) || 'owner',
     createdAt: requiredText(row.created_at),
     updatedAt: requiredText(row.updated_at),
+  };
+}
+
+function invoiceLine(row: Row): FinanceInvoiceLineRecord {
+  return {
+    id: requiredText(row.id),
+    invoiceId: requiredText(row.invoice_id),
+    description: requiredText(row.description),
+    quantity: numberValue(row.quantity),
+    unitAmountMinor: numberValue(row.unit_amount_minor),
+    taxRateBps: numberValue(row.tax_rate_bps),
+    subtotalMinor: numberValue(row.subtotal_minor),
+    taxMinor: numberValue(row.tax_minor),
+    totalMinor: numberValue(row.total_minor),
+    sortOrder: numberValue(row.sort_order),
+  };
+}
+
+function invoice(row: Row): FinanceInvoiceRecord {
+  return {
+    id: requiredText(row.id),
+    ownerId: requiredText(row.owner_id),
+    organisationId: requiredText(row.organisation_id),
+    customerId: text(row.customer_id),
+    campaignId: text(row.campaign_id),
+    documentType: requiredText(row.document_type) as FinanceInvoiceRecord['documentType'],
+    number: requiredText(row.number),
+    status: requiredText(row.status) as FinanceInvoiceRecord['status'],
+    issueOn: requiredText(row.issue_on),
+    dueOn: requiredText(row.due_on),
+    currency: requiredText(row.currency),
+    subtotalMinor: numberValue(row.subtotal_minor),
+    taxMinor: numberValue(row.tax_minor),
+    totalMinor: numberValue(row.total_minor),
+    paidMinor: numberValue(row.paid_minor),
+    creditedMinor: numberValue(row.credited_minor),
+    balanceMinor: numberValue(row.balance_minor),
+    notes: requiredText(row.notes),
+    paymentTerms: requiredText(row.payment_terms),
+    recipient: text(row.recipient),
+    version: numberValue(row.version) || 1,
+    payloadHash: requiredText(row.payload_hash),
+    approvedExecutionId: text(row.approved_execution_id),
+    approvedAt: text(row.approved_at),
+    sentAt: text(row.sent_at),
+    voidedAt: text(row.voided_at),
+    idempotencyKey: text(row.idempotency_key),
+    createdBy: requiredText(row.created_by) || 'owner',
+    createdAt: requiredText(row.created_at),
+    updatedAt: requiredText(row.updated_at),
+    lines: [],
+  };
+}
+
+function invoicePayment(row: Row): FinanceInvoicePaymentRecord {
+  return {
+    id: requiredText(row.id),
+    ownerId: requiredText(row.owner_id),
+    organisationId: requiredText(row.organisation_id),
+    invoiceId: requiredText(row.invoice_id),
+    amountMinor: numberValue(row.amount_minor),
+    currency: requiredText(row.currency),
+    paidOn: requiredText(row.paid_on),
+    method: requiredText(row.method),
+    reference: text(row.reference),
+    verification: requiredText(row.verification) as FinanceInvoicePaymentRecord['verification'],
+    idempotencyKey: requiredText(row.idempotency_key),
+    recordedBy: requiredText(row.recorded_by),
+    createdAt: requiredText(row.created_at),
+  };
+}
+
+function creditNote(row: Row): FinanceCreditNoteRecord {
+  return {
+    id: requiredText(row.id),
+    ownerId: requiredText(row.owner_id),
+    organisationId: requiredText(row.organisation_id),
+    invoiceId: requiredText(row.invoice_id),
+    number: requiredText(row.number),
+    amountMinor: numberValue(row.amount_minor),
+    currency: requiredText(row.currency),
+    reason: requiredText(row.reason),
+    status: requiredText(row.status) as FinanceCreditNoteRecord['status'],
+    version: numberValue(row.version) || 1,
+    payloadHash: requiredText(row.payload_hash),
+    approvedExecutionId: text(row.approved_execution_id),
+    appliedAt: text(row.applied_at),
+    createdAt: requiredText(row.created_at),
+    updatedAt: requiredText(row.updated_at),
+  };
+}
+
+function recurringCost(row: Row): FinanceRecurringCostRecord {
+  return {
+    id: requiredText(row.id),
+    ownerId: requiredText(row.owner_id),
+    organisationId: requiredText(row.organisation_id),
+    departmentId: text(row.department_id),
+    budgetId: text(row.budget_id),
+    vendor: requiredText(row.vendor),
+    category: requiredText(row.category),
+    costCentre: text(row.cost_centre),
+    description: requiredText(row.description),
+    expectedAmountMinor: numberValue(row.expected_amount_minor),
+    currency: requiredText(row.currency),
+    frequency: requiredText(row.frequency) as FinanceRecurringCostRecord['frequency'],
+    nextDueOn: requiredText(row.next_due_on),
+    status: requiredText(row.status) as FinanceRecurringCostRecord['status'],
+    scheduleId: text(row.schedule_id),
+    lastMatchedEntryId: text(row.last_matched_entry_id),
+    lastMatchedOn: text(row.last_matched_on),
+    version: numberValue(row.version) || 1,
+    createdAt: requiredText(row.created_at),
+    updatedAt: requiredText(row.updated_at),
+  };
+}
+
+function budgetRevision(row: Row): BusinessBudgetRevisionRecord {
+  return {
+    id: requiredText(row.id),
+    ownerId: requiredText(row.owner_id),
+    organisationId: requiredText(row.organisation_id),
+    budgetId: requiredText(row.budget_id),
+    version: numberValue(row.version),
+    reason: requiredText(row.reason),
+    previousLines: budgetLines(row.previous_lines_json),
+    proposedLines: budgetLines(row.proposed_lines_json),
+    proposedThresholdPercent: numberValue(row.proposed_threshold_percent),
+    status: requiredText(row.status) as BusinessBudgetRevisionRecord['status'],
+    payloadHash: requiredText(row.payload_hash),
+    approvedExecutionId: text(row.approved_execution_id),
+    approvedAt: text(row.approved_at),
+    createdAt: requiredText(row.created_at),
+    updatedAt: requiredText(row.updated_at),
+  };
+}
+
+function forecast(row: Row): FinanceForecastRecord {
+  return {
+    id: requiredText(row.id),
+    ownerId: requiredText(row.owner_id),
+    organisationId: requiredText(row.organisation_id),
+    horizonMonths: numberValue(row.horizon_months),
+    currency: requiredText(row.currency),
+    method: requiredText(row.method),
+    confidence: requiredText(row.confidence) as FinanceForecastRecord['confidence'],
+    assumptions: stringArray(row.assumptions_json),
+    warnings: stringArray(row.warnings_json),
+    historical: arrayValue(row.historical_json) as FinanceForecastRecord['historical'],
+    scenarios: arrayValue(row.scenarios_json) as FinanceForecastRecord['scenarios'],
+    inputEntryCount: numberValue(row.input_entry_count),
+    dataStart: requiredText(row.data_start),
+    dataEnd: requiredText(row.data_end),
+    generatedAt: requiredText(row.generated_at),
+  };
+}
+
+function financeAudit(row: Row): FinanceAuditRecord {
+  return {
+    id: requiredText(row.id),
+    ownerId: requiredText(row.owner_id),
+    organisationId: requiredText(row.organisation_id),
+    entityType: requiredText(row.entity_type),
+    entityId: requiredText(row.entity_id),
+    action: requiredText(row.action),
+    detail: objectValue(row.detail_json),
+    createdBy: requiredText(row.created_by),
+    createdAt: requiredText(row.created_at),
   };
 }
 
@@ -604,6 +820,15 @@ export function createBusinessOperationsRepository(
       ...(values as never[]),
     );
     return true;
+  }
+
+  function loadInvoice(row: Row): FinanceInvoiceRecord {
+    const result = invoice(row);
+    result.lines = all(
+      'SELECT * FROM finance_invoice_lines WHERE invoice_id = ? ORDER BY sort_order ASC',
+      [result.id],
+    ).map(invoiceLine);
+    return result;
   }
 
   return {
@@ -1189,14 +1414,18 @@ export function createBusinessOperationsRepository(
     async createBudget(ownerId, record) {
       db.prepare(
         `INSERT INTO business_budgets
-          (id, owner_id, organisation_id, department_id, name, period_start, period_end,
-           currency, lines_json, status, approval_required, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, owner_id, organisation_id, department_id, project_id, campaign_id, scope,
+           name, period_start, period_end, currency, lines_json, status, approval_required,
+           threshold_percent, version, approved_at, approved_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         record.id,
         ownerId,
         record.organisationId,
         record.departmentId,
+        record.projectId,
+        record.campaignId,
+        record.scope,
         record.name,
         record.periodStart,
         record.periodEnd,
@@ -1204,6 +1433,10 @@ export function createBusinessOperationsRepository(
         json(record.lines),
         record.status,
         record.approvalRequired ? 1 : 0,
+        record.thresholdPercent,
+        record.version,
+        record.approvedAt,
+        record.approvedBy,
         record.createdAt,
         record.updatedAt,
       );
@@ -1211,6 +1444,10 @@ export function createBusinessOperationsRepository(
     },
     async updateBudget(ownerId, id, patch) {
       updateRow('business_budgets', ownerId, id, patch, {
+        departmentId: 'department_id',
+        projectId: 'project_id',
+        campaignId: 'campaign_id',
+        scope: 'scope',
         name: 'name',
         periodStart: 'period_start',
         periodEnd: 'period_end',
@@ -1218,6 +1455,10 @@ export function createBusinessOperationsRepository(
         lines: 'lines_json',
         status: 'status',
         approvalRequired: 'approval_required',
+        thresholdPercent: 'threshold_percent',
+        version: 'version',
+        approvedAt: 'approved_at',
+        approvedBy: 'approved_by',
       });
       return this.getBudget(ownerId, id);
     },
@@ -1230,10 +1471,12 @@ export function createBusinessOperationsRepository(
     async createFinancialEntry(ownerId, record) {
       db.prepare(
         `INSERT INTO business_financial_entries
-          (id, owner_id, organisation_id, department_id, budget_id, kind, category,
-           amount_minor, currency, occurred_on, description, source, verification,
-           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, owner_id, organisation_id, department_id, budget_id, kind, entry_type,
+           provenance, category, vendor, customer_id, campaign_id, cost_centre, amount_minor,
+           base_amount_minor, currency, exchange_rate, exchange_rate_source, occurred_on,
+           due_on, settled_on, description, evidence_ref, source_ref, source, verification,
+           reverses_entry_id, idempotency_key, created_by, updated_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         record.id,
         ownerId,
@@ -1241,17 +1484,485 @@ export function createBusinessOperationsRepository(
         record.departmentId,
         record.budgetId,
         record.kind,
+        record.entryType,
+        record.provenance,
         record.category,
+        record.vendor,
+        record.customerId,
+        record.campaignId,
+        record.costCentre,
         record.amountMinor,
+        record.baseAmountMinor,
         record.currency,
+        record.exchangeRate,
+        record.exchangeRateSource,
         record.occurredOn,
+        record.dueOn,
+        record.settledOn,
         record.description,
+        record.evidenceRef,
+        record.sourceRef,
         record.source,
         record.verification,
+        record.reversesEntryId,
+        record.idempotencyKey,
+        record.createdBy,
+        record.updatedBy,
         record.createdAt,
         record.updatedAt,
       );
       return record;
+    },
+
+    async getFinancialEntry(ownerId, id) {
+      const row = one('SELECT * FROM business_financial_entries WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? financialEntry(row) : null;
+    },
+
+    async findFinancialEntryByIdempotency(ownerId, organisationId, idempotencyKey) {
+      const row = one(
+        `SELECT * FROM business_financial_entries
+         WHERE owner_id = ? AND organisation_id = ? AND idempotency_key = ?`,
+        [ownerId, organisationId, idempotencyKey],
+      );
+      return row ? financialEntry(row) : null;
+    },
+    async updateFinancialEntryVerification(ownerId, id, verification, provenance, updatedBy) {
+      db.prepare(
+        `UPDATE business_financial_entries
+         SET verification = ?, provenance = ?, updated_by = ?, updated_at = ?
+         WHERE owner_id = ? AND id = ?`,
+      ).run(verification, provenance, updatedBy, now(), ownerId, id);
+      return this.getFinancialEntry(ownerId, id);
+    },
+
+    async listInvoices(ownerId, organisationId) {
+      return all(
+        'SELECT * FROM finance_invoices WHERE owner_id = ? AND organisation_id = ? ORDER BY issue_on DESC, created_at DESC LIMIT 200',
+        [ownerId, organisationId],
+      ).map(loadInvoice);
+    },
+    async getInvoice(ownerId, id) {
+      const row = one('SELECT * FROM finance_invoices WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? loadInvoice(row) : null;
+    },
+    async findInvoiceByIdempotency(ownerId, organisationId, idempotencyKey) {
+      const row = one(
+        `SELECT * FROM finance_invoices
+         WHERE owner_id = ? AND organisation_id = ? AND idempotency_key = ?`,
+        [ownerId, organisationId, idempotencyKey],
+      );
+      return row ? loadInvoice(row) : null;
+    },
+    async createInvoice(ownerId, record, lines) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(
+          `INSERT INTO finance_invoices
+            (id, owner_id, organisation_id, customer_id, campaign_id, document_type, number,
+             status, issue_on, due_on, currency, subtotal_minor, tax_minor, total_minor,
+             paid_minor, credited_minor, balance_minor, notes, payment_terms, recipient,
+             version, payload_hash, approved_execution_id, approved_at, sent_at, voided_at,
+             idempotency_key, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          record.id,
+          ownerId,
+          record.organisationId,
+          record.customerId,
+          record.campaignId,
+          record.documentType,
+          record.number,
+          record.status,
+          record.issueOn,
+          record.dueOn,
+          record.currency,
+          record.subtotalMinor,
+          record.taxMinor,
+          record.totalMinor,
+          record.paidMinor,
+          record.creditedMinor,
+          record.balanceMinor,
+          record.notes,
+          record.paymentTerms,
+          record.recipient,
+          record.version,
+          record.payloadHash,
+          record.approvedExecutionId,
+          record.approvedAt,
+          record.sentAt,
+          record.voidedAt,
+          record.idempotencyKey,
+          record.createdBy,
+          record.createdAt,
+          record.updatedAt,
+        );
+        const insertLine = db.prepare(
+          `INSERT INTO finance_invoice_lines
+            (id, invoice_id, description, quantity, unit_amount_minor, tax_rate_bps,
+             subtotal_minor, tax_minor, total_minor, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        for (const line of lines) {
+          insertLine.run(
+            line.id,
+            record.id,
+            line.description,
+            line.quantity,
+            line.unitAmountMinor,
+            line.taxRateBps,
+            line.subtotalMinor,
+            line.taxMinor,
+            line.totalMinor,
+            line.sortOrder,
+          );
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return (await this.getInvoice(ownerId, record.id))!;
+    },
+    async updateInvoice(ownerId, id, patch) {
+      updateRow('finance_invoices', ownerId, id, patch, {
+        status: 'status',
+        issueOn: 'issue_on',
+        dueOn: 'due_on',
+        currency: 'currency',
+        subtotalMinor: 'subtotal_minor',
+        taxMinor: 'tax_minor',
+        totalMinor: 'total_minor',
+        paidMinor: 'paid_minor',
+        creditedMinor: 'credited_minor',
+        balanceMinor: 'balance_minor',
+        notes: 'notes',
+        paymentTerms: 'payment_terms',
+        recipient: 'recipient',
+        version: 'version',
+        payloadHash: 'payload_hash',
+        approvedExecutionId: 'approved_execution_id',
+        approvedAt: 'approved_at',
+        sentAt: 'sent_at',
+        voidedAt: 'voided_at',
+      });
+      return this.getInvoice(ownerId, id);
+    },
+
+    async listInvoicePayments(ownerId, invoiceId) {
+      return all(
+        'SELECT * FROM finance_invoice_payments WHERE owner_id = ? AND invoice_id = ? ORDER BY paid_on DESC, created_at DESC',
+        [ownerId, invoiceId],
+      ).map(invoicePayment);
+    },
+    async findInvoicePaymentByIdempotency(ownerId, invoiceId, idempotencyKey) {
+      const row = one(
+        `SELECT * FROM finance_invoice_payments
+         WHERE owner_id = ? AND invoice_id = ? AND idempotency_key = ?`,
+        [ownerId, invoiceId, idempotencyKey],
+      );
+      return row ? invoicePayment(row) : null;
+    },
+    async recordInvoicePayment(ownerId, payment, invoicePatch) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(
+          `INSERT INTO finance_invoice_payments
+            (id, owner_id, organisation_id, invoice_id, amount_minor, currency, paid_on,
+             method, reference, verification, idempotency_key, recorded_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          payment.id,
+          ownerId,
+          payment.organisationId,
+          payment.invoiceId,
+          payment.amountMinor,
+          payment.currency,
+          payment.paidOn,
+          payment.method,
+          payment.reference,
+          payment.verification,
+          payment.idempotencyKey,
+          payment.recordedBy,
+          payment.createdAt,
+        );
+        updateRow('finance_invoices', ownerId, payment.invoiceId, invoicePatch, {
+          status: 'status',
+          paidMinor: 'paid_minor',
+          creditedMinor: 'credited_minor',
+          balanceMinor: 'balance_minor',
+          version: 'version',
+          payloadHash: 'payload_hash',
+        });
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return this.getInvoice(ownerId, payment.invoiceId);
+    },
+
+    async listCreditNotes(ownerId, organisationId) {
+      return all(
+        'SELECT * FROM finance_credit_notes WHERE owner_id = ? AND organisation_id = ? ORDER BY created_at DESC',
+        [ownerId, organisationId],
+      ).map(creditNote);
+    },
+    async getCreditNote(ownerId, id) {
+      const row = one('SELECT * FROM finance_credit_notes WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? creditNote(row) : null;
+    },
+    async createCreditNote(ownerId, record) {
+      db.prepare(
+        `INSERT INTO finance_credit_notes
+          (id, owner_id, organisation_id, invoice_id, number, amount_minor, currency, reason,
+           status, version, payload_hash, approved_execution_id, applied_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.invoiceId,
+        record.number,
+        record.amountMinor,
+        record.currency,
+        record.reason,
+        record.status,
+        record.version,
+        record.payloadHash,
+        record.approvedExecutionId,
+        record.appliedAt,
+        record.createdAt,
+        record.updatedAt,
+      );
+      return (await this.getCreditNote(ownerId, record.id))!;
+    },
+    async applyCreditNote(ownerId, id, executionId, invoicePatch) {
+      const note = await this.getCreditNote(ownerId, id);
+      if (!note) return null;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(
+          `UPDATE finance_credit_notes
+           SET status = 'applied', approved_execution_id = ?, applied_at = ?, updated_at = ?
+           WHERE owner_id = ? AND id = ?`,
+        ).run(executionId, now(), now(), ownerId, id);
+        updateRow('finance_invoices', ownerId, note.invoiceId, invoicePatch, {
+          status: 'status',
+          creditedMinor: 'credited_minor',
+          balanceMinor: 'balance_minor',
+          version: 'version',
+          payloadHash: 'payload_hash',
+        });
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return this.getCreditNote(ownerId, id);
+    },
+
+    async listRecurringCosts(ownerId, organisationId) {
+      return all(
+        'SELECT * FROM finance_recurring_costs WHERE owner_id = ? AND organisation_id = ? ORDER BY next_due_on ASC',
+        [ownerId, organisationId],
+      ).map(recurringCost);
+    },
+    async getRecurringCost(ownerId, id) {
+      const row = one('SELECT * FROM finance_recurring_costs WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? recurringCost(row) : null;
+    },
+    async createRecurringCost(ownerId, record) {
+      db.prepare(
+        `INSERT INTO finance_recurring_costs
+          (id, owner_id, organisation_id, department_id, budget_id, vendor, category,
+           cost_centre, description, expected_amount_minor, currency, frequency, next_due_on,
+           status, schedule_id, last_matched_entry_id, last_matched_on, version, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.departmentId,
+        record.budgetId,
+        record.vendor,
+        record.category,
+        record.costCentre,
+        record.description,
+        record.expectedAmountMinor,
+        record.currency,
+        record.frequency,
+        record.nextDueOn,
+        record.status,
+        record.scheduleId,
+        record.lastMatchedEntryId,
+        record.lastMatchedOn,
+        record.version,
+        record.createdAt,
+        record.updatedAt,
+      );
+      return (await this.getRecurringCost(ownerId, record.id))!;
+    },
+    async updateRecurringCost(ownerId, id, patch) {
+      updateRow('finance_recurring_costs', ownerId, id, patch, {
+        vendor: 'vendor',
+        category: 'category',
+        costCentre: 'cost_centre',
+        description: 'description',
+        expectedAmountMinor: 'expected_amount_minor',
+        currency: 'currency',
+        frequency: 'frequency',
+        nextDueOn: 'next_due_on',
+        status: 'status',
+        scheduleId: 'schedule_id',
+        lastMatchedEntryId: 'last_matched_entry_id',
+        lastMatchedOn: 'last_matched_on',
+        version: 'version',
+      });
+      return this.getRecurringCost(ownerId, id);
+    },
+    async matchRecurringCost(ownerId, id, entryId, matchedOn) {
+      db.prepare(
+        `UPDATE finance_recurring_costs
+         SET last_matched_entry_id = ?, last_matched_on = ?, updated_at = ?
+         WHERE owner_id = ? AND id = ?`,
+      ).run(entryId, matchedOn, now(), ownerId, id);
+      return this.getRecurringCost(ownerId, id);
+    },
+
+    async listBudgetRevisions(ownerId, organisationId) {
+      return all(
+        'SELECT * FROM business_budget_revisions WHERE owner_id = ? AND organisation_id = ? ORDER BY created_at DESC',
+        [ownerId, organisationId],
+      ).map(budgetRevision);
+    },
+    async getBudgetRevision(ownerId, id) {
+      const row = one('SELECT * FROM business_budget_revisions WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? budgetRevision(row) : null;
+    },
+    async createBudgetRevision(ownerId, record) {
+      db.prepare(
+        `INSERT INTO business_budget_revisions
+          (id, owner_id, organisation_id, budget_id, version, reason, previous_lines_json,
+           proposed_lines_json, proposed_threshold_percent, status, payload_hash,
+           approved_execution_id, approved_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.budgetId,
+        record.version,
+        record.reason,
+        json(record.previousLines),
+        json(record.proposedLines),
+        record.proposedThresholdPercent,
+        record.status,
+        record.payloadHash,
+        record.approvedExecutionId,
+        record.approvedAt,
+        record.createdAt,
+        record.updatedAt,
+      );
+      return (await this.getBudgetRevision(ownerId, record.id))!;
+    },
+    async applyBudgetRevision(ownerId, revisionId, executionId, budgetPatch) {
+      const revision = await this.getBudgetRevision(ownerId, revisionId);
+      if (!revision) return null;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(
+          `UPDATE business_budget_revisions
+           SET status = 'approved', approved_execution_id = ?, approved_at = ?, updated_at = ?
+           WHERE owner_id = ? AND id = ?`,
+        ).run(executionId, now(), now(), ownerId, revisionId);
+        updateRow('business_budgets', ownerId, revision.budgetId, budgetPatch, {
+          lines: 'lines_json',
+          thresholdPercent: 'threshold_percent',
+          version: 'version',
+          approvedAt: 'approved_at',
+          approvedBy: 'approved_by',
+          status: 'status',
+        });
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return this.getBudgetRevision(ownerId, revisionId);
+    },
+
+    async createFinanceForecast(ownerId, record) {
+      db.prepare(
+        `INSERT INTO finance_forecasts
+          (id, owner_id, organisation_id, horizon_months, currency, method, confidence,
+           assumptions_json, warnings_json, historical_json, scenarios_json, input_entry_count,
+           data_start, data_end, generated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.horizonMonths,
+        record.currency,
+        record.method,
+        record.confidence,
+        json(record.assumptions),
+        json(record.warnings),
+        json(record.historical),
+        json(record.scenarios),
+        record.inputEntryCount,
+        record.dataStart,
+        record.dataEnd,
+        record.generatedAt,
+      );
+      return record;
+    },
+    async listFinanceForecasts(ownerId, organisationId) {
+      return all(
+        'SELECT * FROM finance_forecasts WHERE owner_id = ? AND organisation_id = ? ORDER BY generated_at DESC LIMIT 50',
+        [ownerId, organisationId],
+      ).map(forecast);
+    },
+    async createFinanceAudit(ownerId, record) {
+      db.prepare(
+        `INSERT INTO finance_audit_events
+          (id, owner_id, organisation_id, entity_type, entity_id, action, detail_json,
+           created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.entityType,
+        record.entityId,
+        record.action,
+        json(record.detail),
+        record.createdBy,
+        record.createdAt,
+      );
+      return record;
+    },
+    async listFinanceAudit(ownerId, organisationId) {
+      return all(
+        'SELECT * FROM finance_audit_events WHERE owner_id = ? AND organisation_id = ? ORDER BY created_at DESC LIMIT 200',
+        [ownerId, organisationId],
+      ).map(financeAudit);
     },
 
     async listSupportTickets(ownerId, organisationId) {

@@ -1851,6 +1851,74 @@ export function createJobHandlers(
       },
     },
     {
+      jobType: 'finance.recurring_cost.due',
+      async execute({ ownerId, job, reportProgress }) {
+        const payload = record(job.payload);
+        const recurringCostId = stringValue(payload.recurringCostId);
+        if (!recurringCostId) {
+          throw new JobExecutionError('invalid_payload', 'A recurring cost id is required.', false);
+        }
+        await reportProgress('Checking the recorded recurring cost.');
+        const { getBusinessOperationsService } = await import('@/lib/modules/business-operations');
+        const cost = await getBusinessOperationsService().getRecurringCost(
+          ownerId,
+          recurringCostId,
+        );
+        if (!cost) {
+          return {
+            status: 'completed',
+            summary: 'Skipped because the recurring cost no longer exists.',
+            output: { recurringCostId, skipped: true, reason: 'not_found' },
+            externalState: 'not_attempted',
+          };
+        }
+        if (cost.status !== 'active') {
+          return {
+            status: 'completed',
+            summary: 'Skipped because the recurring cost is not active.',
+            output: { recurringCostId, skipped: true, reason: 'inactive' },
+            externalState: 'not_attempted',
+          };
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        if (cost.nextDueOn.slice(0, 10) > today) {
+          return {
+            status: 'completed',
+            summary: 'Skipped because the recurring cost is not due yet.',
+            output: { recurringCostId, skipped: true, reason: 'not_due' },
+            externalState: 'not_attempted',
+          };
+        }
+        await notify(deps, {
+          ownerId,
+          category: 'reminder',
+          priority: 'high',
+          title: `Recurring cost due: ${cost.vendor}`,
+          message: `${cost.category} is expected on ${cost.nextDueOn}. Expected amount: ${cost.expectedAmountMinor} ${cost.currency} minor units. A E has not initiated a payment.`,
+          actionHref: '/business-operations',
+          dedupeKey: `finance-recurring-${cost.id}-${cost.nextDueOn}`,
+          metadata: {
+            recurringCostId: cost.id,
+            expectedAmountMinor: cost.expectedAmountMinor,
+            currency: cost.currency,
+            paymentInitiated: false,
+          },
+        });
+        return {
+          status: 'completed',
+          summary: `Recurring cost reminder delivered for ${cost.vendor}. No payment was initiated.`,
+          output: {
+            recurringCostId: cost.id,
+            expectedAmountMinor: cost.expectedAmountMinor,
+            currency: cost.currency,
+            nextDueOn: cost.nextDueOn,
+            paymentInitiated: false,
+          },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
       jobType: 'growth.integration.sync',
       async execute({ ownerId, job, reportProgress }) {
         const payload = record(job.payload);

@@ -59,9 +59,13 @@ test('business operations stays owner-scoped and records real operational state'
 
   await page.getByRole('button', { name: 'Finance' }).click();
   await page.getByLabel('Budget name').fill(`Operating budget ${test.info().project.name}`);
-  await page.getByLabel('Period start').fill('2026-12-01');
-  await page.getByLabel('Period end').fill('2026-12-31');
-  await page.getByLabel(/Lines: category/).fill('Software | 50000');
+  await page.locator('input[name="periodStart"]').fill('2026-12-01');
+  await page.locator('input[name="periodEnd"]').fill('2026-12-31');
+  await page
+    .locator('form')
+    .filter({ hasText: 'Budget name' })
+    .locator('textarea[name="lines"]')
+    .fill('Software | 50000');
   await page.getByRole('button', { name: 'Save budget' }).click();
   await expect(page.getByText(/Budget saved as a draft/i)).toBeVisible();
   await expectNoHorizontalOverflow(page);

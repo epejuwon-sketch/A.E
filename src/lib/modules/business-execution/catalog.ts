@@ -278,6 +278,44 @@ const growthObservationCreate = z
   })
   .strict();
 const growthReportCreate = z.object({ campaignId: z.uuid().nullable().optional() }).strict();
+const financeInvoiceDispatch = z
+  .object({
+    invoiceId: z.uuid(),
+    version: z.number().int().positive(),
+    payloadHash: z
+      .string()
+      .trim()
+      .regex(/^[a-f0-9]{64}$/),
+    recipient: z.string().trim().min(1).max(320),
+  })
+  .strict();
+const financeCreditNoteApply = z
+  .object({
+    creditNoteId: z.uuid(),
+    version: z.number().int().positive(),
+    payloadHash: z
+      .string()
+      .trim()
+      .regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+const financeBudgetRevise = z
+  .object({
+    budgetId: z.uuid(),
+    revisionId: z.uuid(),
+    version: z.number().int().positive(),
+    payloadHash: z
+      .string()
+      .trim()
+      .regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+const financeSettlementVerify = z
+  .object({
+    entryId: z.uuid(),
+    evidenceRef: z.string().trim().min(1).max(1_000),
+  })
+  .strict();
 
 function definition(
   capabilityId: string,
@@ -513,6 +551,61 @@ export const BUSINESS_ACTION_DEFINITIONS: readonly BusinessActionDefinition[] = 
     {
       retrySafe: true,
       verificationStrategy: 'Read the generated report back and confirm its metric provenance.',
+    },
+  ),
+  definition(
+    'finance.invoice.dispatch',
+    'Approve an exact invoice for dispatch',
+    'Binds owner approval to the exact invoice version, payload hash, amount, currency and recipient. It records dispatch approval only; A E does not send the invoice.',
+    'finance.write',
+    financeInvoiceDispatch,
+    {
+      risk: 'high',
+      approvalRequired: true,
+      changesExternalState: false,
+      supportsCompensation: false,
+      verificationStrategy:
+        'Read the invoice back and confirm the approved version, recipient and dispatch status.',
+    },
+  ),
+  definition(
+    'finance.credit_note.apply',
+    'Apply an exact credit note',
+    'Applies a draft credit note only when its version and payload hash match the owner-approved action.',
+    'finance.write',
+    financeCreditNoteApply,
+    {
+      risk: 'high',
+      approvalRequired: true,
+      supportsCompensation: true,
+      verificationStrategy: 'Read the credit note and invoice balance back.',
+    },
+  ),
+  definition(
+    'finance.budget.revise',
+    'Apply an approved budget revision',
+    'Applies a proposed budget revision only when its version and payload hash match the owner-approved action.',
+    'finance.write',
+    financeBudgetRevise,
+    {
+      risk: 'high',
+      approvalRequired: true,
+      supportsCompensation: true,
+      verificationStrategy: 'Read the budget and revision back and compare the approved version.',
+    },
+  ),
+  definition(
+    'finance.settlement.verify',
+    'Record an independently verified settlement',
+    'Marks an existing financial entry as independently verified with an evidence reference. It does not change the recorded amount or initiate a payment.',
+    'finance.write',
+    financeSettlementVerify,
+    {
+      risk: 'high',
+      approvalRequired: true,
+      supportsCompensation: true,
+      verificationStrategy:
+        'Read the financial entry back and confirm its verification provenance.',
     },
   ),
 ];

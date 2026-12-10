@@ -24,6 +24,14 @@ export interface BusinessActionDependencies {
     | 'updateSop'
     | 'createWorkflow'
     | 'generateReport'
+    | 'authoriseInvoiceDispatch'
+    | 'applyCreditNote'
+    | 'applyBudgetRevision'
+    | 'verifyFinancialEntry'
+    | 'getInvoice'
+    | 'getCreditNote'
+    | 'getBudgetRevision'
+    | 'getFinancialEntry'
   >;
   research: Pick<ResearchService, 'create' | 'get'>;
   business: Pick<BusinessIntelligenceService, 'overview' | 'createMonitor' | 'controlMonitor'>;
@@ -150,6 +158,231 @@ export function createBusinessActionAdapters(
 
   return new Map<string, BusinessActionAdapter>([
     ...createGrowthActionAdapters(),
+    [
+      'finance.invoice.dispatch',
+      adapter(
+        'finance.invoice.dispatch',
+        async (context) => {
+          const input = context.input as {
+            invoiceId: string;
+            version: number;
+            payloadHash: string;
+            recipient: string;
+          };
+          const invoice = await operations.authoriseInvoiceDispatch(
+            context.ownerId,
+            input,
+            context.executionId,
+          );
+          return completed({
+            invoiceId: invoice.id,
+            status: invoice.status,
+            version: invoice.version,
+            payloadHash: invoice.payloadHash,
+            recipient: invoice.recipient,
+            sent: false,
+          });
+        },
+        async (context, result) => {
+          const data = output(result);
+          const invoiceId = string(data.invoiceId);
+          const invoice = await operations.getInvoice(context.ownerId, invoiceId);
+          const expected = {
+            invoiceId,
+            status: 'approved_for_dispatch',
+            recipient: (context.input as { recipient?: string }).recipient ?? null,
+          };
+          if (!invoice || invoice.organisationId !== context.organisationId) {
+            return verified(
+              expected,
+              {},
+              'business-operations',
+              null,
+              'The invoice could not be read back for this organisation.',
+              'failed',
+            );
+          }
+          return verified(
+            expected,
+            {
+              invoiceId: invoice.id,
+              status: invoice.status,
+              recipient: invoice.recipient,
+              sentAt: invoice.sentAt,
+            },
+            'business-operations',
+            `finance-invoice:${invoice.id}`,
+            invoice.status === 'approved_for_dispatch'
+              ? 'The exact invoice version is approved for dispatch. No external message was sent.'
+              : 'The invoice is not approved for dispatch.',
+            invoice.status === 'approved_for_dispatch' ? 'verified' : 'failed',
+          );
+        },
+      ),
+    ],
+    [
+      'finance.credit_note.apply',
+      adapter(
+        'finance.credit_note.apply',
+        async (context) => {
+          const input = context.input as {
+            creditNoteId: string;
+            version: number;
+            payloadHash: string;
+          };
+          const note = await operations.applyCreditNote(
+            context.ownerId,
+            input.creditNoteId,
+            input.version,
+            input.payloadHash,
+            context.executionId,
+          );
+          return completed({
+            creditNoteId: note.id,
+            status: note.status,
+            invoiceId: note.invoiceId,
+          });
+        },
+        async (context, result) => {
+          const data = output(result);
+          const creditNoteId = string(data.creditNoteId);
+          const note = await operations.getCreditNote(context.ownerId, creditNoteId);
+          const expected = { creditNoteId, status: 'applied' };
+          if (!note || note.organisationId !== context.organisationId) {
+            return verified(
+              expected,
+              {},
+              'business-operations',
+              null,
+              'The credit note could not be read back.',
+              'failed',
+            );
+          }
+          return verified(
+            expected,
+            { creditNoteId: note.id, status: note.status, invoiceId: note.invoiceId },
+            'business-operations',
+            `finance-credit-note:${note.id}`,
+            note.status === 'applied'
+              ? 'The credit note is applied.'
+              : 'The credit note is not applied.',
+            note.status === 'applied' ? 'verified' : 'failed',
+          );
+        },
+      ),
+    ],
+    [
+      'finance.budget.revise',
+      adapter(
+        'finance.budget.revise',
+        async (context) => {
+          const input = context.input as {
+            budgetId: string;
+            revisionId: string;
+            version: number;
+            payloadHash: string;
+          };
+          const proposed = await operations.getBudgetRevision(context.ownerId, input.revisionId);
+          if (
+            !proposed ||
+            proposed.organisationId !== context.organisationId ||
+            proposed.budgetId !== input.budgetId
+          ) {
+            throw new ConflictError('The budget revision does not match the approved budget.');
+          }
+          const revision = await operations.applyBudgetRevision(
+            context.ownerId,
+            input.revisionId,
+            input.version,
+            input.payloadHash,
+            context.executionId,
+          );
+          return completed({
+            budgetId: revision.budgetId,
+            revisionId: revision.id,
+            version: revision.version,
+            status: revision.status,
+          });
+        },
+        async (context, result) => {
+          const data = output(result);
+          const revisionId = string(data.revisionId);
+          const revision = await operations.getBudgetRevision(context.ownerId, revisionId);
+          const expected = { revisionId, status: 'approved' };
+          if (!revision || revision.organisationId !== context.organisationId) {
+            return verified(
+              expected,
+              {},
+              'business-operations',
+              null,
+              'The budget revision could not be read back.',
+              'failed',
+            );
+          }
+          return verified(
+            expected,
+            { revisionId: revision.id, status: revision.status, version: revision.version },
+            'business-operations',
+            `finance-budget-revision:${revision.id}`,
+            revision.status === 'approved'
+              ? 'The approved budget revision is applied.'
+              : 'The budget revision is not applied.',
+            revision.status === 'approved' ? 'verified' : 'failed',
+          );
+        },
+      ),
+    ],
+    [
+      'finance.settlement.verify',
+      adapter(
+        'finance.settlement.verify',
+        async (context) => {
+          const input = context.input as { entryId: string; evidenceRef: string };
+          const entry = await operations.verifyFinancialEntry(
+            context.ownerId,
+            input.entryId,
+            input.evidenceRef,
+          );
+          return completed({
+            entryId: entry.id,
+            verification: entry.verification,
+            provenance: entry.provenance,
+          });
+        },
+        async (context, result) => {
+          const data = output(result);
+          const entryId = string(data.entryId);
+          const entry = await operations.getFinancialEntry(context.ownerId, entryId);
+          const expected = { entryId, verification: 'verified', provenance: 'verified' };
+          if (!entry || entry.organisationId !== context.organisationId) {
+            return verified(
+              expected,
+              {},
+              'business-operations',
+              null,
+              'The financial entry could not be read back.',
+              'failed',
+            );
+          }
+          return verified(
+            expected,
+            {
+              entryId: entry.id,
+              verification: entry.verification,
+              provenance: entry.provenance,
+              amountMinor: entry.amountMinor,
+              currency: entry.currency,
+            },
+            'business-operations',
+            `finance-entry:${entry.id}`,
+            entry.verification === 'verified'
+              ? 'The financial entry is independently verified.'
+              : 'The financial entry is not verified.',
+            entry.verification === 'verified' ? 'verified' : 'failed',
+          );
+        },
+      ),
+    ],
     [
       'business.project.create',
       adapter(

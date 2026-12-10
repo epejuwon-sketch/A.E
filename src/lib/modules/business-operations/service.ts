@@ -15,6 +15,7 @@ import {
   type WaterflowTopic,
 } from '@/lib/modules/waterflow/events';
 import { waterflow, type WaterflowBus } from '@/lib/modules/waterflow/bus';
+import type { JobService } from '@/lib/modules/jobs';
 import {
   AuthorizationError,
   ConflictError,
@@ -36,11 +37,26 @@ import {
   projectStatusFor,
 } from './catalog';
 import { getBusinessOperationsRepository, type BusinessOperationsRepository } from './repository';
+import {
+  buildCashFlow,
+  buildForecast,
+  buildRevenueIntelligence,
+  csv,
+  day,
+  effectiveInvoiceStatus,
+  inPeriod,
+  invoiceHash,
+  periodFor,
+  recurringSummary,
+  sha256,
+  thresholdFor,
+} from './finance';
 import type {
   ApprovalEntityType,
   ApprovalReferenceRecord,
   BudgetSummary,
   BusinessBudgetRecord,
+  BusinessBudgetRevisionRecord,
   BusinessDepartmentRecord,
   BusinessOperationsOverview,
   BusinessOperationsStatus,
@@ -54,15 +70,18 @@ import type {
   CreateCandidateInput,
   CreateContactInput,
   CreateDepartmentInput,
+  CreateCreditNoteInput,
   CreateFinancialEntryInput,
   CreateHiringPlanInput,
   CreateInteractionInput,
   CreateKpiInput,
   CreateOnboardingInput,
   CreateOperationalReportInput,
+  CreateInvoiceInput,
   CreateOrganisationInput,
   CreatePerformanceReviewInput,
   CreateProjectInput,
+  CreateRecurringCostInput,
   CreateResponsibilityInput,
   CreateRoleInput,
   CreateSalesOpportunityInput,
@@ -74,11 +93,25 @@ import type {
   CreateWorkflowInput,
   CrmContactRecord,
   CrmInteractionRecord,
+  FinanceCashFlowReport,
+  FinanceCreditNoteRecord,
+  FinanceForecastRecord,
+  FinanceInvoiceRecord,
+  FinanceOverview,
+  FinancePeriodQuery,
+  FinanceRecurringCostRecord,
+  FinanceRecurringCostSummary,
+  FinanceReportKind,
+  FinanceReportRecord,
+  FinanceRevenueIntelligence,
+  FinancialEntryRecord,
   KpiDefinitionRecord,
   KpiResult,
   OperationalReportRecord,
   OperationPermission,
   ProjectView,
+  RecordInvoicePaymentInput,
+  ReviseBudgetInput,
   SalesOpportunityRecord,
   SupportTicketRecord,
   UpdateCandidateInput,
@@ -98,6 +131,7 @@ export interface BusinessOperationsServiceOptions {
   planningRepository?: PlanRepository;
   planning?: ReturnType<typeof getPlanningService>;
   bus?: WaterflowBus;
+  jobs?: Pick<JobService, 'listSchedules' | 'createSchedule'>;
   now?: () => Date;
 }
 
@@ -228,12 +262,117 @@ export interface BusinessOperationsService {
     organisationId: string,
     input: CreateBudgetInput,
   ): Promise<BusinessBudgetRecord>;
+  getBudget(ownerId: string, budgetId: string): Promise<BusinessBudgetRecord | null>;
   createFinancialEntry(
     ownerId: string,
     organisationId: string,
     input: CreateFinancialEntryInput,
   ): Promise<Awaited<ReturnType<BusinessOperationsRepository['createFinancialEntry']>>>;
+  verifyFinancialEntry(
+    ownerId: string,
+    entryId: string,
+    evidenceRef: string,
+  ): Promise<FinancialEntryRecord>;
   budgetSummary(ownerId: string, budgetId: string): Promise<BudgetSummary>;
+  financeOverview(
+    ownerId: string,
+    organisationId: string,
+    query?: Partial<FinancePeriodQuery>,
+  ): Promise<FinanceOverview>;
+  createInvoice(
+    ownerId: string,
+    organisationId: string,
+    input: CreateInvoiceInput,
+  ): Promise<FinanceInvoiceRecord>;
+  recordInvoicePayment(
+    ownerId: string,
+    invoiceId: string,
+    input: RecordInvoicePaymentInput,
+  ): Promise<FinanceInvoiceRecord>;
+  createCreditNote(
+    ownerId: string,
+    invoiceId: string,
+    input: CreateCreditNoteInput,
+  ): Promise<FinanceCreditNoteRecord>;
+  getInvoice(ownerId: string, invoiceId: string): Promise<FinanceInvoiceRecord | null>;
+  getCreditNote(ownerId: string, creditNoteId: string): Promise<FinanceCreditNoteRecord | null>;
+  getBudgetRevision(
+    ownerId: string,
+    revisionId: string,
+  ): Promise<BusinessBudgetRevisionRecord | null>;
+  getFinancialEntry(ownerId: string, entryId: string): Promise<FinancialEntryRecord | null>;
+  authoriseInvoiceDispatch(
+    ownerId: string,
+    input: { invoiceId: string; version: number; payloadHash: string; recipient: string },
+    executionId: string,
+  ): Promise<FinanceInvoiceRecord>;
+  applyCreditNote(
+    ownerId: string,
+    creditNoteId: string,
+    version: number,
+    payloadHash: string,
+    executionId: string,
+  ): Promise<FinanceCreditNoteRecord>;
+  createRecurringCost(
+    ownerId: string,
+    organisationId: string,
+    input: CreateRecurringCostInput,
+  ): Promise<FinanceRecurringCostRecord>;
+  getRecurringCost(
+    ownerId: string,
+    recurringCostId: string,
+  ): Promise<FinanceRecurringCostRecord | null>;
+  scheduleRecurringCostReminder(
+    ownerId: string,
+    recurringCostId: string,
+  ): Promise<{ scheduleId: string }>;
+  setRecurringCostStatus(
+    ownerId: string,
+    recurringCostId: string,
+    status: FinanceRecurringCostRecord['status'],
+  ): Promise<FinanceRecurringCostRecord>;
+  matchRecurringCost(
+    ownerId: string,
+    recurringCostId: string,
+    entryId: string,
+  ): Promise<FinanceRecurringCostSummary>;
+  proposeBudgetRevision(
+    ownerId: string,
+    budgetId: string,
+    input: ReviseBudgetInput,
+  ): Promise<BusinessBudgetRevisionRecord>;
+  applyBudgetRevision(
+    ownerId: string,
+    revisionId: string,
+    version: number,
+    payloadHash: string,
+    executionId: string,
+  ): Promise<BusinessBudgetRevisionRecord>;
+  cashFlow(
+    ownerId: string,
+    organisationId: string,
+    query: FinancePeriodQuery,
+  ): Promise<FinanceCashFlowReport>;
+  revenueIntelligence(
+    ownerId: string,
+    organisationId: string,
+    query: FinancePeriodQuery,
+  ): Promise<FinanceRevenueIntelligence>;
+  generateForecast(
+    ownerId: string,
+    organisationId: string,
+    horizonMonths: number,
+  ): Promise<FinanceForecastRecord>;
+  generateFinanceReport(
+    ownerId: string,
+    organisationId: string,
+    kind: FinanceReportKind,
+    query: FinancePeriodQuery,
+  ): Promise<FinanceReportRecord>;
+  exportFinanceReportCsv(
+    ownerId: string,
+    reportId: string,
+  ): Promise<{ filename: string; csv: string; hash: string }>;
   createSupportTicket(
     ownerId: string,
     organisationId: string,
@@ -322,7 +461,6 @@ function unique(values: string[] | undefined): string[] {
 function currency(value: string | undefined, fallback = 'NGN'): string {
   return (value ?? fallback).trim().toUpperCase().slice(0, 10) || fallback;
 }
-
 export function createBusinessOperationsService(
   options: BusinessOperationsServiceOptions = {},
 ): BusinessOperationsService {
@@ -331,6 +469,7 @@ export function createBusinessOperationsService(
   const planning = options.planning ?? getPlanningService();
   const now = options.now ?? (() => new Date());
   const bus: WaterflowBus = options.bus ?? waterflow;
+  const jobs = options.jobs;
 
   function iso(): string {
     return now().toISOString();
@@ -1454,11 +1593,19 @@ export function createBusinessOperationsService(
       else await assertOrganisationPermission(ownerId, organisationId, 'finance.write');
       if (input.lines.length === 0) throw new ValidationError('Add at least one budget line.');
       const at = iso();
+      const scope = input.scope ?? (input.departmentId ? 'department' : 'organisation');
+      if (scope === 'project' && !input.projectId)
+        throw new ValidationError('A project budget requires a project.');
+      if (scope === 'campaign' && !input.campaignId)
+        throw new ValidationError('A campaign budget requires a campaign.');
       const budget = await repository.createBudget(ownerId, {
         id: randomUUID(),
         ownerId,
         organisationId,
         departmentId: input.departmentId ?? null,
+        projectId: input.projectId ?? null,
+        campaignId: input.campaignId ?? null,
+        scope,
         name: required(input.name, 'Budget name', 200),
         periodStart: required(input.periodStart, 'Budget period start', 40),
         periodEnd: required(input.periodEnd, 'Budget period end', 40),
@@ -1469,6 +1616,10 @@ export function createBusinessOperationsService(
         })),
         status: 'draft',
         approvalRequired: input.approvalRequired !== false,
+        thresholdPercent: Math.min(100, Math.max(1, Math.round(input.thresholdPercent ?? 80))),
+        version: 1,
+        approvedAt: null,
+        approvedBy: null,
         createdAt: at,
         updatedAt: at,
       });
@@ -1492,6 +1643,58 @@ export function createBusinessOperationsService(
         if (!budget || budget.organisationId !== organisationId)
           throw new ValidationError('The budget is not available in this organisation.');
       }
+      if (input.idempotencyKey) {
+        const existing = await repository.findFinancialEntryByIdempotency(
+          ownerId,
+          organisationId,
+          input.idempotencyKey,
+        );
+        if (existing) return existing;
+      }
+      const organisation = await organisationOrThrow(ownerId, organisationId);
+      if (input.customerId) {
+        const customer = await repository.getContact(ownerId, input.customerId);
+        if (!customer || customer.organisationId !== organisationId)
+          throw new ValidationError('The customer is not available in this organisation.');
+      }
+      if (input.reversesEntryId) {
+        const reversed = await repository.getFinancialEntry(ownerId, input.reversesEntryId);
+        if (!reversed || reversed.organisationId !== organisationId)
+          throw new ValidationError('The reversed entry is not available in this organisation.');
+      }
+      const entryCurrency = currency(input.currency, organisation.currency);
+      const exchangeRate =
+        input.exchangeRate === undefined || input.exchangeRate === null
+          ? entryCurrency === organisation.currency
+            ? 1
+            : null
+          : input.exchangeRate;
+      if (exchangeRate === null || !Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+        throw new ValidationError(
+          'A positive exchange rate is required when the entry currency differs from the organisation currency.',
+        );
+      }
+      if (entryCurrency !== organisation.currency && !clean(input.exchangeRateSource, 500)) {
+        throw new ValidationError(
+          'An exchange-rate source is required for foreign-currency entries.',
+        );
+      }
+      const entryType =
+        input.entryType ?? (input.kind === 'revenue' ? 'income' : 'operating_expense');
+      if (input.kind === 'revenue' && !['income', 'adjustment'].includes(entryType))
+        throw new ValidationError('Revenue entries must use the income or adjustment type.');
+      if (input.kind === 'expense' && entryType === 'income')
+        throw new ValidationError('Expense entries cannot use the income type.');
+      const provenance = input.provenance ?? 'manual';
+      if (
+        provenance !== 'manual' &&
+        !clean(input.sourceRef, 1_000) &&
+        !clean(input.evidenceRef, 1_000)
+      ) {
+        throw new ValidationError(
+          'Imported or calculated entries require a source or evidence reference.',
+        );
+      }
       const at = iso();
       const entry = await repository.createFinancialEntry(ownerId, {
         id: randomUUID(),
@@ -1500,27 +1703,77 @@ export function createBusinessOperationsService(
         departmentId: input.departmentId ?? null,
         budgetId: input.budgetId ?? null,
         kind: input.kind,
+        entryType,
+        provenance,
         category: required(input.category, 'Category', 200),
+        vendor: clean(input.vendor, 200) || null,
+        customerId: input.customerId ?? null,
+        campaignId: input.campaignId ?? null,
+        costCentre: clean(input.costCentre, 200) || null,
         amountMinor: input.amountMinor,
-        currency: currency(input.currency),
+        baseAmountMinor: Math.round(input.amountMinor * exchangeRate),
+        currency: entryCurrency,
+        exchangeRate,
+        exchangeRateSource: clean(input.exchangeRateSource, 500) || null,
         occurredOn: required(input.occurredOn, 'Occurred date', 40),
+        dueOn: clean(input.dueOn, 40) || null,
+        settledOn: clean(input.settledOn, 40) || null,
         description: clean(input.description, 2_000),
-        source: 'manual',
+        evidenceRef: clean(input.evidenceRef, 1_000) || null,
+        sourceRef: clean(input.sourceRef, 1_000) || null,
+        source: provenance === 'manual' ? 'manual' : 'connected',
         verification: 'unverified',
+        reversesEntryId: input.reversesEntryId ?? null,
+        idempotencyKey: clean(input.idempotencyKey, 200) || null,
+        createdBy: ownerId,
+        updatedBy: ownerId,
         createdAt: at,
         updatedAt: at,
       });
-      publish(WATERFLOW_TOPICS.operationsFinancialEntryCreated, {
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        entityType: 'financial_entry',
+        entityId: entry.id,
+        action: 'finance.transaction.recorded',
+        detail: {
+          kind: entry.kind,
+          entryType: entry.entryType,
+          provenance: entry.provenance,
+          amountMinor: entry.amountMinor,
+          currency: entry.currency,
+          baseAmountMinor: entry.baseAmountMinor,
+        },
+        createdBy: ownerId,
+        createdAt: at,
+      });
+      publish(WATERFLOW_TOPICS.financeTransactionRecorded, {
         organisationId,
         entryId: entry.id,
         kind: entry.kind,
-        source: entry.source,
+        provenance: entry.provenance,
       });
+      if (entry.budgetId) {
+        const summary = await this.budgetSummary(ownerId, entry.budgetId);
+        const threshold = thresholdFor(summary);
+        if (threshold.state !== 'ok') {
+          publish(WATERFLOW_TOPICS.financeBudgetThresholdReached, {
+            organisationId,
+            budgetId: entry.budgetId,
+            state: threshold.state,
+            percentUsed: threshold.percentUsed,
+            plannedMinor: summary.plannedMinor,
+            actualExpenseMinor: summary.actualExpenseMinor,
+          });
+        }
+      }
       return entry;
     },
     async budgetSummary(ownerId, budgetId) {
       const budget = await repository.getBudget(ownerId, budgetId);
       if (!budget) throw new NotFoundError('Budget not found.');
+      await assertOrganisationPermission(ownerId, budget.organisationId, 'finance.read');
       const entries = (
         await repository.listFinancialEntries(ownerId, budget.organisationId)
       ).filter((entry) => entry.budgetId === budget.id);
@@ -1550,6 +1803,1112 @@ export function createBusinessOperationsService(
         varianceMinor: plannedMinor - actualExpenseMinor,
         byCategory,
         entryCount: entries.length,
+      };
+    },
+
+    async getBudget(ownerId, budgetId) {
+      return repository.getBudget(ownerId, budgetId);
+    },
+    async getInvoice(ownerId, invoiceId) {
+      return repository.getInvoice(ownerId, invoiceId);
+    },
+    async getCreditNote(ownerId, creditNoteId) {
+      return repository.getCreditNote(ownerId, creditNoteId);
+    },
+    async getBudgetRevision(ownerId, revisionId) {
+      return repository.getBudgetRevision(ownerId, revisionId);
+    },
+    async getFinancialEntry(ownerId, entryId) {
+      return repository.getFinancialEntry(ownerId, entryId);
+    },
+    async verifyFinancialEntry(ownerId, entryId, evidenceRef) {
+      const entry = await repository.getFinancialEntry(ownerId, entryId);
+      if (!entry) throw new NotFoundError('Financial entry not found.');
+      await assertOrganisationPermission(ownerId, entry.organisationId, 'finance.write');
+      const evidence = required(evidenceRef, 'Evidence reference', 1_000);
+      const updated = await repository.updateFinancialEntryVerification(
+        ownerId,
+        entryId,
+        'verified',
+        'verified',
+        ownerId,
+      );
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: entry.organisationId,
+        entityType: 'financial_entry',
+        entityId: entry.id,
+        action: 'finance.transaction.verified',
+        detail: { evidenceRef: evidence, previousVerification: entry.verification },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      publish(WATERFLOW_TOPICS.financeTransactionVerified, {
+        organisationId: entry.organisationId,
+        entryId: entry.id,
+        evidenceRef: evidence,
+      });
+      return updated ?? entry;
+    },
+
+    async financeOverview(ownerId, organisationId, query = {}) {
+      const organisation = await organisationOrThrow(ownerId, organisationId);
+      await assertOrganisationPermission(ownerId, organisationId, 'finance.read');
+      const period = periodFor(query, iso());
+      const [
+        entries,
+        invoicesRaw,
+        creditNotes,
+        recurringCosts,
+        budgets,
+        budgetRevisions,
+        forecasts,
+        reports,
+        audit,
+      ] = await Promise.all([
+        repository.listFinancialEntries(ownerId, organisationId),
+        repository.listInvoices(ownerId, organisationId),
+        repository.listCreditNotes(ownerId, organisationId),
+        repository.listRecurringCosts(ownerId, organisationId),
+        repository.listBudgets(ownerId, organisationId),
+        repository.listBudgetRevisions(ownerId, organisationId),
+        repository.listFinanceForecasts(ownerId, organisationId),
+        repository.listReports(ownerId, organisationId),
+        repository.listFinanceAudit(ownerId, organisationId),
+      ]);
+      const invoices = await Promise.all(
+        invoicesRaw.map(async (invoice) => {
+          const status = effectiveInvoiceStatus(invoice, iso());
+          if (status === invoice.status) return invoice;
+          const updated = await repository.updateInvoice(ownerId, invoice.id, { status });
+          if (status === 'overdue')
+            publish(WATERFLOW_TOPICS.financeInvoiceOverdue, {
+              organisationId,
+              invoiceId: invoice.id,
+              dueOn: invoice.dueOn,
+              balanceMinor: invoice.balanceMinor,
+            });
+          return updated ?? invoice;
+        }),
+      );
+      const recurring = await Promise.all(
+        recurringCosts.map(async (cost) => {
+          const entry = cost.lastMatchedEntryId
+            ? await repository.getFinancialEntry(ownerId, cost.lastMatchedEntryId)
+            : null;
+          return recurringSummary(cost, entry, iso());
+        }),
+      );
+      const budgetSummaries = await Promise.all(
+        budgets.map(async (budget) => {
+          const summary = await this.budgetSummary(ownerId, budget.id);
+          return { ...summary, threshold: thresholdFor(summary) };
+        }),
+      );
+      const financeReports = reports
+        .filter((report) => report.reportType === 'finance')
+        .map((report) => ({
+          ...report,
+          kind: (report.data.kind ?? 'profit_and_loss') as FinanceReportRecord['kind'],
+          rows: Array.isArray(report.data.rows)
+            ? (report.data.rows as Array<Record<string, string | number | null>>)
+            : [],
+          limitations: Array.isArray(report.data.limitations)
+            ? (report.data.limitations as string[])
+            : [],
+          csvHash: typeof report.data.csvHash === 'string' ? report.data.csvHash : '',
+        }));
+      const cashFlow = buildCashFlow({
+        organisation,
+        query: period,
+        entries,
+        invoices,
+        recurringCosts,
+        nowIso: iso(),
+      });
+      const revenue = buildRevenueIntelligence({
+        organisation,
+        query: period,
+        entries,
+        invoices,
+        contacts: await repository.listContacts(ownerId, organisationId),
+        recurringCosts,
+        nowIso: iso(),
+      });
+      return {
+        organisationId,
+        currency: organisation.currency,
+        generatedAt: iso(),
+        entries,
+        invoices,
+        creditNotes,
+        recurringCosts: recurring,
+        budgets: budgetSummaries,
+        budgetRevisions,
+        cashFlow,
+        revenue,
+        forecasts,
+        reports: financeReports,
+        audit,
+        limitations: [
+          ...cashFlow.limitations,
+          ...revenue.limitations,
+          'Financial records are owner-scoped. A E does not connect to bank accounts or initiate payments.',
+        ],
+      } satisfies FinanceOverview;
+    },
+
+    async createInvoice(ownerId, organisationId, input) {
+      const organisation = await organisationOrThrow(ownerId, organisationId);
+      await assertOrganisationPermission(ownerId, organisationId, 'finance.write');
+      if (input.idempotencyKey) {
+        const existing = await repository.findInvoiceByIdempotency(
+          ownerId,
+          organisationId,
+          input.idempotencyKey,
+        );
+        if (existing) return existing;
+      }
+      if (input.customerId) {
+        const customer = await repository.getContact(ownerId, input.customerId);
+        if (!customer || customer.organisationId !== organisationId)
+          throw new ValidationError('The customer is not available in this organisation.');
+      }
+      if (input.campaignId) {
+        const { getGrowthOperationsService } = await import('@/lib/modules/growth-operations');
+        const campaign = await getGrowthOperationsService().getCampaign(ownerId, input.campaignId);
+        if (!campaign || campaign.organisationId !== organisationId)
+          throw new ValidationError('The campaign is not available in this organisation.');
+      }
+      if (input.lines.length === 0 || input.lines.length > 100)
+        throw new ValidationError('An invoice requires between 1 and 100 lines.');
+      const documentType = input.documentType ?? 'invoice';
+      const issueOn = required(input.issueOn, 'Issue date', 40);
+      const dueOn = required(input.dueOn, 'Due date', 40);
+      if (day(dueOn) < day(issueOn))
+        throw new ValidationError('The due date must not be before the issue date.');
+      const invoiceCurrency = currency(input.currency, organisation.currency);
+      const lines = input.lines.map((line, index) => {
+        const quantity = Math.round(line.quantity);
+        if (!Number.isInteger(quantity) || quantity <= 0)
+          throw new ValidationError('Invoice quantities must be positive whole numbers.');
+        const unitAmountMinor = Math.round(line.unitAmountMinor);
+        if (!Number.isInteger(unitAmountMinor) || unitAmountMinor < 0)
+          throw new ValidationError('Invoice unit amounts must be non-negative minor units.');
+        const taxRateBps = Math.round(line.taxRateBps ?? 0);
+        if (!Number.isInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10_000)
+          throw new ValidationError('Tax rates must be between 0 and 10000 basis points.');
+        const subtotalMinor = quantity * unitAmountMinor;
+        const taxMinor = Math.round((subtotalMinor * taxRateBps) / 10_000);
+        return {
+          id: randomUUID(),
+          invoiceId: '',
+          description: required(line.description, 'Invoice line description', 500),
+          quantity,
+          unitAmountMinor,
+          taxRateBps,
+          subtotalMinor,
+          taxMinor,
+          totalMinor: subtotalMinor + taxMinor,
+          sortOrder: index,
+        };
+      });
+      const subtotalMinor = lines.reduce((sum, line) => sum + line.subtotalMinor, 0);
+      const taxMinor = lines.reduce((sum, line) => sum + line.taxMinor, 0);
+      const totalMinor = subtotalMinor + taxMinor;
+      if (totalMinor <= 0)
+        throw new ValidationError('The invoice total must be greater than zero.');
+      const number = `${documentType === 'quote' ? 'QUO' : 'INV'}-${day(issueOn).replace(/-/g, '')}-${randomUUID().slice(0, 6).toUpperCase()}`;
+      const at = iso();
+      const payloadHash = invoiceHash({
+        documentType,
+        number,
+        issueOn,
+        dueOn,
+        currency: invoiceCurrency,
+        totalMinor,
+        recipient: clean(input.recipient, 320) || null,
+        lines,
+      });
+      const invoice = await repository.createInvoice(
+        ownerId,
+        {
+          id: randomUUID(),
+          ownerId,
+          organisationId,
+          customerId: input.customerId ?? null,
+          campaignId: input.campaignId ?? null,
+          documentType,
+          number,
+          status: 'draft',
+          issueOn,
+          dueOn,
+          currency: invoiceCurrency,
+          subtotalMinor,
+          taxMinor,
+          totalMinor,
+          paidMinor: 0,
+          creditedMinor: 0,
+          balanceMinor: totalMinor,
+          notes: clean(input.notes, 4_000),
+          paymentTerms: clean(input.paymentTerms, 1_000),
+          recipient: clean(input.recipient, 320) || null,
+          version: 1,
+          payloadHash,
+          approvedExecutionId: null,
+          approvedAt: null,
+          sentAt: null,
+          voidedAt: null,
+          idempotencyKey: clean(input.idempotencyKey, 200) || null,
+          createdBy: ownerId,
+          createdAt: at,
+          updatedAt: at,
+          lines: [],
+        },
+        lines,
+      );
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        entityType: 'invoice',
+        entityId: invoice.id,
+        action: 'finance.invoice.created',
+        detail: { number, documentType, totalMinor, currency: invoiceCurrency },
+        createdBy: ownerId,
+        createdAt: at,
+      });
+      publish(WATERFLOW_TOPICS.financeInvoiceCreated, {
+        organisationId,
+        invoiceId: invoice.id,
+        documentType,
+        totalMinor,
+      });
+      return invoice;
+    },
+
+    async recordInvoicePayment(ownerId, invoiceId, input) {
+      const invoice = await repository.getInvoice(ownerId, invoiceId);
+      if (!invoice) throw new NotFoundError('Invoice not found.');
+      await assertOrganisationPermission(ownerId, invoice.organisationId, 'finance.write');
+      if (invoice.documentType !== 'invoice')
+        throw new ValidationError('Quotes cannot receive payments.');
+      if (['draft', 'void', 'paid'].includes(invoice.status))
+        throw new ValidationError('This invoice cannot accept a payment in its current state.');
+      const existing = await repository.findInvoicePaymentByIdempotency(
+        ownerId,
+        invoiceId,
+        input.idempotencyKey,
+      );
+      if (existing) return invoice;
+      if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0)
+        throw new ValidationError('The payment amount must be a positive integer in minor units.');
+      if (input.amountMinor > invoice.balanceMinor)
+        throw new ValidationError('The payment exceeds the outstanding invoice balance.');
+      const paidMinor = invoice.paidMinor + input.amountMinor;
+      const balanceMinor = invoice.totalMinor - paidMinor - invoice.creditedMinor;
+      if (balanceMinor < 0)
+        throw new ValidationError('The payment would create a negative balance.');
+      const status =
+        balanceMinor === 0
+          ? 'paid'
+          : day(invoice.dueOn) < day(iso())
+            ? 'overdue'
+            : 'partially_paid';
+      const at = iso();
+      const updated = await repository.recordInvoicePayment(
+        ownerId,
+        {
+          id: randomUUID(),
+          ownerId,
+          organisationId: invoice.organisationId,
+          invoiceId,
+          amountMinor: input.amountMinor,
+          currency: invoice.currency,
+          paidOn: required(input.paidOn, 'Payment date', 40),
+          method: clean(input.method, 100) || 'manual',
+          reference: clean(input.reference, 500) || null,
+          verification: 'unverified',
+          idempotencyKey: required(input.idempotencyKey, 'Payment idempotency key', 200),
+          recordedBy: ownerId,
+          createdAt: at,
+        },
+        { paidMinor, balanceMinor, status, version: invoice.version + 1 },
+      );
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: invoice.organisationId,
+        entityType: 'invoice',
+        entityId: invoiceId,
+        action: 'finance.receivable.updated',
+        detail: { amountMinor: input.amountMinor, paidMinor, balanceMinor, status },
+        createdBy: ownerId,
+        createdAt: at,
+      });
+      publish(WATERFLOW_TOPICS.financeReceivableUpdated, {
+        organisationId: invoice.organisationId,
+        invoiceId,
+        amountMinor: input.amountMinor,
+        balanceMinor,
+        status,
+      });
+      return updated ?? invoice;
+    },
+
+    async createCreditNote(ownerId, invoiceId, input) {
+      const invoice = await repository.getInvoice(ownerId, invoiceId);
+      if (!invoice) throw new NotFoundError('Invoice not found.');
+      await assertOrganisationPermission(ownerId, invoice.organisationId, 'finance.write');
+      if (invoice.documentType !== 'invoice')
+        throw new ValidationError('Credit notes apply only to invoices.');
+      if (['draft', 'void', 'paid'].includes(invoice.status))
+        throw new ValidationError(
+          'This invoice cannot receive a credit note in its current state.',
+        );
+      if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0)
+        throw new ValidationError('The credit amount must be a positive integer in minor units.');
+      if (input.amountMinor > invoice.balanceMinor)
+        throw new ValidationError('The credit note exceeds the outstanding invoice balance.');
+      const reason = required(input.reason, 'Credit note reason', 1_000);
+      const at = iso();
+      const number = `CN-${day(at).replace(/-/g, '')}-${randomUUID().slice(0, 6).toUpperCase()}`;
+      const note = await repository.createCreditNote(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: invoice.organisationId,
+        invoiceId,
+        number,
+        amountMinor: input.amountMinor,
+        currency: invoice.currency,
+        reason,
+        status: 'draft',
+        version: 1,
+        payloadHash: sha256({ invoiceId, amountMinor: input.amountMinor, reason }),
+        approvedExecutionId: null,
+        appliedAt: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: invoice.organisationId,
+        entityType: 'credit_note',
+        entityId: note.id,
+        action: 'finance.credit_note.created',
+        detail: { invoiceId, amountMinor: input.amountMinor, reason },
+        createdBy: ownerId,
+        createdAt: at,
+      });
+      return note;
+    },
+
+    async authoriseInvoiceDispatch(ownerId, input, executionId) {
+      const invoice = await repository.getInvoice(ownerId, input.invoiceId);
+      if (!invoice) throw new NotFoundError('Invoice not found.');
+      await assertOrganisationPermission(ownerId, invoice.organisationId, 'finance.write');
+      if (invoice.documentType !== 'invoice')
+        throw new ValidationError('Only invoices can be approved for dispatch.');
+      if (!['draft', 'approved_for_dispatch'].includes(invoice.status))
+        throw new ValidationError(
+          'This invoice cannot be approved for dispatch in its current state.',
+        );
+      if (!invoice.recipient)
+        throw new ValidationError('The invoice must have a recipient before dispatch approval.');
+      if (invoice.recipient !== input.recipient)
+        throw new ConflictError('The invoice recipient changed after approval was requested.');
+      if (invoice.version !== input.version)
+        throw new ConflictError('The invoice version changed after approval was requested.');
+      if (invoice.payloadHash !== input.payloadHash)
+        throw new ConflictError('The invoice payload changed after approval was requested.');
+      const updated = await repository.updateInvoice(ownerId, invoice.id, {
+        status: 'approved_for_dispatch',
+        approvedExecutionId: executionId,
+        approvedAt: iso(),
+        version: invoice.version + 1,
+      });
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: invoice.organisationId,
+        entityType: 'invoice',
+        entityId: invoice.id,
+        action: 'finance.invoice.dispatch_approved',
+        detail: {
+          executionId,
+          recipient: input.recipient,
+          version: input.version,
+          payloadHash: input.payloadHash,
+          sent: false,
+        },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      publish(WATERFLOW_TOPICS.financeInvoiceDispatchApproved, {
+        organisationId: invoice.organisationId,
+        invoiceId: invoice.id,
+        executionId,
+        sent: false,
+      });
+      return updated ?? invoice;
+    },
+
+    async applyCreditNote(ownerId, creditNoteId, version, payloadHash, executionId) {
+      const note = await repository.getCreditNote(ownerId, creditNoteId);
+      if (!note) throw new NotFoundError('Credit note not found.');
+      await assertOrganisationPermission(ownerId, note.organisationId, 'finance.write');
+      if (note.status !== 'draft')
+        throw new ValidationError('Only a draft credit note can be applied.');
+      if (note.version !== version)
+        throw new ConflictError('The credit note version changed after approval was requested.');
+      if (note.payloadHash !== payloadHash)
+        throw new ConflictError('The credit note payload changed after approval was requested.');
+      const invoice = await repository.getInvoice(ownerId, note.invoiceId);
+      if (!invoice) throw new NotFoundError('Invoice not found.');
+      if (note.amountMinor > invoice.balanceMinor)
+        throw new ValidationError('The credit note exceeds the outstanding invoice balance.');
+      const creditedMinor = invoice.creditedMinor + note.amountMinor;
+      const balanceMinor = invoice.totalMinor - invoice.paidMinor - creditedMinor;
+      if (balanceMinor < 0)
+        throw new ValidationError('The credit note would create a negative balance.');
+      const status =
+        balanceMinor === 0
+          ? 'paid'
+          : day(invoice.dueOn) < day(iso())
+            ? 'overdue'
+            : 'partially_paid';
+      const applied = await repository.applyCreditNote(ownerId, creditNoteId, executionId, {
+        creditedMinor,
+        balanceMinor,
+        status,
+        version: invoice.version + 1,
+      });
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: note.organisationId,
+        entityType: 'credit_note',
+        entityId: note.id,
+        action: 'finance.credit_note.applied',
+        detail: { invoiceId: note.invoiceId, amountMinor: note.amountMinor, executionId },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      publish(WATERFLOW_TOPICS.financeReceivableUpdated, {
+        organisationId: note.organisationId,
+        invoiceId: note.invoiceId,
+        creditNoteId: note.id,
+        balanceMinor,
+        status,
+      });
+      return applied ?? note;
+    },
+
+    async createRecurringCost(ownerId, organisationId, input) {
+      const organisation = await organisationOrThrow(ownerId, organisationId);
+      await assertOrganisationPermission(ownerId, organisationId, 'finance.write');
+      if (input.departmentId) {
+        const department = await assertDepartmentPermission(
+          ownerId,
+          input.departmentId,
+          'finance.write',
+        );
+        if (department && department.organisationId !== organisationId)
+          throw new ValidationError('The department is not available in this organisation.');
+      }
+      if (input.budgetId) {
+        const budget = await repository.getBudget(ownerId, input.budgetId);
+        if (!budget || budget.organisationId !== organisationId)
+          throw new ValidationError('The budget is not available in this organisation.');
+      }
+      if (!Number.isInteger(input.expectedAmountMinor) || input.expectedAmountMinor <= 0)
+        throw new ValidationError('The expected amount must be a positive integer in minor units.');
+      const at = iso();
+      const cost = await repository.createRecurringCost(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        departmentId: input.departmentId ?? null,
+        budgetId: input.budgetId ?? null,
+        vendor: required(input.vendor, 'Vendor', 200),
+        category: required(input.category, 'Category', 200),
+        costCentre: clean(input.costCentre, 200) || null,
+        description: clean(input.description, 2_000),
+        expectedAmountMinor: input.expectedAmountMinor,
+        currency: currency(input.currency, organisation.currency),
+        frequency: input.frequency,
+        nextDueOn: required(input.nextDueOn, 'Next due date', 40),
+        status: 'active',
+        scheduleId: null,
+        lastMatchedEntryId: null,
+        lastMatchedOn: null,
+        version: 1,
+        createdAt: at,
+        updatedAt: at,
+      });
+      try {
+        await this.scheduleRecurringCostReminder(ownerId, cost.id);
+      } catch {
+        // A reminder failure must not hide the recorded recurring cost.
+      }
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        entityType: 'recurring_cost',
+        entityId: cost.id,
+        action: 'finance.recurring_cost.created',
+        detail: {
+          expectedAmountMinor: cost.expectedAmountMinor,
+          frequency: cost.frequency,
+          nextDueOn: cost.nextDueOn,
+          paymentInitiated: false,
+        },
+        createdBy: ownerId,
+        createdAt: at,
+      });
+      publish(WATERFLOW_TOPICS.financeRecurringCostCreated, {
+        organisationId,
+        recurringCostId: cost.id,
+        nextDueOn: cost.nextDueOn,
+        paymentInitiated: false,
+      });
+      return cost;
+    },
+
+    async getRecurringCost(ownerId, recurringCostId) {
+      return repository.getRecurringCost(ownerId, recurringCostId);
+    },
+    async scheduleRecurringCostReminder(ownerId, recurringCostId) {
+      const cost = await repository.getRecurringCost(ownerId, recurringCostId);
+      if (!cost) throw new NotFoundError('Recurring cost not found.');
+      await assertOrganisationPermission(ownerId, cost.organisationId, 'finance.write');
+      const scheduler = jobs ?? (await import('@/lib/modules/jobs')).getJobService();
+      const existing = (await scheduler.listSchedules(ownerId)).find(
+        (schedule) =>
+          schedule.jobType === 'finance.recurring_cost.due' &&
+          schedule.payload.recurringCostId === cost.id &&
+          schedule.status === 'active',
+      );
+      if (existing) return { scheduleId: existing.id };
+      const scheduleKind =
+        cost.frequency === 'weekly'
+          ? 'weekly'
+          : cost.frequency === 'monthly'
+            ? 'monthly'
+            : 'interval';
+      const intervalMinutes =
+        cost.frequency === 'quarterly'
+          ? 90 * 24 * 60
+          : cost.frequency === 'annual'
+            ? 365 * 24 * 60
+            : null;
+      const schedule = await scheduler.createSchedule(ownerId, {
+        jobType: 'finance.recurring_cost.due',
+        title: `Recurring cost due: ${cost.vendor}`,
+        description: 'Reminder only. A E does not initiate payments.',
+        payload: { recurringCostId: cost.id },
+        scheduleKind,
+        intervalMinutes,
+        timeOfDay: '09:00',
+        timezone: 'UTC',
+        startAt: `${cost.nextDueOn.slice(0, 10)}T09:00:00.000Z`,
+        missedPolicy: 'skip',
+        priority: 5,
+        notifyOn: 'always',
+      });
+      await repository.updateRecurringCost(ownerId, cost.id, { scheduleId: schedule.id });
+      return { scheduleId: schedule.id };
+    },
+    async setRecurringCostStatus(ownerId, recurringCostId, status) {
+      const cost = await repository.getRecurringCost(ownerId, recurringCostId);
+      if (!cost) throw new NotFoundError('Recurring cost not found.');
+      await assertOrganisationPermission(ownerId, cost.organisationId, 'finance.write');
+      if (cost.status === 'cancelled' && status !== 'cancelled')
+        throw new ValidationError('A cancelled recurring cost cannot be reactivated.');
+      const updated = await repository.updateRecurringCost(ownerId, recurringCostId, {
+        status,
+        version: cost.version + 1,
+      });
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: cost.organisationId,
+        entityType: 'recurring_cost',
+        entityId: cost.id,
+        action: 'finance.recurring_cost.status_changed',
+        detail: { previousStatus: cost.status, status, paymentInitiated: false },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      return updated ?? cost;
+    },
+
+    async matchRecurringCost(ownerId, recurringCostId, entryId) {
+      const cost = await repository.getRecurringCost(ownerId, recurringCostId);
+      if (!cost) throw new NotFoundError('Recurring cost not found.');
+      await assertOrganisationPermission(ownerId, cost.organisationId, 'finance.write');
+      const entry = await repository.getFinancialEntry(ownerId, entryId);
+      if (!entry || entry.organisationId !== cost.organisationId)
+        throw new ValidationError('The financial entry is not available in this organisation.');
+      if (entry.kind !== 'expense')
+        throw new ValidationError('Only a recorded expense can match a recurring cost.');
+      if (entry.currency !== cost.currency)
+        throw new ValidationError('The entry currency does not match the recurring cost currency.');
+      if (cost.lastMatchedEntryId === entry.id) return recurringSummary(cost, entry, iso());
+      const updated = await repository.matchRecurringCost(
+        ownerId,
+        recurringCostId,
+        entryId,
+        entry.occurredOn,
+      );
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: cost.organisationId,
+        entityType: 'recurring_cost',
+        entityId: cost.id,
+        action: 'finance.recurring_cost.matched',
+        detail: {
+          entryId,
+          expectedAmountMinor: cost.expectedAmountMinor,
+          actualAmountMinor: entry.baseAmountMinor,
+        },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      return recurringSummary(updated ?? cost, entry, iso());
+    },
+
+    async proposeBudgetRevision(ownerId, budgetId, input) {
+      const budget = await repository.getBudget(ownerId, budgetId);
+      if (!budget) throw new NotFoundError('Budget not found.');
+      await assertOrganisationPermission(ownerId, budget.organisationId, 'finance.write');
+      if (input.lines.length === 0) throw new ValidationError('Add at least one budget line.');
+      const proposedLines = input.lines.map((line) => ({
+        category: required(line.category, 'Budget category', 200),
+        plannedMinor: Math.max(0, Math.round(line.plannedMinor)),
+      }));
+      const thresholdPercent = Math.min(
+        100,
+        Math.max(1, Math.round(input.thresholdPercent ?? budget.thresholdPercent)),
+      );
+      const at = iso();
+      const revision = await repository.createBudgetRevision(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: budget.organisationId,
+        budgetId,
+        version: budget.version + 1,
+        reason: required(input.reason, 'Revision reason', 1_000),
+        previousLines: budget.lines,
+        proposedLines,
+        proposedThresholdPercent: thresholdPercent,
+        status: 'proposed',
+        payloadHash: sha256({
+          budgetId,
+          budgetVersion: budget.version,
+          proposedLines,
+          thresholdPercent,
+        }),
+        approvedExecutionId: null,
+        approvedAt: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: budget.organisationId,
+        entityType: 'budget_revision',
+        entityId: revision.id,
+        action: 'finance.budget_revision.proposed',
+        detail: { budgetId, version: revision.version, reason: revision.reason },
+        createdBy: ownerId,
+        createdAt: at,
+      });
+      return revision;
+    },
+
+    async applyBudgetRevision(ownerId, revisionId, version, payloadHash, executionId) {
+      const revision = await repository.getBudgetRevision(ownerId, revisionId);
+      if (!revision) throw new NotFoundError('Budget revision not found.');
+      await assertOrganisationPermission(ownerId, revision.organisationId, 'finance.write');
+      if (revision.status !== 'proposed')
+        throw new ValidationError('Only a proposed revision can be applied.');
+      if (revision.version !== version)
+        throw new ConflictError('The revision version changed after approval was requested.');
+      if (revision.payloadHash !== payloadHash)
+        throw new ConflictError('The revision payload changed after approval was requested.');
+      const budget = await repository.getBudget(ownerId, revision.budgetId);
+      if (!budget) throw new NotFoundError('Budget not found.');
+      if (budget.version !== revision.version - 1)
+        throw new ConflictError('The budget changed after this revision was proposed.');
+      const applied = await repository.applyBudgetRevision(ownerId, revisionId, executionId, {
+        lines: revision.proposedLines,
+        thresholdPercent: revision.proposedThresholdPercent,
+        version: revision.version,
+        approvedAt: iso(),
+        approvedBy: ownerId,
+        status: 'active',
+      });
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: revision.organisationId,
+        entityType: 'budget_revision',
+        entityId: revision.id,
+        action: 'finance.budget_revised',
+        detail: { budgetId: revision.budgetId, version: revision.version, executionId },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      publish(WATERFLOW_TOPICS.financeBudgetRevised, {
+        organisationId: revision.organisationId,
+        budgetId: revision.budgetId,
+        version: revision.version,
+        executionId,
+      });
+      return applied ?? revision;
+    },
+
+    async cashFlow(ownerId, organisationId, query) {
+      const organisation = await organisationOrThrow(ownerId, organisationId);
+      await assertOrganisationPermission(ownerId, organisationId, 'finance.read');
+      const period = periodFor(query, iso());
+      const [entries, invoices, recurringCosts] = await Promise.all([
+        repository.listFinancialEntries(ownerId, organisationId),
+        repository.listInvoices(ownerId, organisationId),
+        repository.listRecurringCosts(ownerId, organisationId),
+      ]);
+      return buildCashFlow({
+        organisation,
+        query: period,
+        entries,
+        invoices,
+        recurringCosts,
+        nowIso: iso(),
+      });
+    },
+
+    async revenueIntelligence(ownerId, organisationId, query) {
+      const organisation = await organisationOrThrow(ownerId, organisationId);
+      await assertOrganisationPermission(ownerId, organisationId, 'finance.read');
+      const period = periodFor(query, iso());
+      const [entries, invoices, contacts, recurringCosts] = await Promise.all([
+        repository.listFinancialEntries(ownerId, organisationId),
+        repository.listInvoices(ownerId, organisationId),
+        repository.listContacts(ownerId, organisationId),
+        repository.listRecurringCosts(ownerId, organisationId),
+      ]);
+      return buildRevenueIntelligence({
+        organisation,
+        query: period,
+        entries,
+        invoices,
+        contacts,
+        recurringCosts,
+        nowIso: iso(),
+      });
+    },
+
+    async generateForecast(ownerId, organisationId, horizonMonths) {
+      const organisation = await organisationOrThrow(ownerId, organisationId);
+      await assertOrganisationPermission(ownerId, organisationId, 'finance.read');
+      const horizon = Math.round(horizonMonths);
+      if (!Number.isInteger(horizon) || horizon < 1 || horizon > 24)
+        throw new ValidationError('The forecast horizon must be between 1 and 24 months.');
+      const entries = await repository.listFinancialEntries(ownerId, organisationId);
+      let forecast: FinanceForecastRecord;
+      try {
+        forecast = buildForecast({
+          ownerId,
+          organisation,
+          entries,
+          horizonMonths: horizon,
+          nowIso: iso(),
+        });
+      } catch (error) {
+        throw new ValidationError(
+          error instanceof Error ? error.message : 'The forecast could not be generated.',
+        );
+      }
+      const record = { ...forecast, id: randomUUID() };
+      await repository.createFinanceForecast(ownerId, record);
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        entityType: 'forecast',
+        entityId: record.id,
+        action: 'finance.forecast.generated',
+        detail: {
+          horizonMonths: horizon,
+          confidence: record.confidence,
+          inputEntryCount: record.inputEntryCount,
+        },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      publish(WATERFLOW_TOPICS.financeForecastGenerated, {
+        organisationId,
+        forecastId: record.id,
+        horizonMonths: horizon,
+        confidence: record.confidence,
+      });
+      return record;
+    },
+
+    async generateFinanceReport(ownerId, organisationId, kind, query) {
+      const organisation = await organisationOrThrow(ownerId, organisationId);
+      await assertOrganisationPermission(ownerId, organisationId, 'report.generate');
+      const period = periodFor(query, iso());
+      const [entries, invoices, recurringCosts, budgets, contacts] = await Promise.all([
+        repository.listFinancialEntries(ownerId, organisationId),
+        repository.listInvoices(ownerId, organisationId),
+        repository.listRecurringCosts(ownerId, organisationId),
+        repository.listBudgets(ownerId, organisationId),
+        repository.listContacts(ownerId, organisationId),
+      ]);
+      const revenue = buildRevenueIntelligence({
+        organisation,
+        query: period,
+        entries,
+        invoices,
+        contacts,
+        recurringCosts,
+        nowIso: iso(),
+      });
+      const cashFlow = buildCashFlow({
+        organisation,
+        query: period,
+        entries,
+        invoices,
+        recurringCosts,
+        nowIso: iso(),
+      });
+      const budgetSummaries = await Promise.all(
+        budgets.map((budget) => this.budgetSummary(ownerId, budget.id)),
+      );
+      let rows: Array<Record<string, string | number | null>> = [];
+      if (kind === 'profit_and_loss') {
+        rows = [
+          {
+            metric: 'Recorded revenue',
+            amountMinor: revenue.recordedRevenueMinor,
+            basis: 'Owner-recorded revenue entries',
+          },
+          {
+            metric: 'Recorded expenses',
+            amountMinor: revenue.recordedExpenseMinor,
+            basis: 'Owner-recorded expense entries',
+          },
+          {
+            metric: 'Net recorded movement',
+            amountMinor: revenue.netRecordedMinor,
+            basis: 'Revenue minus expenses',
+          },
+          {
+            metric: 'Gross margin',
+            amountMinor: revenue.grossMarginMinor,
+            basis:
+              revenue.grossMarginMinor === null
+                ? 'Unavailable: no cost-of-goods entries'
+                : 'Revenue minus recorded cost-of-goods',
+          },
+        ];
+      } else if (kind === 'revenue_expense') {
+        rows = revenue.byCategory.map((item) => ({
+          category: item.category,
+          revenueMinor: item.revenueMinor,
+          expenseMinor: item.expenseMinor,
+        }));
+      } else if (kind === 'budget_vs_actual') {
+        rows = budgetSummaries.map((summary) => ({
+          budget: summary.budget.name,
+          scope: summary.budget.scope,
+          plannedMinor: summary.plannedMinor,
+          actualExpenseMinor: summary.actualExpenseMinor,
+          varianceMinor: summary.varianceMinor,
+          thresholdState: thresholdFor(summary).state,
+        }));
+      } else if (kind === 'receivables_ageing') {
+        rows = invoices
+          .filter((invoice) => invoice.documentType === 'invoice' && invoice.balanceMinor > 0)
+          .map((invoice) => {
+            const days = Math.max(
+              0,
+              Math.round(
+                (new Date(day(iso())).getTime() - new Date(day(invoice.dueOn)).getTime()) /
+                  86_400_000,
+              ),
+            );
+            return {
+              invoice: invoice.number,
+              dueOn: invoice.dueOn,
+              balanceMinor: invoice.balanceMinor,
+              currency: invoice.currency,
+              bucket: days <= 0 ? 'current' : days <= 30 ? '1-30' : days <= 60 ? '31-60' : '61+',
+              status: effectiveInvoiceStatus(invoice, iso()),
+            };
+          });
+      } else if (kind === 'cash_flow') {
+        rows = [
+          { metric: 'Recorded inflows', amountMinor: cashFlow.recordedInflowsMinor },
+          { metric: 'Recorded outflows', amountMinor: cashFlow.recordedOutflowsMinor },
+          { metric: 'Net recorded movement', amountMinor: cashFlow.netRecordedMovementMinor },
+          { metric: 'Outstanding receivables', amountMinor: cashFlow.outstandingReceivablesMinor },
+          {
+            metric: 'Upcoming expected expenses',
+            amountMinor: cashFlow.upcomingExpectedExpensesMinor,
+          },
+          { metric: 'Opening balance', amountMinor: cashFlow.openingBalanceMinor },
+          { metric: 'Closing balance', amountMinor: cashFlow.closingBalanceMinor },
+        ];
+      } else if (kind === 'recurring_costs') {
+        rows = recurringCosts.map((cost) => ({
+          vendor: cost.vendor,
+          category: cost.category,
+          frequency: cost.frequency,
+          expectedAmountMinor: cost.expectedAmountMinor,
+          nextDueOn: cost.nextDueOn,
+          status: cost.status,
+          paymentInitiated: 'no',
+        }));
+      } else {
+        const groupKey = kind === 'project' ? 'project' : 'department';
+        const groups = new Map<string, { revenueMinor: number; expenseMinor: number }>();
+        for (const entry of entries.filter((entry) =>
+          inPeriod(entry.occurredOn, period.periodStart, period.periodEnd),
+        )) {
+          const key =
+            groupKey === 'project'
+              ? (entry.budgetId ?? 'unassigned')
+              : (entry.departmentId ?? 'unassigned');
+          const group = groups.get(key) ?? { revenueMinor: 0, expenseMinor: 0 };
+          if (entry.kind === 'revenue') group.revenueMinor += entry.baseAmountMinor;
+          else group.expenseMinor += entry.baseAmountMinor;
+          groups.set(key, group);
+        }
+        rows = [...groups.entries()].map(([group, values]) => ({
+          group,
+          revenueMinor: values.revenueMinor,
+          expenseMinor: values.expenseMinor,
+          netMinor: values.revenueMinor - values.expenseMinor,
+        }));
+      }
+      const limitations = [
+        ...revenue.limitations,
+        ...cashFlow.limitations,
+        'These are management reports built from owner-recorded data. They are not audited accounts or statutory financial statements.',
+      ];
+      const markdown = [
+        `# ${organisation.name} finance report`,
+        '',
+        `Report kind: ${kind}`,
+        `Period: ${period.periodStart} to ${period.periodEnd}`,
+        `Currency: ${organisation.currency}`,
+        '',
+        '## Recorded position',
+        `- Recorded revenue: ${money(revenue.recordedRevenueMinor, organisation.currency)}`,
+        `- Recorded expenses: ${money(revenue.recordedExpenseMinor, organisation.currency)}`,
+        `- Net recorded movement: ${money(revenue.netRecordedMinor, organisation.currency)}`,
+        `- Outstanding receivables: ${money(revenue.outstandingReceivablesMinor, organisation.currency)}`,
+        '',
+        '## Limitations',
+        ...limitations.map((limitation) => `- ${limitation}`),
+      ].join('\n');
+      const at = iso();
+      const stored = await repository.createReport(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        reportType: 'finance',
+        periodStart: period.periodStart,
+        periodEnd: period.periodEnd,
+        markdown,
+        data: { kind, rows, limitations, csvHash: sha256(rows) },
+        createdAt: at,
+      });
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        entityType: 'finance_report',
+        entityId: stored.id,
+        action: 'finance.report.created',
+        detail: {
+          kind,
+          periodStart: period.periodStart,
+          periodEnd: period.periodEnd,
+          rowCount: rows.length,
+        },
+        createdBy: ownerId,
+        createdAt: at,
+      });
+      publish(WATERFLOW_TOPICS.financeReportCreated, {
+        organisationId,
+        reportId: stored.id,
+        kind,
+      });
+      return {
+        ...stored,
+        kind,
+        rows,
+        limitations,
+        csvHash: sha256(rows),
+      } satisfies FinanceReportRecord;
+    },
+
+    async exportFinanceReportCsv(ownerId, reportId) {
+      const organisations = await repository.listOrganisations(ownerId);
+      let report: OperationalReportRecord | null = null;
+      for (const organisation of organisations) {
+        const reports = await repository.listReports(ownerId, organisation.id);
+        const found = reports.find((entry) => entry.id === reportId);
+        if (found) {
+          report = found;
+          break;
+        }
+      }
+      if (!report) throw new NotFoundError('Finance report not found.');
+      if (report.reportType !== 'finance')
+        throw new ValidationError('Only finance management reports can be exported here.');
+      await assertOrganisationPermission(ownerId, report.organisationId, 'finance.read');
+      const rows = Array.isArray(report.data.rows)
+        ? (report.data.rows as Array<Record<string, string | number | null>>)
+        : [];
+      const exportRows = rows.map((row) => ({
+        reportId: report.id,
+        kind: typeof report.data.kind === 'string' ? report.data.kind : 'finance',
+        periodStart: report.periodStart,
+        periodEnd: report.periodEnd,
+        provenance: 'owner-recorded management data; not audited',
+        ...row,
+      }));
+      const content = csv(exportRows);
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: report.organisationId,
+        entityType: 'finance_report',
+        entityId: report.id,
+        action: 'finance.report.exported',
+        detail: { format: 'csv', rowCount: exportRows.length, hash: sha256(content) },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      publish(WATERFLOW_TOPICS.financeReportExported, {
+        organisationId: report.organisationId,
+        reportId: report.id,
+        format: 'csv',
+      });
+      return {
+        filename: `finance-${typeof report.data.kind === 'string' ? report.data.kind : 'report'}-${report.id}.csv`,
+        csv: content,
+        hash: sha256(content),
       };
     },
 

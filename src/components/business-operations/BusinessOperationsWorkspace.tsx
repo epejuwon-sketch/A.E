@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState, type FormEvent } from 'react';
 
+import { FinanceWorkspace } from '@/components/business-operations/FinanceWorkspace';
 import { StatusPill } from '@/components/ui/StatusPill';
 import { ApiError, api } from '@/lib/client/api';
 import {
@@ -1097,6 +1098,7 @@ export function BusinessOperationsWorkspace({
 
         {tab === 'finance' ? (
           <section className="ae-operations__stack">
+            <FinanceWorkspace organisation={organisation} onChanged={() => reload()} />
             <div className="ae-operations__split">
               <section className="ae-card">
                 <div className="ae-card__body">

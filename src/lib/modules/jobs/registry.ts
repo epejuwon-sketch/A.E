@@ -5,6 +5,7 @@ import { ValidationError } from '@/lib/platform/errors';
 
 import { CLOUD_JOB_TYPES } from './cloud-jobs';
 import { DIGITAL_JOB_TYPES } from './digital-jobs';
+import { FINANCE_JOB_TYPES } from './finance-jobs';
 import { GROWTH_JOB_TYPES } from './growth-jobs';
 import { MULTIMODAL_JOB_TYPES } from './multimodal-jobs';
 import { SKILLFORGE_JOB_TYPES } from './skillforge-jobs';
@@ -764,6 +765,7 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
   ...CLOUD_JOB_TYPES,
   ...DIGITAL_JOB_TYPES,
   ...GROWTH_JOB_TYPES,
+  ...FINANCE_JOB_TYPES,
   ...MULTIMODAL_JOB_TYPES,
   ...VIDEO_JOB_TYPES,
   ...SKILLFORGE_JOB_TYPES,

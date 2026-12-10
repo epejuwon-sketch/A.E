@@ -4352,6 +4352,205 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX growth_finding_recommendations_finding_idx ON growth_finding_recommendations (owner_id, finding_id, created_at DESC);
     `,
   },
+  {
+    version: 35,
+    name: 'enterprise_financial_operations_and_revenue_intelligence',
+    sql: `
+      ALTER TABLE business_budgets ADD COLUMN project_id TEXT;
+      ALTER TABLE business_budgets ADD COLUMN campaign_id TEXT;
+      ALTER TABLE business_budgets ADD COLUMN scope TEXT NOT NULL DEFAULT 'organisation';
+      ALTER TABLE business_budgets ADD COLUMN threshold_percent INTEGER NOT NULL DEFAULT 80;
+      ALTER TABLE business_budgets ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE business_budgets ADD COLUMN approved_at TEXT;
+      ALTER TABLE business_budgets ADD COLUMN approved_by TEXT;
+
+      ALTER TABLE business_financial_entries ADD COLUMN entry_type TEXT NOT NULL DEFAULT 'income';
+      ALTER TABLE business_financial_entries ADD COLUMN provenance TEXT NOT NULL DEFAULT 'manual';
+      ALTER TABLE business_financial_entries ADD COLUMN vendor TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN customer_id TEXT REFERENCES business_crm_contacts (id) ON DELETE SET NULL;
+      ALTER TABLE business_financial_entries ADD COLUMN campaign_id TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN cost_centre TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN base_amount_minor INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE business_financial_entries ADD COLUMN exchange_rate REAL;
+      ALTER TABLE business_financial_entries ADD COLUMN exchange_rate_source TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN due_on TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN settled_on TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN evidence_ref TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN source_ref TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN reverses_entry_id TEXT REFERENCES business_financial_entries (id) ON DELETE SET NULL;
+      ALTER TABLE business_financial_entries ADD COLUMN idempotency_key TEXT;
+      ALTER TABLE business_financial_entries ADD COLUMN created_by TEXT NOT NULL DEFAULT 'owner';
+      ALTER TABLE business_financial_entries ADD COLUMN updated_by TEXT NOT NULL DEFAULT 'owner';
+      UPDATE business_financial_entries SET base_amount_minor = amount_minor;
+      UPDATE business_financial_entries SET entry_type = CASE WHEN kind = 'revenue' THEN 'income' ELSE 'operating_expense' END;
+      CREATE UNIQUE INDEX business_financial_entries_idempotency_idx ON business_financial_entries (owner_id, organisation_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+      CREATE INDEX business_financial_entries_finance_idx ON business_financial_entries (owner_id, organisation_id, entry_type, occurred_on DESC);
+
+      CREATE TABLE finance_invoices (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        customer_id TEXT REFERENCES business_crm_contacts (id) ON DELETE SET NULL,
+        campaign_id TEXT,
+        document_type TEXT NOT NULL CHECK (document_type IN ('invoice','quote')),
+        number TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('draft','approved_for_dispatch','sent','partially_paid','paid','overdue','void')),
+        issue_on TEXT NOT NULL,
+        due_on TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        subtotal_minor INTEGER NOT NULL CHECK (subtotal_minor >= 0),
+        tax_minor INTEGER NOT NULL CHECK (tax_minor >= 0),
+        total_minor INTEGER NOT NULL CHECK (total_minor >= 0),
+        paid_minor INTEGER NOT NULL DEFAULT 0 CHECK (paid_minor >= 0),
+        credited_minor INTEGER NOT NULL DEFAULT 0 CHECK (credited_minor >= 0),
+        balance_minor INTEGER NOT NULL CHECK (balance_minor >= 0),
+        notes TEXT NOT NULL DEFAULT '',
+        payment_terms TEXT NOT NULL DEFAULT '',
+        recipient TEXT,
+        version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+        payload_hash TEXT NOT NULL,
+        approved_execution_id TEXT,
+        approved_at TEXT,
+        sent_at TEXT,
+        voided_at TEXT,
+        idempotency_key TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, organisation_id, number)
+      );
+      CREATE UNIQUE INDEX finance_invoices_idempotency_idx ON finance_invoices (owner_id, organisation_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+      CREATE INDEX finance_invoices_owner_idx ON finance_invoices (owner_id, organisation_id, status, due_on);
+
+      CREATE TABLE finance_invoice_lines (
+        id TEXT PRIMARY KEY,
+        invoice_id TEXT NOT NULL REFERENCES finance_invoices (id) ON DELETE CASCADE,
+        description TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        unit_amount_minor INTEGER NOT NULL CHECK (unit_amount_minor >= 0),
+        tax_rate_bps INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bps BETWEEN 0 AND 10000),
+        subtotal_minor INTEGER NOT NULL CHECK (subtotal_minor >= 0),
+        tax_minor INTEGER NOT NULL CHECK (tax_minor >= 0),
+        total_minor INTEGER NOT NULL CHECK (total_minor >= 0),
+        sort_order INTEGER NOT NULL
+      );
+      CREATE INDEX finance_invoice_lines_invoice_idx ON finance_invoice_lines (invoice_id, sort_order);
+
+      CREATE TABLE finance_invoice_payments (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        invoice_id TEXT NOT NULL REFERENCES finance_invoices (id) ON DELETE CASCADE,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency TEXT NOT NULL,
+        paid_on TEXT NOT NULL,
+        method TEXT NOT NULL DEFAULT 'manual',
+        reference TEXT,
+        verification TEXT NOT NULL CHECK (verification IN ('unverified','verified')),
+        idempotency_key TEXT NOT NULL,
+        recorded_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, invoice_id, idempotency_key)
+      );
+      CREATE INDEX finance_invoice_payments_invoice_idx ON finance_invoice_payments (owner_id, invoice_id, paid_on);
+
+      CREATE TABLE finance_credit_notes (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        invoice_id TEXT NOT NULL REFERENCES finance_invoices (id) ON DELETE CASCADE,
+        number TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('draft','applied','void')),
+        version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+        payload_hash TEXT NOT NULL,
+        approved_execution_id TEXT,
+        applied_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, organisation_id, number)
+      );
+      CREATE INDEX finance_credit_notes_invoice_idx ON finance_credit_notes (owner_id, invoice_id, status);
+
+      CREATE TABLE finance_recurring_costs (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        budget_id TEXT REFERENCES business_budgets (id) ON DELETE SET NULL,
+        vendor TEXT NOT NULL,
+        category TEXT NOT NULL,
+        cost_centre TEXT,
+        description TEXT NOT NULL DEFAULT '',
+        expected_amount_minor INTEGER NOT NULL CHECK (expected_amount_minor > 0),
+        currency TEXT NOT NULL,
+        frequency TEXT NOT NULL CHECK (frequency IN ('weekly','monthly','quarterly','annual')),
+        next_due_on TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('active','paused','cancelled')),
+        schedule_id TEXT,
+        last_matched_entry_id TEXT REFERENCES business_financial_entries (id) ON DELETE SET NULL,
+        last_matched_on TEXT,
+        version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX finance_recurring_costs_owner_idx ON finance_recurring_costs (owner_id, organisation_id, status, next_due_on);
+
+      CREATE TABLE business_budget_revisions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        budget_id TEXT NOT NULL REFERENCES business_budgets (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK (version > 0),
+        reason TEXT NOT NULL,
+        previous_lines_json TEXT NOT NULL,
+        proposed_lines_json TEXT NOT NULL,
+        proposed_threshold_percent INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('proposed','approved','rejected')),
+        payload_hash TEXT NOT NULL,
+        approved_execution_id TEXT,
+        approved_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, budget_id, version)
+      );
+      CREATE INDEX business_budget_revisions_budget_idx ON business_budget_revisions (owner_id, budget_id, status, version DESC);
+
+      CREATE TABLE finance_forecasts (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        horizon_months INTEGER NOT NULL CHECK (horizon_months BETWEEN 1 AND 24),
+        currency TEXT NOT NULL,
+        method TEXT NOT NULL,
+        confidence TEXT NOT NULL CHECK (confidence IN ('low','medium','high')),
+        assumptions_json TEXT NOT NULL DEFAULT '[]',
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        historical_json TEXT NOT NULL DEFAULT '[]',
+        scenarios_json TEXT NOT NULL DEFAULT '[]',
+        input_entry_count INTEGER NOT NULL,
+        data_start TEXT NOT NULL,
+        data_end TEXT NOT NULL,
+        generated_at TEXT NOT NULL
+      );
+      CREATE INDEX finance_forecasts_owner_idx ON finance_forecasts (owner_id, organisation_id, generated_at DESC);
+
+      CREATE TABLE finance_audit_events (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        detail_json TEXT NOT NULL DEFAULT '{}',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX finance_audit_events_owner_idx ON finance_audit_events (owner_id, organisation_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

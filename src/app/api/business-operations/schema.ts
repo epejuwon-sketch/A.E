@@ -257,6 +257,9 @@ export const updateOpportunitySchema = createOpportunitySchema.partial().strict(
 export const createBudgetSchema = z
   .object({
     departmentId: z.uuid().nullable().optional(),
+    projectId: z.uuid().nullable().optional(),
+    campaignId: z.uuid().nullable().optional(),
+    scope: z.enum(['organisation', 'department', 'project', 'campaign']).optional(),
     name: z.string().trim().min(2).max(200),
     periodStart: z.string().trim().min(4).max(40),
     periodEnd: z.string().trim().min(4).max(40),
@@ -273,6 +276,7 @@ export const createBudgetSchema = z
       .min(1)
       .max(100),
     approvalRequired: z.boolean().optional(),
+    thresholdPercent: z.number().int().min(1).max(100).optional(),
   })
   .strict();
 
@@ -281,11 +285,137 @@ export const createFinancialEntrySchema = z
     departmentId: z.uuid().nullable().optional(),
     budgetId: z.uuid().nullable().optional(),
     kind: z.enum(['revenue', 'expense']),
+    entryType: z
+      .enum([
+        'income',
+        'operating_expense',
+        'cost_of_goods',
+        'tax',
+        'refund',
+        'adjustment',
+        'capital_expenditure',
+      ])
+      .optional(),
+    provenance: z.enum(['manual', 'imported', 'calculated']).optional(),
     category: z.string().trim().min(1).max(200),
+    vendor: z.string().trim().max(200).nullable().optional(),
+    customerId: z.uuid().nullable().optional(),
+    campaignId: z.uuid().nullable().optional(),
+    costCentre: z.string().trim().max(200).nullable().optional(),
     amountMinor: z.number().int().positive(),
     currency: z.string().trim().max(10).optional(),
+    exchangeRate: z.number().positive().max(1_000_000).nullable().optional(),
+    exchangeRateSource: z.string().trim().max(500).nullable().optional(),
     occurredOn: z.string().trim().min(4).max(40),
+    dueOn: z.string().trim().max(40).nullable().optional(),
+    settledOn: z.string().trim().max(40).nullable().optional(),
     description: z.string().trim().max(2_000).optional(),
+    evidenceRef: z.string().trim().max(1_000).nullable().optional(),
+    sourceRef: z.string().trim().max(1_000).nullable().optional(),
+    reversesEntryId: z.uuid().nullable().optional(),
+    idempotencyKey: z.string().trim().max(200).nullable().optional(),
+  })
+  .strict();
+
+const invoiceLineSchema = z
+  .object({
+    description: z.string().trim().min(1).max(500),
+    quantity: z.number().int().positive().max(1_000_000),
+    unitAmountMinor: z.number().int().min(0).max(1_000_000_000_000),
+    taxRateBps: z.number().int().min(0).max(10_000).optional(),
+  })
+  .strict();
+
+export const createInvoiceSchema = z
+  .object({
+    documentType: z.enum(['invoice', 'quote']).optional(),
+    customerId: z.uuid().nullable().optional(),
+    campaignId: z.uuid().nullable().optional(),
+    issueOn: z.string().trim().min(4).max(40),
+    dueOn: z.string().trim().min(4).max(40),
+    currency: z.string().trim().max(10).optional(),
+    lines: z.array(invoiceLineSchema).min(1).max(100),
+    notes: z.string().trim().max(4_000).optional(),
+    paymentTerms: z.string().trim().max(1_000).optional(),
+    recipient: z.string().trim().max(320).nullable().optional(),
+    idempotencyKey: z.string().trim().max(200).nullable().optional(),
+  })
+  .strict();
+
+export const recordInvoicePaymentSchema = z
+  .object({
+    amountMinor: z.number().int().positive(),
+    paidOn: z.string().trim().min(4).max(40),
+    method: z.string().trim().max(100).optional(),
+    reference: z.string().trim().max(500).nullable().optional(),
+    idempotencyKey: z.string().trim().min(1).max(200),
+  })
+  .strict();
+
+export const createCreditNoteSchema = z
+  .object({
+    amountMinor: z.number().int().positive(),
+    reason: z.string().trim().min(2).max(1_000),
+  })
+  .strict();
+
+export const createRecurringCostSchema = z
+  .object({
+    departmentId: z.uuid().nullable().optional(),
+    budgetId: z.uuid().nullable().optional(),
+    vendor: z.string().trim().min(1).max(200),
+    category: z.string().trim().min(1).max(200),
+    costCentre: z.string().trim().max(200).nullable().optional(),
+    description: z.string().trim().max(2_000).optional(),
+    expectedAmountMinor: z.number().int().positive(),
+    currency: z.string().trim().max(10).optional(),
+    frequency: z.enum(['weekly', 'monthly', 'quarterly', 'annual']),
+    nextDueOn: z.string().trim().min(4).max(40),
+  })
+  .strict();
+
+export const updateRecurringCostStatusSchema = z
+  .object({ status: z.enum(['active', 'paused', 'cancelled']) })
+  .strict();
+
+export const matchRecurringCostSchema = z.object({ entryId: z.uuid() }).strict();
+
+export const proposeBudgetRevisionSchema = z
+  .object({
+    reason: z.string().trim().min(2).max(1_000),
+    thresholdPercent: z.number().int().min(1).max(100).optional(),
+    lines: z
+      .array(
+        z
+          .object({
+            category: z.string().trim().min(1).max(200),
+            plannedMinor: z.number().int().min(0),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
+
+export const generateForecastSchema = z
+  .object({ horizonMonths: z.number().int().min(1).max(24) })
+  .strict();
+
+export const generateFinanceReportSchema = z
+  .object({
+    kind: z.enum([
+      'profit_and_loss',
+      'revenue_expense',
+      'cash_flow',
+      'budget_vs_actual',
+      'receivables_ageing',
+      'recurring_costs',
+      'department',
+      'project',
+    ]),
+    periodStart: z.string().trim().min(4).max(40),
+    periodEnd: z.string().trim().min(4).max(40),
   })
   .strict();
 
