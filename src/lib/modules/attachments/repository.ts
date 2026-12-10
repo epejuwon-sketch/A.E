@@ -300,7 +300,7 @@ export function createAttachmentRepository(options: AttachmentRepositoryOptions 
       status: 'uploaded',
       extractionState: validated.extractionState,
       extractedText: validated.extractedText,
-      metadata: { validation: validated.detail },
+      metadata: { validation: validated.detail, ...(validated.metadata ?? {}) },
       errorCode: null,
       url: `/api/attachments/${id}`,
       createdAt: timestamp,
@@ -470,6 +470,14 @@ export function createAttachmentRepository(options: AttachmentRepositoryOptions 
             mimeType: content.record.mimeType,
             data: Buffer.from(content.bytes).toString('base64'),
             name: content.record.name,
+          },
+          truncated: false,
+        });
+      } else if (content.record.kind === 'video') {
+        parts.push({
+          part: {
+            type: 'text',
+            text: `[Video: ${content.record.name} (${content.record.mimeType}). Video bytes are kept media-only and are not sent to the model.]`,
           },
           truncated: false,
         });

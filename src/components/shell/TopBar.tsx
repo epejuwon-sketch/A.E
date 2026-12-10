@@ -27,7 +27,9 @@ export function TopBar({
       ? 'SKILLFORGE'
       : pathname.startsWith('/studio')
         ? 'Creative Studio'
-        : current?.label;
+        : pathname.startsWith('/video-studio')
+          ? 'Video Studio'
+          : current?.label;
 
   return (
     <header className="ae-topbar">
@@ -38,6 +40,9 @@ export function TopBar({
         {pageLabel ? <span className="ae-topbar__page">{pageLabel}</span> : null}
       </div>
       <div className="ae-topbar__actions">
+        <Link href="/video-studio" className="ae-topbar__link" aria-label="Open Video Studio">
+          Video
+        </Link>
         <Link href="/studio" className="ae-topbar__link" aria-label="Open Creative Studio">
           Studio
         </Link>

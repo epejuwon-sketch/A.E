@@ -90,9 +90,11 @@ export interface MultimodalStatus {
     total: number;
     images: number;
     audio: number;
+    videos: number;
     documents: number;
     maxImageBytes: number;
     maxAudioBytes: number;
+    maxVideoBytes: number;
     maxPerMessage: number;
     retentionDays: number;
   };

@@ -5,6 +5,8 @@ export interface Migration {
   version: number;
   name: string;
   sql: string;
+  /** Rebuilds a table that has incoming foreign keys. Checked before commit. */
+  disableForeignKeys?: boolean;
 }
 
 /**
@@ -2334,6 +2336,149 @@ export const MIGRATIONS: readonly Migration[] = [
         ON studio_exports (owner_id, project_id, created_at DESC);
     `,
   },
+  {
+    version: 22,
+    name: 'video_studio_projects_timelines_exports',
+    disableForeignKeys: true,
+    sql: `
+      CREATE TABLE attachments_video_upgrade (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+        message_id TEXT REFERENCES messages (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'audio', 'video', 'document')),
+        original_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+        sha256 TEXT NOT NULL,
+        storage_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'uploaded', 'processing', 'processed', 'failed', 'removed'
+        )),
+        extraction_state TEXT NOT NULL CHECK (extraction_state IN (
+          'not_applicable', 'extracted', 'provider_native', 'unsupported', 'failed'
+        )),
+        extracted_text TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        error_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      INSERT INTO attachments_video_upgrade (
+        id, owner_id, conversation_id, message_id, kind, original_name, mime_type, size_bytes,
+        sha256, storage_name, status, extraction_state, extracted_text, metadata_json,
+        error_code, created_at, updated_at, deleted_at
+      )
+      SELECT
+        id, owner_id, conversation_id, message_id, kind, original_name, mime_type, size_bytes,
+        sha256, storage_name, status, extraction_state, extracted_text, metadata_json,
+        error_code, created_at, updated_at, deleted_at
+      FROM attachments;
+
+      DROP TABLE attachments;
+      ALTER TABLE attachments_video_upgrade RENAME TO attachments;
+
+      CREATE INDEX attachments_owner_conversation_idx
+        ON attachments (owner_id, conversation_id, created_at ASC)
+        WHERE deleted_at IS NULL;
+      CREATE INDEX attachments_message_idx
+        ON attachments (message_id)
+        WHERE message_id IS NOT NULL AND deleted_at IS NULL;
+      CREATE INDEX attachments_owner_idx ON attachments (owner_id);
+      CREATE INDEX attachments_owner_kind_created_idx
+        ON attachments (owner_id, kind, created_at DESC)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE video_projects (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        studio_project_id TEXT REFERENCES studio_projects (id) ON DELETE SET NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE RESTRICT,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        brief TEXT NOT NULL DEFAULT '',
+        template_id TEXT NOT NULL DEFAULT 'custom',
+        width INTEGER NOT NULL CHECK (width >= 128 AND width <= 4096),
+        height INTEGER NOT NULL CHECK (height >= 128 AND height <= 4096),
+        fps INTEGER NOT NULL CHECK (fps >= 1 AND fps <= 120),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+        current_version INTEGER NOT NULL DEFAULT 1 CHECK (current_version >= 1),
+        timeline_json TEXT NOT NULL,
+        duration_seconds REAL NOT NULL DEFAULT 0 CHECK (duration_seconds >= 0),
+        scene_count INTEGER NOT NULL DEFAULT 0 CHECK (scene_count >= 0),
+        clip_count INTEGER NOT NULL DEFAULT 0 CHECK (clip_count >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        archived_at TEXT,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX video_projects_owner_updated_idx
+        ON video_projects (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      CREATE INDEX video_projects_owner_status_idx
+        ON video_projects (owner_id, status, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      CREATE UNIQUE INDEX video_projects_conversation_idx
+        ON video_projects (owner_id, conversation_id)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE video_project_assets (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES video_projects (id) ON DELETE CASCADE,
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, attachment_id)
+      );
+
+      CREATE INDEX video_project_assets_project_idx
+        ON video_project_assets (project_id, created_at DESC);
+      CREATE INDEX video_project_assets_attachment_idx
+        ON video_project_assets (owner_id, attachment_id);
+
+      CREATE TABLE video_project_versions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES video_projects (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK (version >= 1),
+        timeline_json TEXT NOT NULL,
+        source_asset_ids_json TEXT NOT NULL DEFAULT '[]',
+        duration_seconds REAL NOT NULL DEFAULT 0 CHECK (duration_seconds >= 0),
+        scene_count INTEGER NOT NULL DEFAULT 0 CHECK (scene_count >= 0),
+        clip_count INTEGER NOT NULL DEFAULT 0 CHECK (clip_count >= 0),
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, version)
+      );
+
+      CREATE INDEX video_project_versions_idx
+        ON video_project_versions (project_id, version DESC);
+
+      CREATE TABLE video_exports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES video_projects (id) ON DELETE CASCADE,
+        project_version INTEGER NOT NULL CHECK (project_version >= 1),
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE RESTRICT,
+        format TEXT NOT NULL CHECK (format IN ('webm', 'mp4')),
+        mime_type TEXT NOT NULL,
+        width INTEGER NOT NULL CHECK (width >= 128 AND width <= 4096),
+        height INTEGER NOT NULL CHECK (height >= 128 AND height <= 4096),
+        fps INTEGER NOT NULL CHECK (fps >= 1 AND fps <= 120),
+        duration_seconds REAL NOT NULL CHECK (duration_seconds > 0),
+        verification_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, project_version, attachment_id)
+      );
+
+      CREATE INDEX video_exports_project_idx
+        ON video_exports (owner_id, project_id, created_at DESC);
+      CREATE INDEX video_exports_attachment_idx
+        ON video_exports (owner_id, attachment_id);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {
@@ -2388,16 +2533,33 @@ export function runMigrations(
       continue;
     }
 
-    db.exec('BEGIN IMMEDIATE');
+    const foreignKeyRow = db.prepare('PRAGMA foreign_keys').get() as
+      { foreign_keys?: number } | undefined;
+    const restoreForeignKeys =
+      migration.disableForeignKeys === true && Number(foreignKeyRow?.foreign_keys) === 1;
+    if (restoreForeignKeys) db.exec('PRAGMA foreign_keys = OFF');
     try {
-      db.exec(migration.sql);
-      db.prepare(
-        'INSERT INTO schema_migrations (version, name, applied_at, checksum) VALUES (?, ?, ?, ?)',
-      ).run(migration.version, migration.name, now(), checksum);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.exec(migration.sql);
+        if (migration.disableForeignKeys) {
+          const violations = db.prepare('PRAGMA foreign_key_check').all();
+          if (violations.length > 0) {
+            throw new MigrationError(
+              `Migration ${migration.version} (${migration.name}) left foreign-key violations.`,
+            );
+          }
+        }
+        db.prepare(
+          'INSERT INTO schema_migrations (version, name, applied_at, checksum) VALUES (?, ?, ?, ?)',
+        ).run(migration.version, migration.name, now(), checksum);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    } finally {
+      if (restoreForeignKeys) db.exec('PRAGMA foreign_keys = ON');
     }
 
     result.applied.push(migration.version);

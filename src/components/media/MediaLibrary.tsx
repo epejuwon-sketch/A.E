@@ -122,6 +122,7 @@ export function MediaLibrary({ initial }: { initial: MediaListResult }) {
             <option value="">All media</option>
             <option value="image">Images</option>
             <option value="audio">Audio</option>
+            <option value="video">Video</option>
             <option value="document">Documents</option>
           </select>
         </label>
@@ -192,6 +193,13 @@ export function MediaLibrary({ initial }: { initial: MediaListResult }) {
                 <a href={asset.url} className="ae-media__preview" target="_blank" rel="noreferrer">
                   <img src={asset.url} alt={asset.name} loading="lazy" />
                 </a>
+              ) : asset.kind === 'video' ? (
+                <div className="ae-media__video">
+                  <video controls preload="metadata" src={asset.url}>
+                    <track kind="captions" />
+                    Your browser does not support video playback.
+                  </video>
+                </div>
               ) : asset.kind === 'audio' ? (
                 <div className="ae-media__audio">
                   <audio controls preload="none" src={asset.url}>

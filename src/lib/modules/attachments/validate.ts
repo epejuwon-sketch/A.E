@@ -1,11 +1,13 @@
 import { getServerEnv } from '@/lib/platform/env';
 
 import { extractDocumentText } from '@/lib/modules/documents';
+import { videoFileInfo } from '@/lib/modules/video/video-info';
 
 import type { AttachmentExtractionState, AttachmentKind } from './types';
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const AUDIO_MIMES = new Set(['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/webm', 'audio/mp4']);
+const VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
 const TEXT_MIMES = new Set([
   'text/plain',
   'text/markdown',
@@ -29,7 +31,7 @@ const EXTENSION_MIMES: Record<string, string> = {
   ogg: 'audio/ogg',
   webm: 'audio/webm',
   m4a: 'audio/mp4',
-  mp4: 'audio/mp4',
+  mp4: 'video/mp4',
   pdf: 'application/pdf',
   txt: 'text/plain',
   md: 'text/markdown',
@@ -49,6 +51,7 @@ export interface ValidatedAttachment {
   extractionState: AttachmentExtractionState;
   extractedText: string | null;
   detail: string;
+  metadata?: Record<string, unknown>;
 }
 
 function startsWith(bytes: Uint8Array, signature: readonly number[], offset = 0): boolean {
@@ -170,6 +173,77 @@ export function validateAttachment(input: {
       extractionState: 'not_applicable',
       extractedText: null,
       detail: 'Image signature verified.',
+    };
+  }
+
+  const video = videoFileInfo(input.bytes);
+  if (video && declaredMime.startsWith('video/')) {
+    if (input.bytes.length > env.A_E_ATTACHMENT_MAX_VIDEO_BYTES) {
+      return {
+        ok: false,
+        kind: 'video',
+        mimeType: video.mimeType,
+        extension,
+        extractionState: 'not_applicable',
+        extractedText: null,
+        detail: 'The video exceeds the configured upload size limit.',
+      };
+    }
+    if (declaredMime !== video.mimeType) {
+      return {
+        ok: false,
+        kind: 'video',
+        mimeType: video.mimeType,
+        extension,
+        extractionState: 'not_applicable',
+        extractedText: null,
+        detail: 'The video signature does not match its declared type.',
+      };
+    }
+    if (!VIDEO_MIMES.has(video.mimeType)) {
+      return {
+        ok: false,
+        kind: 'video',
+        mimeType: video.mimeType,
+        extension,
+        extractionState: 'not_applicable',
+        extractedText: null,
+        detail: `${video.mimeType} video is not supported.`,
+      };
+    }
+    if (
+      video.durationSeconds !== null &&
+      video.durationSeconds > env.A_E_VIDEO_MAX_SOURCE_SECONDS
+    ) {
+      return {
+        ok: false,
+        kind: 'video',
+        mimeType: video.mimeType,
+        extension,
+        extractionState: 'not_applicable',
+        extractedText: null,
+        detail: `The video exceeds the ${env.A_E_VIDEO_MAX_SOURCE_SECONDS}-second source limit.`,
+      };
+    }
+    const dimensions = video.width && video.height ? ` ${video.width}×${video.height}` : '';
+    const duration = video.durationSeconds !== null ? `, ${video.durationSeconds.toFixed(1)}s` : '';
+    return {
+      ok: true,
+      kind: 'video',
+      mimeType: video.mimeType,
+      extension,
+      extractionState: 'not_applicable',
+      extractedText: null,
+      detail: `${video.container.toUpperCase()} video signature verified${dimensions}${duration}.`,
+      metadata: {
+        video: {
+          container: video.container,
+          width: video.width,
+          height: video.height,
+          durationSeconds: video.durationSeconds,
+          headerVerified: true,
+        },
+      },
     };
   }
 
@@ -352,6 +426,6 @@ export function validateAttachment(input: {
     extension,
     extractionState: 'unsupported',
     extractedText: null,
-    detail: `${declaredMime || 'This file'} is not a supported image, audio or document format.`,
+    detail: `${declaredMime || 'This file'} is not a supported image, audio, video or document format.`,
   };
 }

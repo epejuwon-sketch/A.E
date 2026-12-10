@@ -98,6 +98,20 @@ test('Creative Studio APIs require an owner session', async ({ request, baseURL 
   expect(removed.status()).toBe(401);
 });
 
+test('Video Studio APIs require an owner session', async ({ request, baseURL }) => {
+  const projects = await request.get('/api/video-studio/projects');
+  expect(projects.status()).toBe(401);
+  const status = await request.get('/api/video-studio/status');
+  expect(status.status()).toBe(401);
+  const created = await request.post('/api/video-studio/projects', {
+    data: { name: 'Unauthorised video' },
+    headers: { origin: baseURL ?? 'http://127.0.0.1:3000' },
+  });
+  expect(created.status()).toBe(401);
+  const removed = await request.delete('/api/video-studio/projects/example');
+  expect(removed.status()).toBe(401);
+});
+
 test('the manifest and icons are served', async ({ request }) => {
   const manifest = await request.get('/manifest.webmanifest');
   expect(manifest.status()).toBe(200);

@@ -8,6 +8,7 @@ const routes = [
   { path: '/caravan', title: /CARAVAN/ },
   { path: '/media', title: /Media/ },
   { path: '/studio', title: /Creative Studio/ },
+  { path: '/video-studio', title: /Video Studio/ },
   { path: '/vigil', title: /VIGIL/ },
 ];
 

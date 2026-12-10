@@ -2,8 +2,8 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 25
-(Creative Studio, visual design workspace, asset composition and export engine)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 26
+(Video Studio, motion design, timeline editing and media production)**. Do not restart the project or replace completed work; build on it.
 
 ## Commands
 
@@ -53,28 +53,28 @@ npm run check:env
 
 - `src/app/(app)/*` — five primary destinations: chat, integrations, history, settings, caravan;
   owner consoles live beside them (`/jobs`, `/research`, `/skillforge`, `/vigil`, `/media`,
-  `/studio`). Creative Studio is reachable from the top bar and Media; it does not add a sixth
-  primary destination.
+  `/studio`, `/video-studio`). Creative Studio and Video Studio are reachable from the top bar; they
+  do not add a sixth primary destination.
 - `src/app/api/*` — health, session, auth, conversations, intelligence, capabilities,
   memory, documents, plans, development, caravan status.
 - `src/app/(app)/chat/[id]` — conversation transcript.
 - `src/lib/db/*` — SQLite connection, migrations, checksums.
 - `src/lib/modules/*` — intelligence, conversation, memory, documents, google-drive, planning,
   development, tools, integrations, caravan, waterflow, jobs, skillforge, vigil, multimodal,
-  studio.
+  studio, video.
 - `src/lib/identity/*` — passphrase credentials, session registry, cookies, page auth.
 - `src/lib/client/*` — typed browser API client, SSE stream parser, pending-message handoff.
 - `src/assets/fonts/*` — self-hosted Orbitron, Oxanium, Inter with OFL licences.
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 25)
+## Known state (Prompt 26)
 
 - Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
   `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
 - Verified Gemini streams Markdown replies over SSE. Stop, retry, partial recovery and idempotency
   are implemented. Unconfigured/unverified chat returns `409` and stores nothing.
-- Conversations, messages and sessions are durable in SQLite (schema v21), together with personal
+- Conversations, messages and sessions are durable in SQLite (schema v22), together with personal
   memory, revisions, audit, document chunks, OAuth state, encrypted Drive connections, plans,
   workspaces, file revisions, process records, browser workflows and conversation attachments.
 - Memory is owner-scoped and approval-gated. Only approved, unexpired, non-superseded records enter
@@ -256,3 +256,14 @@ npm run check:env
   the composition version and attaches the exact asset. The editor is client-side and local draft
   state is not a save. There is no AI image fallback, no silent provider status and no invented logo.
   Studio does not add a sixth primary navigation page. See `docs/studio.md`.
+
+- Video Studio (Prompt 26) lives in `src/lib/modules/video`, with owner-only routes under
+  `/api/video-studio`, the library at `/video-studio` and the project workspace at
+  `/video-studio/[id]`. Projects own a dedicated conversation and reference attachments from that
+  conversation, an explicitly linked Creative Studio project, or the owner media library. Timeline
+  documents are Zod-validated and immutable versions are optimistic (`expectedVersion`); restoring a
+  version creates a new version. Preview and export use the browser canvas and browser decoders; the
+  server does not decode or render video. Exports are recorded only after the uploaded MP4/WebM is
+  inspected for container, dimensions and duration. Embedded video audio is not re-mixed; audio-track
+  clips are mixed through Web Audio. Gemini drafts are text only, disabled when the provider is not
+  configured, and never claim to generate media. See `docs/video-studio.md`.

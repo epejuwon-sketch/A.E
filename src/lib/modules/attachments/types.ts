@@ -1,6 +1,6 @@
 import type { ProviderContentPart } from '@/lib/modules/intelligence';
 
-export type AttachmentKind = 'image' | 'audio' | 'document';
+export type AttachmentKind = 'image' | 'audio' | 'video' | 'document';
 
 export type AttachmentStatus = 'uploaded' | 'processing' | 'processed' | 'failed' | 'removed';
 

@@ -48,7 +48,11 @@ export async function POST(request: Request) {
     if (!Number.isSafeInteger(length) || length <= 0) {
       throw new ValidationError('The upload length is invalid.');
     }
-    if (length > env.A_E_ATTACHMENT_MAX_DOCUMENT_BYTES + 1_000_000) {
+    const uploadLimit = Math.max(
+      env.A_E_ATTACHMENT_MAX_DOCUMENT_BYTES,
+      env.A_E_ATTACHMENT_MAX_VIDEO_BYTES,
+    );
+    if (length > uploadLimit + 1_000_000) {
       throw new ValidationError('The upload exceeds the configured attachment limit.');
     }
 
@@ -65,7 +69,7 @@ export async function POST(request: Request) {
     }
     if (!(file instanceof File)) throw new ValidationError('Choose a file to upload.');
     if (file.size === 0) throw new ValidationError('The selected file is empty.');
-    if (file.size > env.A_E_ATTACHMENT_MAX_DOCUMENT_BYTES) {
+    if (file.size > uploadLimit) {
       throw new ValidationError('The selected file exceeds the configured attachment limit.');
     }
 

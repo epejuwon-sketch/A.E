@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import '../design/tokens.css';
 @import '../design/components.css';
+@import '../design/video.css';
 
 @theme inline {
   --color-void: var(--ae-void);

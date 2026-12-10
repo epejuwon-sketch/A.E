@@ -143,6 +143,7 @@ export function createMultimodalService(options: MultimodalServiceOptions = {}) 
         ...counts,
         maxImageBytes: env.A_E_ATTACHMENT_MAX_IMAGE_BYTES,
         maxAudioBytes: env.A_E_ATTACHMENT_MAX_AUDIO_BYTES,
+        maxVideoBytes: env.A_E_ATTACHMENT_MAX_VIDEO_BYTES,
         maxPerMessage: env.A_E_ATTACHMENT_MAX_PER_MESSAGE,
         retentionDays: env.A_E_ATTACHMENT_AUDIO_RETENTION_DAYS,
       },
@@ -473,6 +474,7 @@ export function createMultimodalService(options: MultimodalServiceOptions = {}) 
       ...repository.counts(ownerId),
       maxImageBytes: env.A_E_ATTACHMENT_MAX_IMAGE_BYTES,
       maxAudioBytes: env.A_E_ATTACHMENT_MAX_AUDIO_BYTES,
+      maxVideoBytes: env.A_E_ATTACHMENT_MAX_VIDEO_BYTES,
       maxPerMessage: env.A_E_ATTACHMENT_MAX_PER_MESSAGE,
       retentionDays: env.A_E_ATTACHMENT_AUDIO_RETENTION_DAYS,
     };

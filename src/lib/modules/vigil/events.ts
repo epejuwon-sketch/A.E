@@ -34,6 +34,7 @@ const SECURITY_TOPIC_PREFIXES = [
   'waterflow.',
   'multimodal.',
   'studio.',
+  'video.',
 ];
 
 const EVENT_LABELS: Record<string, string> = {
@@ -88,6 +89,17 @@ const EVENT_LABELS: Record<string, string> = {
   'studio.composition.version.restored': 'Owner restored a Studio composition version',
   'studio.composition.deleted': 'Owner deleted a Studio composition',
   'studio.export.completed': 'Owner exported a Studio composition',
+  'video.project.created': 'Owner created a Video Studio project',
+  'video.project.updated': 'Owner updated a Video Studio project',
+  'video.project.archived': 'Owner archived a Video Studio project',
+  'video.project.deleted': 'Owner deleted a Video Studio project',
+  'video.timeline.version.saved': 'Owner saved a Video Studio timeline version',
+  'video.timeline.version.restored': 'Owner restored a Video Studio timeline version',
+  'video.asset.linked': 'Owner linked media into a Video Studio project',
+  'video.asset.unlinked': 'Owner unlinked media from a Video Studio project',
+  'video.export.completed': 'Owner exported a Video Studio project',
+  'video.assistant.completed': 'Video assistant produced an editable draft',
+  'video.assistant.failed': 'Video assistant draft failed',
 };
 
 function isCategory(value: unknown): value is SecurityEventCategory {
@@ -122,6 +134,7 @@ function sourceModuleFor(eventType: string): string {
   if (eventType.startsWith('planning.') || eventType.startsWith('task.')) return 'planning';
   if (eventType.startsWith('multimodal.')) return 'multimodal';
   if (eventType.startsWith('studio.')) return 'studio';
+  if (eventType.startsWith('video.')) return 'video';
   if (eventType.startsWith('vigil.')) return 'vigil';
   return eventType.split('.')[0] || 'system';
 }
@@ -152,7 +165,9 @@ export function categoryFor(eventType: string): SecurityEventCategory {
   if (eventType.startsWith('development.preview') || eventType.startsWith('browser.')) {
     return 'preview';
   }
-  if (eventType.startsWith('development.')) return 'workspace';
+  if (eventType.startsWith('development.') || eventType.startsWith('video.')) {
+    return 'workspace';
+  }
   if (eventType.includes('token') || eventType.includes('credential')) return 'credential';
   if (eventType.startsWith('google.') || eventType.includes('oauth')) return 'integration';
   if (eventType.includes('rate_limit')) return 'rate_limit';
