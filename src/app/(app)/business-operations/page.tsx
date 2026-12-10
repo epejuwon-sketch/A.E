@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 
 import { SignInPanel } from '@/components/auth/SignInPanel';
+import { BusinessExecutionWorkspace } from '@/components/business-execution/BusinessExecutionWorkspace';
 import { BusinessOperationsWorkspace } from '@/components/business-operations/BusinessOperationsWorkspace';
 import { getPageAuth } from '@/lib/identity/page-auth';
 import { OWNER_ID } from '@/lib/modules/account';
+import { getBusinessExecutionService } from '@/lib/modules/business-execution';
 import { getBusinessOperationsService } from '@/lib/modules/business-operations';
 
 export const metadata: Metadata = { title: 'Business Operations' };
@@ -42,6 +44,13 @@ export default async function BusinessOperationsPage() {
     );
   }
 
-  const initial = await getBusinessOperationsService().overview(auth.session.subject);
-  return <BusinessOperationsWorkspace initial={initial} />;
+  const [initial, executionInitial] = await Promise.all([
+    getBusinessOperationsService().overview(auth.session.subject),
+    getBusinessExecutionService().overview(auth.session.subject),
+  ]);
+  return (
+    <BusinessOperationsWorkspace initial={initial}>
+      <BusinessExecutionWorkspace initial={executionInitial} />
+    </BusinessOperationsWorkspace>
+  );
 }

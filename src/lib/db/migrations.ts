@@ -3861,6 +3861,127 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX business_approval_references_owner_idx ON business_approval_references (owner_id, organisation_id, entity_type, entity_id);
     `,
   },
+  {
+    version: 31,
+    name: 'business_execution_requests_steps_verification_and_settings',
+    sql: `
+      CREATE TABLE business_executions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        objective TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        source_type TEXT,
+        source_id TEXT,
+        status TEXT NOT NULL CHECK (status IN ('draft','awaiting_approval','approved','queued','running','partially_completed','completed','failed','cancelled','verification_required')),
+        risk TEXT NOT NULL CHECK (risk IN ('low','medium','high','critical')),
+        approval_required INTEGER NOT NULL DEFAULT 0 CHECK (approval_required IN (0,1)),
+        approval_plan_id TEXT,
+        job_id TEXT,
+        conversation_id TEXT,
+        cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0,1)),
+        idempotency_key TEXT,
+        failure_code TEXT,
+        failure_detail TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        started_at TEXT,
+        completed_at TEXT,
+        cancelled_at TEXT,
+        UNIQUE (owner_id, idempotency_key)
+      );
+      CREATE INDEX business_executions_owner_idx ON business_executions (owner_id, organisation_id, status, created_at DESC);
+      CREATE INDEX business_executions_plan_idx ON business_executions (owner_id, approval_plan_id);
+
+      CREATE TABLE business_execution_steps (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        execution_id TEXT NOT NULL REFERENCES business_executions (id) ON DELETE CASCADE,
+        sequence INTEGER NOT NULL,
+        capability_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        input_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL CHECK (status IN ('pending','blocked','awaiting_approval','ready','running','completed','failed','cancelled','skipped','verification_required')),
+        risk TEXT NOT NULL CHECK (risk IN ('low','medium','high','critical')),
+        approval_required INTEGER NOT NULL DEFAULT 0 CHECK (approval_required IN (0,1)),
+        external_state INTEGER NOT NULL DEFAULT 0 CHECK (external_state IN (0,1)),
+        retry_safe INTEGER NOT NULL DEFAULT 0 CHECK (retry_safe IN (0,1)),
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 2,
+        idempotency_key TEXT NOT NULL,
+        approval_task_id TEXT,
+        approval_id TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        failed_at TEXT,
+        result_json TEXT,
+        error_code TEXT,
+        error_detail TEXT,
+        verification_status TEXT NOT NULL DEFAULT 'unverified' CHECK (verification_status IN ('verified','unverified','failed','not_applicable')),
+        compensation_status TEXT NOT NULL DEFAULT 'not_supported' CHECK (compensation_status IN ('not_supported','available','completed','failed','manual_recovery')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, execution_id, sequence)
+      );
+      CREATE INDEX business_execution_steps_owner_idx ON business_execution_steps (owner_id, execution_id, sequence);
+      CREATE INDEX business_execution_steps_status_idx ON business_execution_steps (owner_id, status);
+
+      CREATE TABLE business_execution_verifications (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        execution_id TEXT NOT NULL REFERENCES business_executions (id) ON DELETE CASCADE,
+        step_id TEXT NOT NULL REFERENCES business_execution_steps (id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN ('verified','unverified','failed','not_applicable')),
+        method TEXT NOT NULL,
+        expected_json TEXT NOT NULL DEFAULT '{}',
+        observed_json TEXT NOT NULL DEFAULT '{}',
+        source_service TEXT NOT NULL,
+        evidence_ref TEXT,
+        detail TEXT NOT NULL DEFAULT '',
+        checked_at TEXT NOT NULL
+      );
+      CREATE INDEX business_execution_verifications_owner_idx ON business_execution_verifications (owner_id, execution_id, checked_at DESC);
+
+      CREATE TABLE business_execution_attempts (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        execution_id TEXT NOT NULL REFERENCES business_executions (id) ON DELETE CASCADE,
+        step_id TEXT NOT NULL REFERENCES business_execution_steps (id) ON DELETE CASCADE,
+        attempt_number INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('running','completed','failed','interrupted')),
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        worker_id TEXT,
+        job_id TEXT,
+        result_json TEXT,
+        error_code TEXT,
+        error_detail TEXT,
+        idempotency_key TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT '',
+        UNIQUE (owner_id, step_id, attempt_number)
+      );
+      CREATE INDEX business_execution_attempts_owner_idx ON business_execution_attempts (owner_id, execution_id, step_id, attempt_number);
+
+      CREATE TABLE business_execution_events (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        execution_id TEXT NOT NULL REFERENCES business_executions (id) ON DELETE CASCADE,
+        event_type TEXT NOT NULL,
+        detail_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX business_execution_events_owner_idx ON business_execution_events (owner_id, execution_id, created_at ASC);
+
+      CREATE TABLE business_execution_settings (
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        enabled_capabilities_json TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (owner_id, organisation_id)
+      );
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

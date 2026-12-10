@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { type ReactNode, useState, type FormEvent } from 'react';
 
 import { StatusPill } from '@/components/ui/StatusPill';
 import { ApiError, api } from '@/lib/client/api';
@@ -64,7 +64,13 @@ function tone(status: string): 'positive' | 'neutral' | 'warning' | 'danger' {
   return 'neutral';
 }
 
-export function BusinessOperationsWorkspace({ initial }: { initial: BusinessOperationsOverview }) {
+export function BusinessOperationsWorkspace({
+  initial,
+  children,
+}: {
+  initial: BusinessOperationsOverview;
+  children?: ReactNode;
+}) {
   const [overview, setOverview] = useState(initial);
   const [tab, setTab] = useState<Tab>('overview');
   const [busy, setBusy] = useState(false);
@@ -224,6 +230,7 @@ export function BusinessOperationsWorkspace({ initial }: { initial: BusinessOper
               </form>
             </div>
           </section>
+          {children}
         </div>
       </div>
     );
@@ -2141,6 +2148,7 @@ export function BusinessOperationsWorkspace({ initial }: { initial: BusinessOper
             </section>
           </section>
         ) : null}
+        {children}
       </div>
     </div>
   );

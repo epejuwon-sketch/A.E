@@ -8,6 +8,7 @@
 @import '../design/email.css';
 @import '../design/business.css';
 @import '../design/operations.css';
+@import '../design/execution.css';
 
 @theme inline {
   --color-void: var(--ae-void);

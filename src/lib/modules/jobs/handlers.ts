@@ -1850,6 +1850,38 @@ export function createJobHandlers(
       },
     },
     {
+      jobType: 'business.execution.run',
+      async execute({ ownerId, job, signal, reportProgress }) {
+        const executionId = stringValue(record(job.payload).executionId);
+        if (!executionId) {
+          throw new JobExecutionError(
+            'invalid_payload',
+            'A business execution id is required.',
+            false,
+          );
+        }
+        const { getBusinessExecutionService } = await import('@/lib/modules/business-execution');
+        const result = await getBusinessExecutionService().runExecution(ownerId, executionId, {
+          jobId: job.id,
+          workerId: `job:${job.id}`,
+          signal,
+          reportProgress: async (detail, data) => {
+            await reportProgress(detail, data);
+          },
+        });
+        if (result.retryableFailure) {
+          throw new JobExecutionError('execution_step_retryable', result.detail, true);
+        }
+        return {
+          status: result.status === 'completed' ? 'completed' : 'failed',
+          summary: result.detail,
+          output: { executionId, status: result.status },
+          externalState: result.externalState,
+          ...(result.status === 'completed' ? {} : { errorCode: result.status }),
+        };
+      },
+    },
+    {
       jobType: 'system.retention',
       async execute({ ownerId }) {
         const notifications = await deps.notifications!.prune(ownerId);

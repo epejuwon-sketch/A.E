@@ -112,6 +112,7 @@ export interface CapabilityContext {
     providerUsable: boolean;
   };
   operations?: { storageReady: boolean };
+  execution?: { storageReady: boolean; enabledActions: number; workerState: string };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -261,6 +262,8 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
         : 'unavailable';
   const businessReady = context.business?.storageReady === true;
   const operationsReady = context.operations?.storageReady === true;
+  const executionReady = context.execution?.storageReady === true;
+  const executionOperational = executionReady && context.execution?.workerState === 'running';
   const businessResearchStatus: CapabilityStatus =
     businessReady && context.business?.researchAvailable === true
       ? 'operational'
@@ -3641,6 +3644,33 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       executionSupport: 'adapter',
       approvalPolicy: 'none',
       verification: 'unit',
+    },
+    {
+      id: 'business.execution.run',
+      name: 'Approval-gated business execution',
+      description:
+        'Plans owner-scoped business actions, gates consequential actions behind exact owner approvals, runs them through durable jobs, and verifies each persisted outcome. Planning is not execution and a queued job is not a completed outcome.',
+      status: executionOperational
+        ? 'operational'
+        : executionReady
+          ? 'configured_unverified'
+          : 'unavailable',
+      runnable: executionOperational,
+      provider: 'internal',
+      requirements: [
+        'Writable business execution store',
+        'Enabled action capabilities',
+        'Running durable job worker',
+      ],
+      evidence: ['tests/unit/business-execution-service.test.ts'],
+      permission: 'admin',
+      module: 'business-execution',
+      inputSchema: '{ organisationId, objective, sourceType?, sourceId?, steps? }',
+      outputSchema: 'ExecutionView with steps, attempts, verifications and events',
+      risk: 'high',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+      verification: 'integration',
     },
     {
       id: 'operations.organisation.manage',

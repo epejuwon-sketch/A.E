@@ -32,6 +32,10 @@ const briefingSchema = z.object({
   sections: z.array(z.enum(briefingSections)).max(8).optional(),
 });
 
+const businessExecutionSchema = z.object({
+  executionId: z.uuid(),
+});
+
 const researchSchema = z.object({
   researchId: z.string().trim().min(1).max(128),
 });
@@ -231,6 +235,22 @@ function definition(
 }
 
 export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
+  definition({
+    id: 'business.execution.run',
+    name: 'Business execution run',
+    description:
+      'Runs an approved owner-scoped business execution through installed action adapters, then verifies every persisted outcome.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['business.execution.run'],
+    defaultTimeoutMs: 300_000,
+    defaultMaxRetries: 2,
+    notifyOnComplete: true,
+    capabilityIds: ['business.execution.run'],
+    payloadSchema: businessExecutionSchema,
+  }),
   definition({
     id: 'reminder.deliver',
     name: 'Reminder delivery',

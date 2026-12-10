@@ -76,6 +76,7 @@ import type {
   KpiDefinitionRecord,
   KpiResult,
   OperationalReportRecord,
+  OperationPermission,
   ProjectView,
   SalesOpportunityRecord,
   SupportTicketRecord,
@@ -114,6 +115,12 @@ export interface BusinessOperationsService {
   status(ownerId: string): Promise<BusinessOperationsStatus>;
   overview(ownerId: string, organisationId?: string | null): Promise<BusinessOperationsOverview>;
   contextFor(ownerId: string, query: string): Promise<string>;
+  assertPermission(
+    ownerId: string,
+    organisationId: string,
+    departmentId: string | null,
+    permission: OperationPermission,
+  ): Promise<void>;
   listOrganisations(ownerId: string): Promise<BusinessOrganisationRecord[]>;
   getOrganisation(ownerId: string, id: string): Promise<BusinessOrganisationRecord | null>;
   createOrganisation(
@@ -785,6 +792,18 @@ export function createBusinessOperationsService(
       ]
         .join('\n')
         .slice(0, 6_000);
+    },
+    async assertPermission(ownerId, organisationId, departmentId, permission) {
+      await organisationOrThrow(ownerId, organisationId);
+      if (departmentId) {
+        const department = await departmentOrThrow(ownerId, departmentId);
+        if (department.organisationId !== organisationId) {
+          throw new AuthorizationError('The department belongs to another organisation.');
+        }
+        await assertDepartmentPermission(ownerId, departmentId, permission);
+        return;
+      }
+      await assertOrganisationPermission(ownerId, organisationId, permission);
     },
     async listOrganisations(ownerId) {
       return repository.listOrganisations(ownerId);

@@ -150,6 +150,7 @@ src/
 │  │  ├─ multimodal/       Image generation/editing orchestration, versions and media queries
 │  │  ├─ email-intelligence/ Read-only Gmail discovery, evidence, confidence and integration mapping
 │  │  ├─ research/         Research planning, discovery, safe retrieval, evidence, monitors, reports
+│  │  ├─ business-execution/ Approval-gated action plans, durable runs, verification and compensation
 │  │  ├─ business-intelligence/ Owner-scoped markets, competitors, opportunities, growth and reports
 │  │  ├─ studio/           Creative Studio projects, compositions, versions and exports
 │  │  ├─ video/            Video Studio timelines, narration, derived media and exports
@@ -180,6 +181,8 @@ Research planning, evidence and reports: [`docs/research.md`](docs/research.md).
 Business intelligence, evidence rules, growth plans and reports: [`docs/business-intelligence.md`](docs/business-intelligence.md).
 
 Business operations, departments, workflows, KPIs and approval boundaries: [`docs/business-operations.md`](docs/business-operations.md).
+
+Approval-gated business execution, verified outcomes, retries, compensation and audit evidence: [`docs/business-execution.md`](docs/business-execution.md).
 Email intelligence, account discovery, consent and retention: [`docs/email-intelligence.md`](docs/email-intelligence.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).
