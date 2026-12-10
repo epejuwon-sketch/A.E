@@ -1,0 +1,70 @@
+{
+  "name": "a-e",
+  "version": "1.0.0-rc.1",
+  "private": true,
+  "description": "A E — a personal AI assistant. Minimalist interface, substantial capability.",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build:game-runtime": "node scripts/build-game-runtime.mjs",
+    "predev": "npm run build:game-runtime",
+    "prebuild": "npm run build:game-runtime",
+    "pretest": "npm run build:game-runtime",
+    "pretest:e2e": "npm run build:game-runtime",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "check:env": "node scripts/check-env.mjs",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "verify:release": "npm run verify && npm run test:e2e && npm audit --audit-level=high"
+  },
+  "dependencies": {
+    "@google/genai": "3.8.0",
+    "isolated-vm": "^7.0.2",
+    "next": "^15.5.29",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "server-only": "^0.0.1",
+    "three": "^0.182.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/postcss": "^4.1.14",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/node": "^24.7.2",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@types/three": "^0.182.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "globals": "^16.4.0",
+    "jsdom": "^27.0.0",
+    "postcss": "^8.5.6",
+    "prettier": "^3.6.2",
+    "tailwindcss": "^4.1.14",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.0",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "postcss": "$postcss"
+  }
+}

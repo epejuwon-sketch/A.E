@@ -1,0 +1,104 @@
+@import 'tailwindcss';
+@import '../design/tokens.css';
+@import '../design/components.css';
+@import '../design/video.css';
+@import '../design/three.css';
+@import '../design/game.css';
+@import '../design/vault.css';
+@import '../design/email.css';
+@import '../design/business.css';
+@import '../design/operations.css';
+@import '../design/execution.css';
+@import '../design/growth.css';
+
+@theme inline {
+  --color-void: var(--ae-void);
+  --color-charcoal-950: var(--ae-charcoal-950);
+  --color-charcoal-900: var(--ae-charcoal-900);
+  --color-charcoal-800: var(--ae-charcoal-800);
+  --color-silver-100: var(--ae-silver-100);
+  --color-silver-300: var(--ae-silver-300);
+  --color-silver-400: var(--ae-silver-400);
+  --color-silver-600: var(--ae-silver-600);
+  --color-accent: var(--ae-accent);
+  --font-sans: var(--ae-font-sans);
+  --font-mono: var(--ae-font-mono);
+  --radius-xs: var(--ae-radius-xs);
+  --radius-sm: var(--ae-radius-sm);
+  --radius-md: var(--ae-radius-md);
+  --radius-lg: var(--ae-radius-lg);
+  --radius-xl: var(--ae-radius-xl);
+  --shadow-sm: var(--ae-shadow-sm);
+  --shadow-md: var(--ae-shadow-md);
+  --shadow-lg: var(--ae-shadow-lg);
+  --ease-out: var(--ae-ease-out);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    height: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background-color: var(--ae-surface-base);
+    color: var(--ae-text);
+    font-family: var(--ae-font-sans);
+    font-size: var(--ae-text-base);
+    line-height: var(--ae-leading-normal);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  a {
+    color: inherit;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  img,
+  svg {
+    display: block;
+    max-width: 100%;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ae-accent);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  ::selection {
+    background: rgba(185, 198, 220, 0.24);
+    color: #ffffff;
+  }
+}

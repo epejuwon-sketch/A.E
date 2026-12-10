@@ -1,0 +1,42 @@
+import { requireOwnerSession } from '@/lib/modules/account';
+import { requireSession } from '@/lib/identity/request-session';
+import { RateLimitError, toPublicError } from '@/lib/platform/errors';
+import { noStoreJson } from '@/lib/platform/http';
+import { logger } from '@/lib/platform/logger';
+import { createRateLimiter } from '@/lib/platform/rate-limit';
+
+const configuredLimit = Number.parseInt(process.env.A_E_THREE_RATE_LIMIT ?? '', 10);
+const limiter = createRateLimiter({
+  limit: Number.isFinite(configuredLimit) && configuredLimit > 0 ? configuredLimit : 60,
+  windowMs: 60_000,
+});
+
+export async function requireThreeOwnerRead() {
+  const session = await requireSession();
+  requireOwnerSession(session);
+  return session;
+}
+
+export async function requireThreeOwner() {
+  const session = await requireSession();
+  requireOwnerSession(session);
+  const decision = limiter.check(session.subject);
+  if (!decision.allowed) {
+    throw new RateLimitError(Math.max(1, Math.ceil(decision.retryAfterMs / 1000)));
+  }
+  return session;
+}
+
+export function threeErrorResponse(
+  error: unknown,
+  requestIdValue: string,
+  route: string,
+): Response {
+  const { status, body } = toPublicError(error);
+  if (status >= 500) {
+    logger.error('three.api_failed', { route, requestId: requestIdValue, error });
+  } else {
+    logger.warn('three.api_rejected', { route, requestId: requestIdValue, status });
+  }
+  return noStoreJson({ ...body, requestId: requestIdValue }, { status });
+}

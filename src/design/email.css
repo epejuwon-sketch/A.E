@@ -1,0 +1,433 @@
+/* Email intelligence and discovered-account surface. */
+.ae-email {
+  display: grid;
+  gap: var(--ae-space-6);
+  min-width: 0;
+}
+
+.ae-email .ae-card,
+.ae-email__account,
+.ae-email__discovery {
+  min-width: 0;
+}
+
+.ae-email__summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ae-space-3);
+}
+
+.ae-email__summary-card {
+  display: grid;
+  gap: 2px;
+  padding: var(--ae-space-4);
+  border: 1px solid var(--ae-line);
+  border-radius: var(--ae-radius-md);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent), var(--ae-surface-raised);
+  box-shadow: var(--ae-shadow-hairline);
+  min-width: 0;
+}
+
+.ae-email__summary-value {
+  color: var(--ae-text);
+  font-family: var(--ae-font-display);
+  font-size: 1.5rem;
+  letter-spacing: var(--ae-tracking-tight);
+}
+
+.ae-email__summary-label {
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+}
+
+.ae-email__section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ae-space-3);
+  min-width: 0;
+}
+
+.ae-email__section-head > div {
+  min-width: 0;
+}
+
+.ae-email__connect-row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ae-space-3);
+  margin-top: var(--ae-space-4);
+}
+
+.ae-email__field {
+  display: grid;
+  gap: var(--ae-space-1);
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-2xs);
+  letter-spacing: var(--ae-tracking-wide);
+  text-transform: uppercase;
+  min-width: 0;
+}
+
+.ae-email__field input,
+.ae-email__field select {
+  min-height: var(--ae-tap-target);
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--ae-line);
+  border-radius: var(--ae-radius-sm);
+  background: var(--ae-surface-sunken);
+  color: var(--ae-text);
+  padding: 0 var(--ae-space-3);
+  font-size: var(--ae-text-sm);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.ae-email__field input:focus,
+.ae-email__field select:focus {
+  outline: none;
+  box-shadow: var(--ae-glow-focus);
+  border-color: var(--ae-line-strong);
+}
+
+.ae-email__connect-row .ae-email__field {
+  flex: 1 1 16rem;
+}
+
+.ae-email__notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ae-space-3);
+  margin-top: var(--ae-space-4);
+  padding: var(--ae-space-3) var(--ae-space-4);
+  border: 1px solid color-mix(in srgb, var(--ae-warning) 30%, transparent);
+  border-radius: var(--ae-radius-sm);
+  background: color-mix(in srgb, var(--ae-warning) 8%, transparent);
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-sm);
+}
+
+.ae-email__notice p {
+  margin: 0;
+}
+
+.ae-email__consent {
+  margin-top: var(--ae-space-4);
+  border-top: 1px solid var(--ae-line-faint);
+  padding-top: var(--ae-space-3);
+}
+
+.ae-email__consent summary {
+  cursor: pointer;
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-sm);
+  min-height: var(--ae-tap-target);
+  display: flex;
+  align-items: center;
+}
+
+.ae-email__consent ul {
+  display: grid;
+  gap: var(--ae-space-2);
+  margin: var(--ae-space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ae-email__consent li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ae-email__consent code {
+  color: var(--ae-accent);
+  font-family: var(--ae-font-mono);
+  font-size: var(--ae-text-2xs);
+  overflow-wrap: anywhere;
+}
+
+.ae-email__consent li span {
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-sm);
+  line-height: var(--ae-leading-normal);
+}
+
+.ae-email__accounts {
+  display: grid;
+  gap: var(--ae-space-3);
+}
+
+.ae-email__account {
+  display: grid;
+  gap: var(--ae-space-3);
+}
+
+.ae-email__account-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ae-email__account-email {
+  color: var(--ae-text);
+  font-size: var(--ae-text-base);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.ae-email__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2) var(--ae-space-4);
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-xs);
+  line-height: var(--ae-leading-normal);
+}
+
+.ae-email__settings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ae-space-3);
+}
+
+.ae-email__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  align-items: center;
+}
+
+.ae-email .ae-button {
+  min-height: var(--ae-tap-target);
+}
+
+.ae-email__filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
+  gap: var(--ae-space-3);
+}
+
+.ae-email__category {
+  display: grid;
+  gap: var(--ae-space-3);
+}
+
+.ae-email__category-title {
+  margin: 0;
+  color: var(--ae-text-tertiary);
+  font-family: var(--ae-font-interface);
+  font-size: var(--ae-text-xs);
+  font-weight: 500;
+  letter-spacing: var(--ae-tracking-widest);
+  text-transform: uppercase;
+}
+
+.ae-email__discoveries {
+  display: grid;
+  gap: var(--ae-space-3);
+}
+
+.ae-email__discovery {
+  display: grid;
+  gap: var(--ae-space-3);
+  padding: var(--ae-space-5);
+}
+
+.ae-email__discovery-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ae-space-3);
+}
+
+.ae-email__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--ae-space-3);
+  min-width: 0;
+}
+
+.ae-email__monogram {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--ae-line-strong);
+  border-radius: var(--ae-radius-sm);
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.09), transparent 60%), var(--ae-charcoal-800);
+  color: var(--ae-silver-200);
+  font-family: var(--ae-font-display);
+  font-size: var(--ae-text-xs);
+  letter-spacing: 0.06em;
+}
+
+.ae-email__service-name {
+  margin: 0;
+  color: var(--ae-text);
+  font-size: var(--ae-text-lg);
+  font-weight: 500;
+  letter-spacing: var(--ae-tracking-tight);
+  overflow-wrap: anywhere;
+}
+
+.ae-email__association {
+  margin: 0;
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-sm);
+  line-height: var(--ae-leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.ae-email__integration {
+  display: grid;
+  gap: 2px;
+  padding: var(--ae-space-3);
+  border: 1px solid var(--ae-line-faint);
+  border-radius: var(--ae-radius-sm);
+  background: var(--ae-surface-sunken);
+  font-size: var(--ae-text-sm);
+  color: var(--ae-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ae-email__integration strong {
+  color: var(--ae-text);
+  font-weight: 500;
+}
+
+.ae-email__text-link {
+  color: var(--ae-accent);
+  font-size: var(--ae-text-xs);
+  text-decoration: none;
+}
+
+.ae-email__text-link:hover {
+  color: var(--ae-accent-strong);
+  text-decoration: underline;
+}
+
+.ae-email__disclaimer {
+  margin: 0;
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-xs);
+  line-height: var(--ae-leading-normal);
+}
+
+.ae-email__discovery-actions {
+  display: grid;
+  gap: var(--ae-space-2);
+}
+
+.ae-email__account-evidence {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  padding-top: var(--ae-space-2);
+  border-top: 1px solid var(--ae-line-faint);
+}
+
+.ae-email__email-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  padding: 0 var(--ae-space-2);
+  border: 1px solid var(--ae-line);
+  border-radius: var(--ae-radius-full);
+  color: var(--ae-text-secondary);
+  font-size: var(--ae-text-xs);
+  overflow-wrap: anywhere;
+}
+
+.ae-email__scans {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ae-email__scan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--ae-space-3);
+  padding: var(--ae-space-3) var(--ae-space-5);
+  border-bottom: 1px solid var(--ae-line-faint);
+}
+
+.ae-email__scan:last-child {
+  border-bottom: 0;
+}
+
+.ae-email__scan > div {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ae-email__scan-title {
+  color: var(--ae-text);
+  font-size: var(--ae-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.ae-email__scan-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2) var(--ae-space-3);
+  color: var(--ae-text-tertiary);
+  font-size: var(--ae-text-xs);
+}
+
+@media (max-width: 900px) {
+  .ae-email__summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ae-email__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ae-email__field--search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .ae-email__settings,
+  .ae-email__filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ae-email__discovery {
+    padding: var(--ae-space-4);
+  }
+
+  .ae-email__discovery-head {
+    flex-direction: column;
+  }
+
+  .ae-email__account-evidence {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ae-email * {
+    scroll-behavior: auto;
+  }
+}

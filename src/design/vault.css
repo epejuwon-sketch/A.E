@@ -1,0 +1,315 @@
+.ae-vault {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-6);
+  min-width: 0;
+}
+
+.ae-vault__back {
+  margin-bottom: var(--ae-space-4);
+  flex-wrap: wrap;
+}
+
+.ae-vault__summary {
+  display: grid;
+  gap: var(--ae-space-5);
+}
+
+.ae-vault__summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ae-space-3);
+}
+
+.ae-vault__summary-grid > div {
+  min-width: 0;
+  padding: var(--ae-space-3);
+  border: 1px solid var(--ae-border-subtle);
+  border-radius: var(--ae-radius-md);
+  background: var(--ae-surface-raised);
+}
+
+.ae-vault__metric {
+  display: block;
+  font-family: var(--ae-font-display);
+  font-size: clamp(1.1rem, 3vw, 1.55rem);
+  color: var(--ae-text-strong);
+  overflow-wrap: anywhere;
+}
+
+.ae-vault__metric-label {
+  display: block;
+  margin-top: var(--ae-space-1);
+  color: var(--ae-text-muted);
+  font-size: var(--ae-text-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ae-vault__import-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: var(--ae-space-4);
+  align-items: start;
+}
+
+.ae-vault__file {
+  padding: var(--ae-space-3);
+}
+
+.ae-vault__textarea {
+  min-height: 11rem;
+  resize: vertical;
+  font-family: var(--ae-font-mono);
+  font-size: var(--ae-text-sm);
+  line-height: 1.55;
+}
+
+.ae-vault__preview {
+  margin-top: var(--ae-space-4);
+}
+
+.ae-vault__preview-head {
+  display: flex;
+  gap: var(--ae-space-4);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.ae-vault__alerts {
+  padding: var(--ae-space-3) var(--ae-space-4);
+  border: 1px solid var(--ae-border-subtle);
+  border-radius: var(--ae-radius-sm);
+  background: var(--ae-surface-raised);
+  color: var(--ae-text-muted);
+  font-size: var(--ae-text-sm);
+}
+
+.ae-vault__alerts ul {
+  margin: var(--ae-space-2) 0 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: var(--ae-space-1);
+}
+
+.ae-vault__preview-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ae-vault__preview-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--ae-space-3);
+  align-items: start;
+  padding: var(--ae-space-4);
+  border-top: 1px solid var(--ae-border-subtle);
+  cursor: pointer;
+}
+
+.ae-vault__preview-item--blocked {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.ae-vault__preview-item input[type='checkbox'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.15rem;
+  accent-color: var(--ae-accent);
+}
+
+.ae-vault__preview-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-1);
+  min-width: 0;
+}
+
+.ae-vault__preview-badges {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-1);
+  align-items: flex-end;
+}
+
+.ae-vault__variable {
+  display: block;
+  font-family: var(--ae-font-mono);
+  font-size: var(--ae-text-sm);
+  color: var(--ae-text-strong);
+  overflow-wrap: anywhere;
+}
+
+.ae-vault__masked {
+  font-family: var(--ae-font-mono);
+  color: var(--ae-text-muted);
+  letter-spacing: 0.08em;
+}
+
+.ae-vault__issue {
+  color: var(--ae-danger);
+  font-size: var(--ae-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.ae-vault__warning {
+  color: var(--ae-warning);
+  font-size: var(--ae-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.ae-vault__import-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+  padding: var(--ae-space-4);
+  border-top: 1px solid var(--ae-border-subtle);
+}
+
+.ae-vault__confirm {
+  align-items: flex-start;
+}
+
+.ae-vault__providers,
+.ae-vault__stored {
+  display: grid;
+  gap: var(--ae-space-4);
+}
+
+.ae-vault__provider,
+.ae-vault__credential {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+  min-width: 0;
+}
+
+.ae-vault__provider-head,
+.ae-vault__credential-head {
+  display: flex;
+  gap: var(--ae-space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.ae-vault__provider-meta,
+.ae-vault__credential-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ae-space-2) var(--ae-space-4);
+  color: var(--ae-text-muted);
+  font-size: var(--ae-text-sm);
+}
+
+.ae-vault__provider-meta strong,
+.ae-vault__credential-meta strong {
+  color: var(--ae-text);
+  font-weight: 500;
+}
+
+.ae-vault__capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+}
+
+.ae-vault__revoke {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-3);
+  padding: var(--ae-space-3);
+  border: 1px solid var(--ae-border-strong);
+  border-radius: var(--ae-radius-sm);
+}
+
+.ae-vault__env-detail {
+  padding: 0 var(--ae-space-4) var(--ae-space-3);
+}
+
+.ae-vault__env-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ae-border-subtle);
+}
+
+.ae-vault__env-row {
+  display: flex;
+  gap: var(--ae-space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--ae-space-3) var(--ae-space-4);
+  border-bottom: 1px solid var(--ae-border-subtle);
+  min-width: 0;
+}
+
+.ae-vault__env-row:last-child {
+  border-bottom: 0;
+}
+
+.ae-vault__env-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ae-space-2);
+  align-items: center;
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.ae-vault__discovery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ae-space-4);
+  margin-top: var(--ae-space-3);
+}
+
+.ae-vault__discovery > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ae-space-2);
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .ae-vault__summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ae-vault__import-grid,
+  .ae-vault__discovery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .ae-vault__preview-item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .ae-vault__preview-badges {
+    grid-column: 2;
+    align-items: flex-start;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .ae-vault__provider-head,
+  .ae-vault__credential-head,
+  .ae-vault__env-row {
+    flex-direction: column;
+  }
+
+  .ae-vault__env-state {
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .ae-vault__provider-meta,
+  .ae-vault__credential-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ae-vault__summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
