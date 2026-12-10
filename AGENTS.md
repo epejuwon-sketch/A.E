@@ -318,3 +318,24 @@ npm run check:env
   Disconnecting Gmail preserves derived data until explicit deletion. Migration head is 28
   (`email_accounts`, `email_discovery_scans`, `email_discovered_services`,
   `email_discovery_evidence`). See `docs/email-intelligence.md`.
+
+- Business intelligence (Prompt 33) lives in `src/lib/modules/business-intelligence`, with
+  owner-only routes under `/api/business-intelligence` and the workspace at
+  `/business-intelligence`. Workspaces store markets, competitors, customer hypotheses, evidence,
+  experiments, opportunities, growth plans, reports and monitors. External research is reported as
+  unavailable until a real search provider is verified; no market fact, metric or citation is
+  fabricated. Planning context may include stored business evidence but never treats it as
+  instruction. Migration head is 29. See `docs/business-intelligence.md`.
+
+- Business operations (Prompt 34) lives in `src/lib/modules/business-operations`, with owner-only
+  routes under `/api/business-operations` and the workspace at `/business-operations`. Organisations
+  own departments, roles, teams, responsibilities, projects, workflows, SOPs, CRM contacts and
+  interactions, sales opportunities, budgets, manual financial entries, support tickets, hiring
+  plans, candidates, onboarding, training, performance reviews, KPIs, reports and approval
+  references. Projects reuse planning tasks rather than duplicating task state; approval-required
+  tasks cannot complete before the linked planning approval. Business approvals delegate to
+  `PlanningService.decideTaskApproval` and then apply one narrow local transition. KPI computation
+  returns `available: false` with `value: null` when its source has no records; it never substitutes
+  zero. Financial entries are explicitly manual and unverified. No message send, payment, bank
+  balance, employee identity or CARAVAN database access exists. Migration head is 30. See
+  `docs/business-operations.md`.
