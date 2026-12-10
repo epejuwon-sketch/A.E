@@ -53,7 +53,7 @@ npm run build
 npm run test:e2e
 ```
 
-Results are recorded in the Prompt 01 completion report and extended by later prompts. Coverage includes: all five routes render
+Results are recorded in the Prompt 01 completion report and extended by each later feature gate. Coverage includes: all five routes render
 with a single `h1`; no horizontal overflow at any tested viewport; the rail/tab bar swap at 768px;
 labels appear at 1024px; tap targets ≥ 44px on phones; composer visible in portrait and landscape;
 `--ae-viewport-height` populated by the visual-viewport hook. Prompt 24 adds `/media` to the route

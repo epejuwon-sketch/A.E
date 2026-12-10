@@ -224,6 +224,24 @@ test('financial operations stay approval-gated, honest and responsive', async ({
   expect(csv.headers()['content-type']).toContain('text/csv');
   expect(await csv.text()).toContain('owner-recorded management data; not audited');
 
+  const uiDraftResponse = await post('/api/business-operations/finance', {
+    data: {
+      action: 'create_invoice',
+      organisationId,
+      payload: {
+        documentType: 'invoice',
+        issueOn: '2026-12-01',
+        dueOn: '2026-12-15',
+        currency: 'NGN',
+        recipient: 'ui-approval@example.com',
+        lines: [{ description: 'UI approval probe', quantity: 1, unitAmountMinor: 50_000 }],
+      },
+    },
+  });
+  expect(uiDraftResponse.status()).toBe(201);
+  const uiDraft = ((await uiDraftResponse.json()) as { invoice: { id: string; number: string } })
+    .invoice;
+
   await page.goto('/business-operations', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Finance', exact: true }).click();
   await expect(
@@ -234,5 +252,26 @@ test('financial operations stay approval-gated, honest and responsive', async ({
   await expect(
     page.getByRole('button', { name: 'Request approval to apply' }).first(),
   ).toBeVisible();
+
+  const draftCard = page.locator('.ae-operations__project').filter({ hasText: uiDraft.number });
+  await expect(draftCard).toBeVisible();
+  await draftCard.getByRole('button', { name: /Request dispatch approval/ }).click();
+  await expect(page.getByText(/Dispatch approval requested/)).toBeVisible();
+  await expect(page.getByText(/Execution is waiting for owner approval/)).toHaveCount(0);
+
+  const executionOverview = await page.request.get(
+    `/api/business-execution/overview?organisationId=${organisationId}`,
+  );
+  expect(executionOverview.ok()).toBe(true);
+  const executionData = (await executionOverview.json()) as {
+    overview: {
+      executions: Array<{ objective: string; status: string }>;
+    };
+  };
+  const requested = executionData.overview.executions.find((entry) =>
+    entry.objective.includes(uiDraft.number),
+  );
+  expect(requested?.status).toBe('awaiting_approval');
+
   await expectNoHorizontalOverflow(page);
 });

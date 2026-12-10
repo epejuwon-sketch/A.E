@@ -216,15 +216,15 @@ administrative funding surface. The baseline below is implemented in code and co
 | VIGIL API anonymous or cross-origin write       | `401` / `403`                                  |
 | VIGIL retention with incident evidence          | Referenced event preserved                     |
 
-## Known gaps (later prompts)
+## Known gaps (release candidate)
 
 - No external identity provider, MFA or account recovery. Passphrases are the only production
   sign-in method; OIDC is a reserved boundary only.
 - VIGIL observes `account_events` and security-relevant Waterflow topics. Native account events are
   retained outside VIGIL's own retention, and module-local tables are not shadowed into VIGIL.
 - Rate limiting and the verified-provider state are per-process memory, not shared across instances.
-  A multi-instance deployment must verify on each instance (or a later prompt must persist the
-  verification result); A E never assumes a connection from configuration alone.
+  A multi-instance deployment must verify on each instance; A E never assumes a connection from
+  configuration alone.
 - `style-src` permits inline styles because React uses inline style attributes for dynamic values.
 - No key rotation procedure yet.
 - Previews require Docker and a restricted socket; without them the preview provider reports blocked.
@@ -306,3 +306,24 @@ administrative funding surface. The baseline below is implemented in code and co
   and version before recording provenance.
 - The browser viewport never receives provider credentials. Assistant calls happen on the server.
 - No 3D export includes a game runtime, and no server-side renderer is claimed.
+
+## Financial operations
+
+- Every finance read and write is owner-scoped and organisation-scoped. Membership permissions
+  (`finance.read`, `finance.write`) are checked again inside the service, not only in the route.
+- Ledger entries must balance before they are stored. Idempotency keys prevent duplicate invoices and
+  payments; version and payload hashes bind approvals to the exact record.
+- A E has no bank connection, payment credential or payment provider. It cannot read balances,
+  initiate transfers or mark an invoice paid without an explicit owner-recorded payment.
+- Invoice dispatch, credit-note application and budget revisions use execution approvals. The
+  finance UI creates the approval request; it does not start an unapproved execution. No invoice is
+  actually sent.
+- Recurring-cost reminders only notify. Delivery advances the next due date and records an audit
+  event with `paymentInitiated: false`.
+- Dates are validated as real calendar dates before storage. Month-end recurrence clamps to the last
+  valid day instead of silently rolling into the next month.
+- CSV exports neutralise spreadsheet formulas and escape XML in other downloaded reports. Reports
+  label the data as owner-recorded management information, not audited financial statements.
+- Finance audit events record status changes, verification, approvals, executions, reminders and
+  compensation without storing bank credentials or payment secrets.
+- CARAVAN funding data remains in CARAVAN. A E never queries CARAVAN's database directly.

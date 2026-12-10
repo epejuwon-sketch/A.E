@@ -41,6 +41,10 @@ work later when load or isolation actually demands it.
 | Video Studio            | Owner video timelines, motion/transitions, media import, audio mixing, immutable versions and browser-recorded exports         | `src/lib/modules/video`, `src/components/video`, `src/app/api/video-studio`                   | Implemented; browser recording required                       |
 | 3D Studio               | Procedural scene scripts, isolated compilation, browser WebGL preview, animations, interactions, model import and exports      | `src/lib/modules/three`, `src/components/three`, `src/app/api/3d-studio`                      | Implemented; WebGL browser required                           |
 | Credential vault        | Owner-scoped encrypted provider credentials, import provenance, environment precedence, provider health and bounded validation | `src/lib/modules/vault`, `src/components/settings/CredentialManager.tsx`, `src/app/api/vault` | Implemented; live provider validation required                |
+| Business operations     | Organisations, departments, projects, workflows, CRM, people, support, SOPs, KPIs and reports                                  | `src/lib/modules/business-operations`, `src/components/business-operations`                   | Implemented; owner-recorded data                              |
+| Financial operations    | Balanced ledger, invoices, quotes, credit notes, budgets, forecasts, recurring reminders and revenue intelligence              | `src/lib/modules/business-operations/finance.ts`, `src/app/api/business-operations`           | Implemented; no bank, payment or audit claim                  |
+| Growth operations       | Campaigns, consent-aware audiences, attribution, experiments, analytics and reports                                            | `src/lib/modules/growth-operations`, `src/lib/modules/growth`                                 | Implemented; external channels require a verified provider    |
+| Business execution      | Durable approval-gated action plans, verification, retries, compensation and audit evidence                                    | `src/lib/modules/business-execution`                                                          | Implemented; only registered adapters                         |
 
 The frontend never imports a module that holds credentials. Provider status is resolved on the
 server and passed down as plain data (`ProviderStatus`).
@@ -198,7 +202,7 @@ Execution routes through `executeSkillManifest`, never through generated code.
 
 Growth operations is an owner-scoped business module, not a general marketing automation service. It stores objectives, audience definitions, campaign drafts, immutable campaign versions, content drafts, leads, experiments, metric observations and reports. It never owns a channel account, a mailbox, an advertising budget or a payment credential.
 
-Campaign activation is approval-gated through the existing Business Execution boundary. The approval plan binds a campaign version id and content hash. A later version invalidates the earlier approval. Internal status changes use the durable execution engine; external publishing, sending and spend remain unavailable until a later prompt adds a connected, verified provider.
+Campaign activation is approval-gated through the existing Business Execution boundary. The approval plan binds a campaign version id and content hash. A later version invalidates the earlier approval. Internal status changes use the durable execution engine; external publishing, sending and spend remain unavailable until a connected, verified provider is configured and approved.
 
 Audience membership is computed from stored CRM records. Consent is explicit and unknown or withdrawn consent is never treated as granted. Lead creation never contacts the person. Conversions are recorded against CRM opportunities, not invented revenue.
 
@@ -216,12 +220,14 @@ database driver is imported anywhere in `src/`, and A E's own storage layer is c
 `src/lib/db` and the conversation repository. That keeps the separation structural rather than
 aspirational.
 
-## Deliberate non-goals after Prompt 15
+## Deliberate non-goals at the release candidate
 
-The core baseline is complete. Prompts 16–30 add features without replacing these boundaries:
-scheduled background work, a durable Waterflow transport, autonomous plan runners, full framework
-development servers, CARAVAN funding data, payments, image generation, voice output and deployment
-automation. SKILLFORGE and VIGIL now have governed implementations; the rest remain boundaries.
+The boundaries above are stable through Prompt 40. Deliberately absent are autonomous external
+actions without approval, payment initiation or bank connectivity, CARAVAN funding data stored
+inside A E, full framework development servers, unrestricted browser or command access, autonomous
+plan runners that bypass approval, and production deployment automation. Scheduled jobs, durable
+Waterflow outbox delivery, image generation, browser voice playback and governed SKILLFORGE/VIGIL
+implementations are present; they do not remove the approval boundary.
 
 ## Google personal boundary
 
@@ -282,3 +288,19 @@ Resolution order is deployment environment, then the active encrypted vault scop
 Provider health reports `CONFIGURED` until a bounded live validation succeeds. AEGIS remains the
 existing identity and approval boundary; ARGON remains the dependency check that blocks capabilities
 whose required provider is not verified. See [`credentials.md`](credentials.md).
+
+## Business, finance and growth boundary
+
+`src/lib/modules/business-operations` owns organisations, membership permissions, CRM, projects,
+workflows, support, people operations, SOPs, KPIs, budgets, the finance ledger, invoices, forecasts,
+recurring costs and reports. Finance uses dedicated tables and audit records but remains inside the
+same SQLite database and backup path. A E never reads a bank balance or initiates a payment.
+
+`src/lib/modules/business-execution` owns the durable action plan used when a business action needs
+approval. It executes only registered adapters, verifies outcomes, supports bounded retries and
+compensation, and records evidence. The finance UI submits exact versions and payload hashes; it
+does not start an unapproved execution.
+
+`src/lib/modules/growth-operations` and `src/lib/modules/growth` own campaigns, versions, consent,
+audiences, leads, attribution, experiments, analytics ingestion and reports. Provider reads require
+verification, and external publishing or spend remains unavailable without a connected provider.

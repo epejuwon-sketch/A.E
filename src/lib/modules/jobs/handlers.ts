@@ -1860,10 +1860,8 @@ export function createJobHandlers(
         }
         await reportProgress('Checking the recorded recurring cost.');
         const { getBusinessOperationsService } = await import('@/lib/modules/business-operations');
-        const cost = await getBusinessOperationsService().getRecurringCost(
-          ownerId,
-          recurringCostId,
-        );
+        const operations = getBusinessOperationsService();
+        const cost = await operations.getRecurringCost(ownerId, recurringCostId);
         if (!cost) {
           return {
             status: 'completed',
@@ -1904,6 +1902,11 @@ export function createJobHandlers(
             paymentInitiated: false,
           },
         });
+        const advanced = await operations.advanceRecurringCostReminder(
+          ownerId,
+          cost.id,
+          cost.nextDueOn,
+        );
         return {
           status: 'completed',
           summary: `Recurring cost reminder delivered for ${cost.vendor}. No payment was initiated.`,
@@ -1911,7 +1914,7 @@ export function createJobHandlers(
             recurringCostId: cost.id,
             expectedAmountMinor: cost.expectedAmountMinor,
             currency: cost.currency,
-            nextDueOn: cost.nextDueOn,
+            nextDueOn: advanced.nextDueOn,
             paymentInitiated: false,
           },
           externalState: 'not_attempted',

@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { existsSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { listCapabilities } from '@/lib/modules/capabilities';
@@ -72,6 +74,10 @@ describe('capability registry', () => {
     for (const capability of capabilities) {
       expect(capability.evidence.length).toBeGreaterThan(0);
       expect(capability.requirements.length).toBeGreaterThan(0);
+      for (const evidence of capability.evidence) {
+        expect(evidence, capability.id).toMatch(/^tests\//);
+        expect(existsSync(evidence), `${capability.id}: ${evidence}`).toBe(true);
+      }
     }
   });
 

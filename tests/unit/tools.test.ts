@@ -8,6 +8,7 @@ import { defineTool } from '@/lib/modules/tools/types';
 import type { Logger } from '@/lib/platform/logger';
 import { NotFoundError, ValidationError } from '@/lib/platform/errors';
 import { ok } from '@/lib/platform/result';
+import { APP_VERSION } from '@/lib/version';
 
 const silent: Logger = {
   debug: () => undefined,
@@ -70,7 +71,7 @@ describe('tool registry', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       const value = result.value as { version: string; capabilities: { devSession: boolean } };
-      expect(value.version).toBe('0.1.0');
+      expect(value.version).toBe(APP_VERSION);
       expect(value.capabilities.devSession).toBe(false);
     }
   });

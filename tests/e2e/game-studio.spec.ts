@@ -30,7 +30,7 @@ test('a game is created, played and saved as a new version', async ({ page }) =>
 
   await page.goto(`/game-studio/${project.id}`);
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
-  await expect(page.getByText(/Version 1/)).toBeVisible();
+  await expect(page.getByText(/Version 1 ·/)).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   const frame = page.frameLocator('iframe[title="Playable game preview"]');
@@ -67,6 +67,6 @@ test('a game is created, played and saved as a new version', async ({ page }) =>
   await expect(page.getByText(/unsaved changes/)).toBeVisible();
   await page.getByRole('button', { name: 'Save version' }).click();
   await expect(page.getByText('Saved version 2.')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(/Version 2/)).toBeVisible();
+  await expect(page.getByText(/Version 2 ·/)).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });

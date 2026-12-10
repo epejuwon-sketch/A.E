@@ -1,6 +1,6 @@
 {
   "name": "a-e",
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "A E — a personal AI assistant. Minimalist interface, substantial capability.",
   "engines": {
@@ -10,6 +10,8 @@
     "build:game-runtime": "node scripts/build-game-runtime.mjs",
     "predev": "npm run build:game-runtime",
     "prebuild": "npm run build:game-runtime",
+    "pretest": "npm run build:game-runtime",
+    "pretest:e2e": "npm run build:game-runtime",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

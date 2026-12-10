@@ -365,6 +365,63 @@ describe('enterprise financial operations', () => {
     expect(audit.some((event) => event.action === 'finance.transaction.verified')).toBe(true);
   });
 
+  it('rejects impossible calendar dates before storing finance records', async () => {
+    const org = await organisation();
+    await expect(
+      service.createFinancialEntry(OWNER, org.id, {
+        kind: 'expense',
+        category: 'Software',
+        amountMinor: 1_000,
+        currency: 'NGN',
+        occurredOn: '2026-02-30',
+      }),
+    ).rejects.toThrow(/calendar date/i);
+    await expect(
+      service.createInvoice(OWNER, org.id, {
+        documentType: 'invoice',
+        issueOn: '2026-12-01',
+        dueOn: '2026-13-01',
+        currency: 'NGN',
+        recipient: 'billing@example.com',
+        lines: [{ description: 'Implementation', quantity: 1, unitAmountMinor: 1_000 }],
+      }),
+    ).rejects.toThrow(/calendar date/i);
+    await expect(
+      service.createBudget(OWNER, org.id, {
+        name: 'Invalid period',
+        periodStart: '2026-12-01',
+        periodEnd: '2026-11-31',
+        currency: 'NGN',
+        thresholdPercent: 80,
+        lines: [{ category: 'Software', plannedMinor: 1_000 }],
+      }),
+    ).rejects.toThrow(/calendar date/i);
+  });
+
+  it('advances a recurring reminder after delivery and clamps month ends', async () => {
+    const org = await organisation();
+    const monthly = await service.createRecurringCost(OWNER, org.id, {
+      vendor: 'Cloud provider',
+      category: 'Hosting',
+      expectedAmountMinor: 15_000,
+      currency: 'NGN',
+      frequency: 'monthly',
+      nextDueOn: '2026-01-31',
+    });
+    const advanced = await service.advanceRecurringCostReminder(OWNER, monthly.id, '2026-01-31');
+    expect(advanced.nextDueOn).toBe('2026-02-28');
+    expect(advanced.version).toBe(2);
+
+    const repeated = await service.advanceRecurringCostReminder(OWNER, monthly.id, '2026-01-31');
+    expect(repeated.nextDueOn).toBe('2026-02-28');
+    expect(repeated.version).toBe(2);
+
+    const audit = await repository.listFinanceAudit(OWNER, org.id);
+    expect(audit.some((event) => event.action === 'finance.recurring_cost.reminder_advanced')).toBe(
+      true,
+    );
+  });
+
   it('generates and exports a formula-safe finance report with provenance', async () => {
     const org = await organisation();
     await service.createFinancialEntry(OWNER, org.id, {

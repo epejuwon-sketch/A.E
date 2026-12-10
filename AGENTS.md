@@ -2,8 +2,9 @@
 
 ## What this is
 
-A E is a personal AI assistant built over 30 prompts. This repository is at **Prompt 26
-(Video Studio, motion design, timeline editing and media production)**. Do not restart the project or replace completed work; build on it.
+A E is a personal AI assistant built over 40 prompts. This repository is at **Prompt 40
+(release-readiness gate)**: version `1.0.0-rc.1`, migrations 1–35. Do not restart the project or
+replace completed work; build on it.
 
 ## Commands
 
@@ -42,9 +43,10 @@ npm run check:env
 - Owner account state lives in `owner_profiles`; security events in `account_events`. Identity
   changes require the current password and password changes revoke other owner sessions.
 - Google integrations share one OAuth application. Client Secret and OAuth tokens are AES-256-GCM
-  encrypted with `A_E_TOKEN_ENCRYPTION_KEY`. Drive is the only implemented Google API operation;
-  every other catalogue entry is `contract_only` and the UI must say so. OAuth uses PKCE and a
-  single-use hashed state.
+  encrypted with `A_E_TOKEN_ENCRYPTION_KEY`. Drive, Docs, Sheets, Slides, Forms, Gmail, Calendar,
+  Tasks, Contacts, Cloud and digital APIs have governed implementations; check each module's status
+  and docs. Catalogue entries without an implementation remain `contract_only`. OAuth uses PKCE and
+  a single-use hashed state.
 - UI: use design tokens in `src/design/tokens.css`. Do not hard-code colours, spacing or motion.
 - New UI must work at 414 × 896 first, then tablet (768) and desktop (1024+).
 - Any control that is not functional must be disabled with a visible, honest explanation.
@@ -68,7 +70,24 @@ npm run check:env
 - `src/lib/platform/*` — env validation, structured logger, errors, HTTP guards, rate limiter.
 - `src/design/*` — tokens and component CSS.
 
-## Known state (Prompt 26)
+## Release state (Prompt 40)
+
+- Version `1.0.0-rc.1`; migration head 35. Every migration prefix is tested against an in-memory
+  database, the head is idempotent and a pre-upgrade row survives later migrations.
+- Release gate commands: `npm run lint`, `npm run typecheck`, `npm run test`, `npm run build`,
+  `npm run test:e2e`, `npm run format:check`, plus the dependency audit documented in the completion
+  report. `npm run test` builds `public/game-runtime/ae-game-runtime.js` first.
+- Finance lives in `src/lib/modules/business-operations/finance.ts` and the service. The ledger is
+  balanced double-entry and owner-recorded. There is no bank connection, payment initiation or
+  audited statement claim. Invoice dispatch, credit-note application and budget revisions request an
+  execution approval; the UI must not start an unapproved execution. Recurring reminders only notify
+  and advance the due date. Impossible calendar dates are rejected; month-end recurrence clamps.
+- CI must run with no provider credentials and still pass. Tests use in-memory SQLite and fake
+  providers; they must never assert a live Gemini, Google, Tavily or CARAVAN connection.
+- Historical sections below describe individual feature gates. Where an older sentence conflicts
+  with current source and tests, the source, tests and this release section win.
+
+## Known state (historical feature notes through Prompt 38)
 
 - Gemini is the only provider. `GEMINI_API_KEY` present means `configured_unverified`; only a live
   `POST /api/intelligence/verify` (Settings → Verify connection) moves it to `connected`.
@@ -337,8 +356,9 @@ npm run check:env
   `PlanningService.decideTaskApproval` and then apply one narrow local transition. KPI computation
   returns `available: false` with `value: null` when its source has no records; it never substitutes
   zero. Financial entries are explicitly manual and unverified. No message send, payment, bank
-  balance, employee identity or CARAVAN database access exists. Migration head is 30. See
-  `docs/business-operations.md`.
+  balance, employee identity or CARAVAN database access exists. Prompt 39 adds invoicing, quotes,
+  credit notes, budgets, forecasts, recurring-cost reminders and revenue intelligence on migration
+  head 35. See `docs/business-operations.md` and `docs/financial-operations.md`.
 
 - Growth operations lives in `src/lib/modules/growth-operations`, with owner-only
   routes under `/api/growth-operations` and the workspace on `/business-operations`. Objectives,

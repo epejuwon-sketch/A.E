@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getDatabase, openDatabase, runMigrations } from '@/lib/db';
 import { createDevelopmentAdapters } from '@/lib/modules/development/adapters';
+import { createProjectAdapters } from '@/lib/modules/development/projects/adapters';
 import type { DevelopmentEnvironment } from '@/lib/modules/development/environment/status';
 import { createSqliteDevelopmentRepository } from '@/lib/modules/development/sqlite-repository';
 import { createDevelopmentService } from '@/lib/modules/development/workspace/service';
@@ -216,5 +217,46 @@ describe('development execution adapters', () => {
     ).toBe('<h1>Verified</h1>');
     const approval = await planRepository.getApproval('adapter-owner', input.id, approvalId);
     expect(approval?.status).toBe('consumed');
+  });
+
+  it('writes an approved repair before reporting a blocked rebuild', async () => {
+    const planRepository = createSqlitePlanRepository({ db });
+    const taskId = crypto.randomUUID();
+    const plan = planInput(taskId, crypto.randomUUID());
+    await planRepository.create('adapter-owner', plan);
+    const original = await service.createFile('adapter-owner', workspaceId, {
+      path: 'index.html',
+      content: '<h1>Original</h1>',
+    });
+    const adapter = createProjectAdapters({
+      development: service,
+      projects: {
+        async runBuild() {
+          return { status: 'blocked', errorCode: 'sandbox_unavailable' };
+        },
+      } as never,
+    }).find((entry) => entry.capabilityId === 'development.project.repair');
+    expect(adapter).toBeDefined();
+
+    const result = await adapter!.execute({
+      ownerId: 'adapter-owner',
+      planId: 'plan',
+      taskId,
+      capabilityId: 'development.project.repair',
+      input: {
+        workspaceId,
+        path: 'index.html',
+        content: '<h1>Repaired</h1>',
+        expectedHash: original.contentHash,
+      },
+      idempotencyKey: crypto.randomUUID(),
+      approvalId: crypto.randomUUID(),
+      correlationId: crypto.randomUUID(),
+    });
+    expect(result.status).toBe('failed');
+    expect(result.errorCode).toBe('repair_build_failed');
+    expect(
+      await readFile(path.join(root, 'adapter-owner', workspaceId, 'index.html'), 'utf8'),
+    ).toBe('<h1>Repaired</h1>');
   });
 });

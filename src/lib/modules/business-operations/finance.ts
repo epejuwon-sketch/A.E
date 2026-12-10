@@ -21,6 +21,21 @@ export function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+export function assertDay(value: string | null | undefined, label: string): string {
+  if (typeof value !== 'string') {
+    throw new ValidationError(`${label} is required.`);
+  }
+  const normalized = day(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    throw new ValidationError(`${label} must use the YYYY-MM-DD date format.`);
+  }
+  const parsed = new Date(`${normalized}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== normalized) {
+    throw new ValidationError(`${label} is not a valid calendar date.`);
+  }
+  return normalized;
+}
+
 export function day(value: string): string {
   return value.slice(0, 10);
 }
@@ -33,8 +48,13 @@ export function addDays(value: string, days: number): string {
 
 export function addMonths(value: string, months: number): string {
   const date = new Date(`${day(value)}T00:00:00.000Z`);
-  date.setUTCMonth(date.getUTCMonth() + months);
-  return date.toISOString().slice(0, 10);
+  const originalDay = date.getUTCDate();
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
+  const lastDay = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(originalDay, lastDay));
+  return target.toISOString().slice(0, 10);
 }
 
 export function monthKey(value: string): string {
@@ -114,12 +134,10 @@ export function invoiceHash(invoice: {
 }
 
 export function periodFor(query: Partial<FinancePeriodQuery>, nowIso: string): FinancePeriodQuery {
-  const start = query.periodStart ? day(query.periodStart) : `${monthKey(nowIso)}-01`;
-  const end = query.periodEnd ? day(query.periodEnd) : day(nowIso);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end))
-    throw new ValidationError('Financial periods must use YYYY-MM-DD dates.');
-  if (Number.isNaN(Date.parse(start)) || Number.isNaN(Date.parse(end)))
-    throw new ValidationError('Financial periods must be valid calendar dates.');
+  const start = query.periodStart
+    ? assertDay(query.periodStart, 'Financial period start')
+    : `${monthKey(nowIso)}-01`;
+  const end = query.periodEnd ? assertDay(query.periodEnd, 'Financial period end') : day(nowIso);
   if (start > end) throw new ValidationError('The period start must not be after the period end.');
   if (query.openingBalanceMinor !== undefined && query.openingBalanceMinor !== null) {
     if (!Number.isInteger(query.openingBalanceMinor) || query.openingBalanceMinor < 0)

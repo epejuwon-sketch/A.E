@@ -26,7 +26,9 @@ import {
   getBusinessIntelligenceService,
   type BusinessStatus,
 } from '@/lib/modules/business-intelligence';
+import { getBusinessExecutionService } from '@/lib/modules/business-execution';
 import { getBusinessOperationsService } from '@/lib/modules/business-operations';
+import { getGrowthOperationsService } from '@/lib/modules/growth-operations';
 import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
 import {
   getEmailIntelligenceService,
@@ -128,6 +130,12 @@ export default async function SettingsPage() {
   let operationsStatus: Awaited<
     ReturnType<ReturnType<typeof getBusinessOperationsService>['status']>
   > | null = null;
+  let executionStatus: Awaited<
+    ReturnType<ReturnType<typeof getBusinessExecutionService>['status']>
+  > | null = null;
+  let growthStatus: Awaited<
+    ReturnType<ReturnType<typeof getGrowthOperationsService>['status']>
+  > | null = null;
   let skills: Awaited<ReturnType<ReturnType<typeof getSkillforgeService>['status']>> | null = null;
   let browserRuntimeReady = false;
   let ownerProfile: OwnerProfile | null = null;
@@ -180,6 +188,8 @@ export default async function SettingsPage() {
         digitalStatus,
         businessStatusResult,
         operationsStatusResult,
+        executionStatusResult,
+        growthStatusResult,
       ] = await Promise.all([
         getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
         getDriveService().status(auth.session.subject),
@@ -195,6 +205,8 @@ export default async function SettingsPage() {
         getGoogleDigitalService().status(auth.session.subject),
         getBusinessIntelligenceService().status(auth.session.subject),
         getBusinessOperationsService().status(auth.session.subject),
+        getBusinessExecutionService().status(auth.session.subject),
+        getGrowthOperationsService().status(auth.session.subject),
       ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
@@ -211,6 +223,8 @@ export default async function SettingsPage() {
       digitalContext = googleDigitalCapabilityContext(digitalStatus);
       businessStatus = businessStatusResult;
       operationsStatus = operationsStatusResult;
+      executionStatus = executionStatusResult;
+      growthStatus = growthStatusResult;
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -271,9 +285,27 @@ export default async function SettingsPage() {
             researchVerified: businessStatus.research.verified,
             providerUsable: businessStatus.research.available,
           },
-          ...(operationsStatus
-            ? { operations: { storageReady: operationsStatus.storage.state === 'ready' } }
-            : {}),
+        }
+      : {}),
+    ...(operationsStatus
+      ? { operations: { storageReady: operationsStatus.storage.state === 'ready' } }
+      : {}),
+    ...(executionStatus
+      ? {
+          execution: {
+            storageReady: executionStatus.storage.state === 'ready',
+            enabledActions: executionStatus.enabledCapabilities,
+            workerState: executionStatus.jobsWorker === 'disabled' ? 'disabled' : 'running',
+          },
+        }
+      : {}),
+    ...(growthStatus
+      ? {
+          growth: {
+            storageReady: growthStatus.storage.state === 'ready',
+            campaignCount: growthStatus.campaigns,
+            externalChannelsAvailable: 0,
+          },
         }
       : {}),
     ...(emailStatus

@@ -61,8 +61,8 @@ Draft-only:
 - `api_adapter`, `integration`, `development_workflow`, `code`.
 
 Draft-only skills can be designed and versioned but cannot activate. A E does not execute generated
-code inside the application process. A later prompt may add an isolated runtime; this prompt does
-not.
+code inside the application process. There is no isolated runtime for generated code; draft-only
+skills stay inert and cannot be activated.
 
 ## Runtime boundary
 

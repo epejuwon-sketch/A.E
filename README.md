@@ -8,7 +8,7 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–34 of 40: the completed core foundation and post-core feature expansion**, including durable
+This repository contains **Prompts 01–40 of 40: the completed A E foundation and the release-candidate feature set**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
 automation, multimodal attachments, research and investigations, contextual knowledge
@@ -17,7 +17,7 @@ visual workspace with versioned compositions and verified exports, Video Studio 
 timelines, motion design, audio mixing and browser-verified video exports, and 3D Studio with
 procedural scenes, interactive WebGL previews and real GLB/glTF/OBJ/JSON exports, plus advanced
 web intelligence, autonomous research, continuous market monitoring, grounded AI synthesis and
-research-to-task planning, read-only email intelligence with account discovery, and owner-scoped business operations with departments, projects, workflows, CRM, finance records, support, people operations, SOPs, KPIs and reports. The interface,
+research-to-task planning, read-only email intelligence with account discovery, owner-scoped business operations with departments, projects, workflows, CRM, support, people operations, SOPs, KPIs and reports, and enterprise financial operations with double-entry records, invoicing, budgets, forecasts, recurring-cost reminders and revenue intelligence. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -43,6 +43,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Business operations                                                  | Owner-scoped departments, roles, projects, workflows, CRM, budgets, support, people operations, SOPs, KPIs and management reports                           |
 | Growth operations                                                    | Campaigns, immutable versions, consent-aware audiences, attributed leads, experiments, metric provenance, analytics and reports                             |
 | Growth integrations                                                  | Verified GA4 and Search Console sources, normalised observations, deduplicated sync runs and provider-specific analytics                                    |
+| Financial operations                                                 | Owner-scoped ledger, invoices, quotes, credit notes, budgets, forecasts, recurring reminders and revenue intelligence; no bank or payment access            |
 | Knowledge intelligence                                               | Owner-scoped contextual retrieval, freshness, conflicts, entities and optional embeddings                                                                   |
 | Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence                                                                 |
 | Google Workspace                                                     | Search, approved create/update, verification and bounded indexing for Drive, Docs, Sheets, Slides and Forms                                                 |
@@ -61,6 +62,13 @@ and the interface never claims a connection until a live verification succeeds.
 | Waterflow                                                            | In-process typed event bus implemented and tested; durable transport is later                                                                               |
 | SKILLFORGE                                                           | Owner-only skill manifests, gap discovery, validation, exact approvals, bounded runtime and audit history                                                   |
 | VIGIL                                                                | Owner security console: evidence observation, deterministic detections, incidents, permission inventory, dependency audit, governed responses and retention |
+
+The current release candidate is **`1.0.0-rc.1`**. Prompt 40 is the system-wide release gate: it
+does not add a new feature surface, it audits boundaries, permissions, approvals, migrations,
+responsive behaviour, provider truthfulness and the verification pipeline end to end.
+
+The gate evidence, scorecard and production checklist are in
+[`docs/release-readiness.md`](docs/release-readiness.md).
 
 Nothing in the interface claims a capability that is not present. Where something is not connected,
 the interface says so. Without `GEMINI_API_KEY`, chat explains the missing configuration and refuses
@@ -93,22 +101,24 @@ sessions without `SESSION_SECRET`, and `npm run check:env` reports missing owner
 
 ## Commands
 
-| Command                           | Purpose                                                  |
-| --------------------------------- | -------------------------------------------------------- |
-| `npm run dev`                     | Development server with hot reload                       |
-| `npm run build`                   | Production build                                         |
-| `npm run start`                   | Serve the production build                               |
-| `npm run lint`                    | ESLint 9 flat config with type-aware rules               |
-| `npm run typecheck`               | `tsc --noEmit` in strict mode                            |
-| `npm run test`                    | Vitest unit and component tests                          |
-| `npm run test:e2e`                | Playwright across iPhone XR, Android, iPad and desktop   |
-| `npm run format` / `format:check` | Prettier                                                 |
-| `npm run check:env`               | Configuration preflight; prints names, never values      |
-| `npm run verify`                  | Lint, types, unit tests and production build in sequence |
+| Command                           | Purpose                                                    |
+| --------------------------------- | ---------------------------------------------------------- |
+| `npm run dev`                     | Development server with hot reload                         |
+| `npm run build`                   | Production build                                           |
+| `npm run start`                   | Serve the production build                                 |
+| `npm run lint`                    | ESLint 9 flat config with type-aware rules                 |
+| `npm run typecheck`               | `tsc --noEmit` in strict mode                              |
+| `npm run test`                    | Vitest unit and component tests                            |
+| `npm run test:e2e`                | Playwright across iPhone XR, Android, iPad and desktop     |
+| `npm run format` / `format:check` | Prettier                                                   |
+| `npm run check:env`               | Configuration preflight; prints names, never values        |
+| `npm run verify`                  | Lint, types, unit tests and production build in sequence   |
+| `npm run verify:release`          | Full release gate: verify, Playwright and dependency audit |
 
-Playwright needs a build first: `npm run build && npm run test:e2e`. The browser suite signs in with
-the test-only passphrases declared in `playwright.config.ts`, uses an in-memory database and raises
-the login rate limit so parallel projects do not throttle each other.
+Playwright needs Chromium and a build first: `npx playwright install chromium && npm run build &&
+npm run test:e2e`. The browser suite signs in with the test-only passphrases declared in
+`playwright.config.ts`, uses an in-memory database and raises the login rate limit so parallel
+projects do not throttle each other.
 
 ## Stack
 
@@ -183,6 +193,7 @@ Research planning, evidence and reports: [`docs/research.md`](docs/research.md).
 Business intelligence, evidence rules, growth plans and reports: [`docs/business-intelligence.md`](docs/business-intelligence.md).
 
 Business operations, departments, workflows, KPIs and approval boundaries: [`docs/business-operations.md`](docs/business-operations.md).
+Enterprise finance, ledger integrity, invoicing, budgets, forecasts, recurring costs and revenue intelligence: [`docs/financial-operations.md`](docs/financial-operations.md).
 
 Approval-gated business execution, verified outcomes, retries, compensation and audit evidence: [`docs/business-execution.md`](docs/business-execution.md).
 

@@ -172,7 +172,7 @@ export function FinanceWorkspace({
 
   async function requestDispatch(invoice: FinanceInvoiceRecord) {
     await run(async () => {
-      const created = await api.post<{ execution: { execution: { id: string } } }>(
+      await api.post<{ execution: { execution: { id: string } } }>(
         '/api/business-execution/executions',
         {
           organisationId: organisation.id,
@@ -190,19 +190,15 @@ export function FinanceWorkspace({
           ],
         },
       );
-      await api.post(
-        `/api/business-execution/executions/${created.execution.execution.id}/start`,
-        {},
-      );
       setMessage(
-        'Dispatch approval requested. The exact invoice version is bound to the approval. A E will not send it.',
+        'Dispatch approval requested. Review it in Execution below. The exact invoice version is bound to the approval. A E will not send it.',
       );
     });
   }
 
   async function requestCreditNoteApplication(note: FinanceCreditNoteRecord) {
     await run(async () => {
-      const created = await api.post<{ execution: { execution: { id: string } } }>(
+      await api.post<{ execution: { execution: { id: string } } }>(
         '/api/business-execution/executions',
         {
           organisationId: organisation.id,
@@ -219,19 +215,15 @@ export function FinanceWorkspace({
           ],
         },
       );
-      await api.post(
-        `/api/business-execution/executions/${created.execution.execution.id}/start`,
-        {},
-      );
       setMessage(
-        'Credit note approval requested. The exact note version is bound to the approval. No money was moved.',
+        'Credit note approval requested. Review it in Execution below. The exact note version is bound to the approval. No money was moved.',
       );
     });
   }
 
   async function requestBudgetRevisionApplication(revision: BusinessBudgetRevisionRecord) {
     await run(async () => {
-      const created = await api.post<{ execution: { execution: { id: string } } }>(
+      await api.post<{ execution: { execution: { id: string } } }>(
         '/api/business-execution/executions',
         {
           organisationId: organisation.id,
@@ -249,11 +241,9 @@ export function FinanceWorkspace({
           ],
         },
       );
-      await api.post(
-        `/api/business-execution/executions/${created.execution.execution.id}/start`,
-        {},
+      setMessage(
+        'Budget revision approval requested. Review it in Execution below. The exact revision is version-bound.',
       );
-      setMessage('Budget revision approval requested. The exact revision is version-bound.');
     });
   }
 
@@ -606,7 +596,7 @@ export function FinanceWorkspace({
                     </div>
                     {invoice.documentType === 'invoice' &&
                     invoice.recipient &&
-                    ['draft', 'approved_for_dispatch'].includes(invoice.status) ? (
+                    invoice.status === 'draft' ? (
                       <button
                         className="ae-button ae-button--small"
                         type="button"

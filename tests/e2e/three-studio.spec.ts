@@ -43,7 +43,7 @@ test('the 3D Studio library and a project render real WebGL geometry', async ({ 
   await page.goto(`/3d-studio/${project.id}`);
   await waitForRender(page);
   await expect(page.getByRole('heading', { name })).toBeVisible();
-  await expect(page.getByText(/Version 1/)).toBeVisible();
+  await expect(page.getByText(/Version 1 ·/)).toBeVisible();
   await expect(page.getByTestId('three-game-hud')).toHaveCount(0);
   await page.getByRole('button', { name: 'Scene', exact: true }).click();
   await expect(page.getByRole('button', { name: /Lower body/ })).toBeVisible();
@@ -108,6 +108,6 @@ test('the procedural code editor compiles and saves a new scene version', async 
   await expect(page.getByText(/Compiled and saved version 2/)).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Visual', exact: true }).click();
   await waitForRender(page);
-  await expect(page.getByText(/Version 2/)).toBeVisible();
+  await expect(page.getByText(/Version 2 ·/)).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });

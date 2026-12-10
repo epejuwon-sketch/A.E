@@ -2,7 +2,7 @@
 
 This guide covers installation, first-owner setup, provider configuration, health checks, backup,
 restore, the day-to-day runbook and troubleshooting. It describes the implementation as it exists
-at the Prompt 15 baseline. It does not claim that an unconfigured provider is connected.
+at the Prompt 40 release-candidate baseline. It does not claim that an unconfigured provider is connected or that an optional integration has been verified.
 
 ## State labels
 
@@ -193,6 +193,25 @@ Restore procedure:
 Test a restore into a separate directory before relying on it. The unit suite includes a
 close-and-reopen persistence test; production restore should be rehearsed with real data.
 
+## Financial operations
+
+Finance lives inside `/business-operations` and uses the same owner session, organisation
+membership and `finance.read` / `finance.write` permissions as the rest of business operations.
+
+- Ledger entries are balanced double-entry records. An entry may be recorded without bank
+  verification, but it remains explicitly marked as owner-recorded management data.
+- Invoices and quotes are versioned. Requesting dispatch or applying a credit note creates an
+  execution that waits for owner approval. A E does not send the invoice or move money.
+- Budget revisions are proposed, hash-bound and applied only through an approved execution.
+- Recurring costs create reminder schedules. Delivery advances the next due date; it never initiates
+  a payment.
+- Reports and CSV exports summarise owner-recorded data. Spreadsheet formulas are neutralised before
+  export.
+- Finance tables live in the main SQLite database, so the normal backup and restore procedures cover
+  them. There is no separate finance database.
+- If a date is rejected, use a real `YYYY-MM-DD` calendar date. Impossible dates such as
+  `2026-02-30` fail validation before anything is stored.
+
 ## Runbook
 
 | Situation                      | Action                                                                                                        |
@@ -210,26 +229,33 @@ close-and-reopen persistence test; production restore should be rehearsed with r
 | Migration checksum error       | Do not edit applied migrations. Restore the matching database or add a new migration.                         |
 | Disk usage grows               | Check `.data`; stop expired previews/browser sessions and run attachment cleanup.                             |
 
-## Known limitations at the core baseline
+## Known limitations at the release candidate
 
-- Goals, notifications and background scheduling are not implemented. Preview expiry, attachment
-  cleanup and browser sweeps are owner-triggered or request-triggered; the UI must not imply a cron
-  scheduler or a goals surface.
-- Rate limits and Gemini verification state are per-process memory. A multi-instance deployment
-  must verify on each instance or add a shared store.
-- Docker integration is environment-dependent and was not available in the Prompt 15 verification
-  environment. The code reports `blocked`; no real Docker path was claimed as verified.
-- Gemini, Tavily, Google Drive and CARAVAN were unconfigured in the Prompt 15 environment. They are
-  reported as unconfigured, not operational.
-- Interactive preview and browser automation are implemented but require Docker images and a
-  restricted socket.
-- Google Drive indexing is owner-selected and bounded; there is no background Drive sync.
+- A E is a single-owner, single-node application. SQLite storage is durable but not replicated;
+  multi-instance deployments need a shared database and shared session/rate-limit stores.
+- Sign-in supports owner/admin passphrases and revocable sessions. MFA is not implemented, and
+  session signing, token encryption and provider keys are not hot-rotated.
+- Provider verification, request limits and some diagnostics are per-process memory. A restart
+  clears verification state until Settings verifies the provider again.
+- Gemini, Tavily, Google OAuth, Google Cloud and CARAVAN are unconfigured unless the operator
+  supplies credentials. Their statuses remain `unconfigured` or `configured_unverified`; CI does
+  not invent live connections.
+- Docker-dependent command execution, previews and browser automation report `blocked` when Docker
+  is unavailable. They were not claimed as verified without a working restricted Docker runtime.
+- Google Drive indexing is owner-selected and bounded. There is no background Drive synchroniser.
 - OIDC is a reserved boundary, not an implemented sign-in method.
-- VIGIL, SKILLFORGE, a durable Waterflow transport, image generation and voice output are not
-  implemented in the core baseline.
-- Playwright emulates the iPhone XR; safe-area insets should be confirmed once on hardware.
+- CARAVAN remains a separate repository, database, runtime and deployment. A E uses an authorised
+  HTTP client only; no live CARAVAN call is performed by this release gate.
+- Financial operations are management records entered by the owner. A E does not read bank
+  balances, initiate payments, reconcile with a bank feed or provide audited financial statements.
+- Background reminders and scheduled jobs require a running jobs worker and its scheduler. Expired
+  previews, attachments and browser sessions also have request-triggered or owner-triggered sweeps.
+- Migrations are forward-only and checksummed. Rollback means restoring a matching database backup,
+  not editing an applied migration.
+- Playwright emulates the iPhone XR, Android, iPad and desktop viewports. Safe-area insets and
+  on-screen keyboard behaviour should also be confirmed once on physical hardware.
 
-## Measured baseline (this release gate)
+## Measured baseline (a prior release gate)
 
 These numbers come from the production build on the development container, with a fresh SQLite
 database seeded by the check itself. They are a regression baseline, not a production SLA.

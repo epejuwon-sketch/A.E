@@ -22,6 +22,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '@/lib/platform/errors';
+import { logger } from '@/lib/platform/logger';
 
 import {
   DEPARTMENT_KIND_LABELS,
@@ -38,6 +39,9 @@ import {
 } from './catalog';
 import { getBusinessOperationsRepository, type BusinessOperationsRepository } from './repository';
 import {
+  addDays,
+  addMonths,
+  assertDay,
   buildCashFlow,
   buildForecast,
   buildRevenueIntelligence,
@@ -326,6 +330,11 @@ export interface BusinessOperationsService {
     ownerId: string,
     recurringCostId: string,
   ): Promise<{ scheduleId: string }>;
+  advanceRecurringCostReminder(
+    ownerId: string,
+    recurringCostId: string,
+    deliveredForOn: string,
+  ): Promise<FinanceRecurringCostRecord>;
   setRecurringCostStatus(
     ownerId: string,
     recurringCostId: string,
@@ -1607,8 +1616,8 @@ export function createBusinessOperationsService(
         campaignId: input.campaignId ?? null,
         scope,
         name: required(input.name, 'Budget name', 200),
-        periodStart: required(input.periodStart, 'Budget period start', 40),
-        periodEnd: required(input.periodEnd, 'Budget period end', 40),
+        periodStart: assertDay(input.periodStart, 'Budget period start'),
+        periodEnd: assertDay(input.periodEnd, 'Budget period end'),
         currency: currency(input.currency),
         lines: input.lines.map((line) => ({
           category: required(line.category, 'Budget category', 200),
@@ -1715,9 +1724,9 @@ export function createBusinessOperationsService(
         currency: entryCurrency,
         exchangeRate,
         exchangeRateSource: clean(input.exchangeRateSource, 500) || null,
-        occurredOn: required(input.occurredOn, 'Occurred date', 40),
-        dueOn: clean(input.dueOn, 40) || null,
-        settledOn: clean(input.settledOn, 40) || null,
+        occurredOn: assertDay(input.occurredOn, 'Occurred date'),
+        dueOn: input.dueOn ? assertDay(input.dueOn, 'Due date') : null,
+        settledOn: input.settledOn ? assertDay(input.settledOn, 'Settled date') : null,
         description: clean(input.description, 2_000),
         evidenceRef: clean(input.evidenceRef, 1_000) || null,
         sourceRef: clean(input.sourceRef, 1_000) || null,
@@ -1984,9 +1993,9 @@ export function createBusinessOperationsService(
       if (input.lines.length === 0 || input.lines.length > 100)
         throw new ValidationError('An invoice requires between 1 and 100 lines.');
       const documentType = input.documentType ?? 'invoice';
-      const issueOn = required(input.issueOn, 'Issue date', 40);
-      const dueOn = required(input.dueOn, 'Due date', 40);
-      if (day(dueOn) < day(issueOn))
+      const issueOn = assertDay(input.issueOn, 'Issue date');
+      const dueOn = assertDay(input.dueOn, 'Due date');
+      if (dueOn < issueOn)
         throw new ValidationError('The due date must not be before the issue date.');
       const invoiceCurrency = currency(input.currency, organisation.currency);
       const lines = input.lines.map((line, index) => {
@@ -2126,7 +2135,7 @@ export function createBusinessOperationsService(
           invoiceId,
           amountMinor: input.amountMinor,
           currency: invoice.currency,
-          paidOn: required(input.paidOn, 'Payment date', 40),
+          paidOn: assertDay(input.paidOn, 'Payment date'),
           method: clean(input.method, 100) || 'manual',
           reference: clean(input.reference, 500) || null,
           verification: 'unverified',
@@ -2339,7 +2348,7 @@ export function createBusinessOperationsService(
         expectedAmountMinor: input.expectedAmountMinor,
         currency: currency(input.currency, organisation.currency),
         frequency: input.frequency,
-        nextDueOn: required(input.nextDueOn, 'Next due date', 40),
+        nextDueOn: assertDay(input.nextDueOn, 'Next due date'),
         status: 'active',
         scheduleId: null,
         lastMatchedEntryId: null,
@@ -2350,8 +2359,12 @@ export function createBusinessOperationsService(
       });
       try {
         await this.scheduleRecurringCostReminder(ownerId, cost.id);
-      } catch {
-        // A reminder failure must not hide the recorded recurring cost.
+      } catch (error) {
+        logger.warn('finance.recurring_cost.schedule_failed', {
+          ownerId,
+          recurringCostId: cost.id,
+          error,
+        });
       }
       await repository.createFinanceAudit(ownerId, {
         id: randomUUID(),
@@ -2421,6 +2434,39 @@ export function createBusinessOperationsService(
       });
       await repository.updateRecurringCost(ownerId, cost.id, { scheduleId: schedule.id });
       return { scheduleId: schedule.id };
+    },
+    async advanceRecurringCostReminder(ownerId, recurringCostId, deliveredForOn) {
+      const cost = await repository.getRecurringCost(ownerId, recurringCostId);
+      if (!cost) throw new NotFoundError('Recurring cost not found.');
+      await assertOrganisationPermission(ownerId, cost.organisationId, 'finance.write');
+      if (cost.status !== 'active') return cost;
+      const currentDue = assertDay(cost.nextDueOn, 'Recurring cost due date');
+      const deliveredFor = assertDay(deliveredForOn, 'Recurring reminder date');
+      if (currentDue !== deliveredFor) return cost;
+      const nextDueOn =
+        cost.frequency === 'weekly'
+          ? addDays(currentDue, 7)
+          : cost.frequency === 'monthly'
+            ? addMonths(currentDue, 1)
+            : cost.frequency === 'quarterly'
+              ? addMonths(currentDue, 3)
+              : addMonths(currentDue, 12);
+      const updated = await repository.updateRecurringCost(ownerId, cost.id, {
+        nextDueOn,
+        version: cost.version + 1,
+      });
+      await repository.createFinanceAudit(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: cost.organisationId,
+        entityType: 'recurring_cost',
+        entityId: cost.id,
+        action: 'finance.recurring_cost.reminder_advanced',
+        detail: { previousDueOn: currentDue, nextDueOn, paymentInitiated: false },
+        createdBy: ownerId,
+        createdAt: iso(),
+      });
+      return updated ?? { ...cost, nextDueOn, version: cost.version + 1 };
     },
     async setRecurringCostStatus(ownerId, recurringCostId, status) {
       const cost = await repository.getRecurringCost(ownerId, recurringCostId);
