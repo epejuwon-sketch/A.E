@@ -31,4 +31,25 @@ export const GROWTH_JOB_TYPES: readonly RegisteredJobType[] = [
       })
       .strict(),
   },
+  {
+    id: 'growth.integration.backfill',
+    name: 'Growth historical backfill',
+    description:
+      'Processes one bounded, resumable historical chunk from a verified Google Analytics 4 or Search Console connection.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['growth.integrations.sync'],
+    defaultTimeoutMs: 180_000,
+    defaultMaxRetries: 3,
+    notifyOnComplete: true,
+    capabilityIds: ['growth.integrations.sync'],
+    payloadSchema: z
+      .object({
+        backfillId: z.uuid(),
+        connectionId: z.uuid(),
+      })
+      .strict(),
+  },
 ];

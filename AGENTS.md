@@ -339,3 +339,26 @@ npm run check:env
   zero. Financial entries are explicitly manual and unverified. No message send, payment, bank
   balance, employee identity or CARAVAN database access exists. Migration head is 30. See
   `docs/business-operations.md`.
+
+- Growth operations lives in `src/lib/modules/growth-operations`, with owner-only
+  routes under `/api/growth-operations` and the workspace on `/business-operations`. Objectives,
+  audiences, campaigns, content, leads, experiments, reports and campaign execution reuse existing
+  planning, business and execution services. Metrics remain unavailable until recorded; campaign
+  execution stays approval-gated. Migration head is 32. See `docs/growth-operations.md`.
+
+- Growth integrations live in `src/lib/modules/growth-operations` and reuse the
+  existing Google connection and digital provider. GA4 and Search Console observations are
+  owner-scoped, provider-reported and deduplicated. Migration head is 34
+  (`growth_external_connections`, `growth_external_observations`, `growth_external_sync_runs`,
+  `growth_external_backfills`, `growth_findings`, `growth_finding_recommendations`). See
+  `docs/growth-integrations.md`.
+
+- Continuous growth intelligence (Prompt 38) adds per-connection durable schedules, bounded
+  resumable backfills, overlap prevention, token-expiry schedule pausing, stale-data notices,
+  period-comparison findings and evidence-backed recommendations. `growth.integration.backfill` is a
+  first-class job type. Findings exclude ratio metrics, require coverage in both periods, never treat
+  missing days as zero and describe observed association rather than causation. Recommendations
+  convert through existing growth or business-intelligence services and retain their evidence,
+  uncertainty and converted reference. The UI is on the Growth Analytics and Sources tabs. Run
+  `npx vitest run tests/unit/growth-integrations-service.test.ts` and the e2e spec
+  `tests/e2e/growth-continuous-intelligence.spec.ts`.

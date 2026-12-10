@@ -15,8 +15,11 @@ import {
   type DigitalService,
   type SearchPerformanceReport,
 } from '@/lib/modules/google-digital';
+import { WorkspaceError } from '@/lib/modules/google-workspace/errors';
+import type { CreateJobInput, CreateScheduleInput, JobSchedule } from '@/lib/modules/jobs/types';
 import type { GenerateResult, IntelligenceProvider } from '@/lib/modules/intelligence';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
+import type { NotificationService } from '@/lib/modules/notifications';
 import {
   createEnvelope,
   WATERFLOW_TOPICS,
@@ -24,13 +27,14 @@ import {
   type WaterflowBus,
 } from '@/lib/modules/waterflow';
 import {
+  AppError,
   ConflictError,
   NotFoundError,
   ProviderUnavailableError,
   ValidationError,
 } from '@/lib/platform/errors';
 import { getGrowthOperationsRepository } from './repository';
-import { GROWTH_EXTERNAL_PROVIDERS } from './types';
+import { GROWTH_EXTERNAL_PROVIDERS, GROWTH_RECOMMENDATION_ACTIONS } from './types';
 import type {
   CampaignStatus,
   CampaignVersionPayload,
@@ -52,13 +56,18 @@ import type {
   GrowthExperimentObservationRecord,
   GrowthExperimentRecord,
   GrowthExternalAnalytics,
+  GrowthExternalBackfillRecord,
+  GrowthExternalConnectionHealth,
   GrowthExternalConnectionRecord,
   GrowthExternalMetricSummary,
   GrowthExternalObservationRecord,
   GrowthExternalProvider,
+  GrowthExternalScheduleSummary,
   GrowthExternalSourceSummary,
   GrowthExternalSyncMode,
   GrowthExternalSyncRunRecord,
+  GrowthFindingRecommendationRecord,
+  GrowthFindingRecord,
   GrowthIntelligence,
   GrowthLeadRecord,
   GrowthMetricRecord,
@@ -134,7 +143,10 @@ export interface GrowthOperationsServiceOptions {
     | 'addInteraction'
     | 'createOpportunity'
   >;
-  business?: Pick<BusinessIntelligenceService, 'overview'>;
+  business?: Pick<
+    BusinessIntelligenceService,
+    'overview' | 'listWorkspaces' | 'createMarketResearch' | 'createOpportunity'
+  >;
   execution?: Pick<
     ReturnType<typeof getBusinessExecutionService>,
     'createExecution' | 'startExecution' | 'list' | 'status'
@@ -145,7 +157,35 @@ export interface GrowthOperationsServiceOptions {
     'status' | 'analyticsProperties' | 'analyticsReport' | 'searchProperties' | 'searchPerformance'
   >;
   bus?: WaterflowBus;
+  scheduler?: GrowthSchedulePort;
+  notifications?: Pick<NotificationService, 'create'>;
   now?: () => Date;
+}
+
+export interface GrowthSchedulePort {
+  list(ownerId: string): Promise<JobSchedule[]>;
+  create(ownerId: string, input: CreateScheduleInput): Promise<JobSchedule>;
+  update(ownerId: string, id: string, input: CreateScheduleInput): Promise<JobSchedule>;
+  pause(ownerId: string, id: string): Promise<JobSchedule>;
+  resume(ownerId: string, id: string): Promise<JobSchedule>;
+  cancel(ownerId: string, id: string): Promise<JobSchedule>;
+  createJob(
+    ownerId: string,
+    input: CreateJobInput,
+  ): Promise<{ job: { id: string }; deduplicated: boolean }>;
+}
+
+export class GrowthSyncBusyError extends AppError {
+  constructor() {
+    super({
+      code: 'conflict',
+      status: 409,
+      message: 'A sync is already running for this connection.',
+      publicMessage: 'A sync is already running for this source. Wait for it to finish.',
+      details: { reason: 'sync_in_progress' },
+    });
+    this.name = 'GrowthSyncBusyError';
+  }
 }
 export interface CampaignApprovalRequest {
   campaign: GrowthCampaignRecord;
@@ -180,6 +220,30 @@ export interface SyncExternalConnectionInput {
   startDate?: string;
   endDate?: string;
   mode?: GrowthExternalSyncMode;
+}
+export interface UpsertExternalScheduleInput {
+  intervalMinutes: number;
+  timezone?: string;
+}
+export interface StartExternalBackfillInput {
+  startDate: string;
+  endDate: string;
+  chunkDays?: number;
+}
+export interface DetectExternalFindingsInput {
+  days?: number;
+  comparisonDays?: number;
+  minChangePercent?: number;
+  limit?: number;
+}
+export interface CreateExternalRecommendationInput {
+  actionType: GrowthFindingRecommendationRecord['actionType'];
+  title?: string;
+  recommendation?: string;
+  uncertainty?: string;
+}
+export interface ConvertExternalRecommendationInput {
+  workspaceId?: string;
 }
 
 export interface GrowthOperationsService {
@@ -338,6 +402,95 @@ export interface GrowthOperationsService {
     limit?: number,
   ): Promise<GrowthExternalSyncRunRecord[]>;
   externalAnalytics(ownerId: string, organisationId: string): Promise<GrowthExternalAnalytics>;
+  externalSchedules(
+    ownerId: string,
+    organisationId: string,
+  ): Promise<GrowthExternalScheduleSummary[]>;
+  upsertExternalSchedule(
+    ownerId: string,
+    connectionId: string,
+    input: UpsertExternalScheduleInput,
+  ): Promise<GrowthExternalScheduleSummary>;
+  pauseExternalSchedule(
+    ownerId: string,
+    connectionId: string,
+  ): Promise<GrowthExternalScheduleSummary>;
+  resumeExternalSchedule(
+    ownerId: string,
+    connectionId: string,
+  ): Promise<GrowthExternalScheduleSummary>;
+  startExternalBackfill(
+    ownerId: string,
+    connectionId: string,
+    input: StartExternalBackfillInput,
+  ): Promise<GrowthExternalBackfillRecord>;
+  externalBackfills(
+    ownerId: string,
+    organisationId: string,
+    connectionId?: string | null,
+  ): Promise<GrowthExternalBackfillRecord[]>;
+  externalBackfill(ownerId: string, backfillId: string): Promise<GrowthExternalBackfillRecord>;
+  runBackfillStep(
+    ownerId: string,
+    backfillId: string,
+  ): Promise<{ backfill: GrowthExternalBackfillRecord; complete: boolean }>;
+  pauseExternalBackfill(ownerId: string, backfillId: string): Promise<GrowthExternalBackfillRecord>;
+  resumeExternalBackfill(
+    ownerId: string,
+    backfillId: string,
+  ): Promise<GrowthExternalBackfillRecord>;
+  detectExternalFindings(
+    ownerId: string,
+    organisationId: string,
+    input?: DetectExternalFindingsInput,
+  ): Promise<{ created: GrowthFindingRecord[]; scanned: number; findings: GrowthFindingRecord[] }>;
+  externalFindings(
+    ownerId: string,
+    organisationId: string,
+    connectionId?: string | null,
+  ): Promise<GrowthFindingRecord[]>;
+  createExternalRecommendation(
+    ownerId: string,
+    findingId: string,
+    input: CreateExternalRecommendationInput,
+  ): Promise<GrowthFindingRecommendationRecord>;
+  externalRecommendations(
+    ownerId: string,
+    organisationId: string,
+    findingId?: string | null,
+  ): Promise<GrowthFindingRecommendationRecord[]>;
+  convertExternalRecommendation(
+    ownerId: string,
+    recommendationId: string,
+    input?: ConvertExternalRecommendationInput,
+  ): Promise<GrowthFindingRecommendationRecord>;
+}
+
+function defaultSchedulePort(): GrowthSchedulePort {
+  const service = async () => (await import('@/lib/modules/jobs')).getJobService();
+  return {
+    async list(ownerId) {
+      return (await service()).listSchedules(ownerId);
+    },
+    async create(ownerId, input) {
+      return (await service()).createSchedule(ownerId, input);
+    },
+    async update(ownerId, id, input) {
+      return (await service()).updateSchedule(ownerId, id, input);
+    },
+    async pause(ownerId, id) {
+      return (await service()).pauseSchedule(ownerId, id);
+    },
+    async resume(ownerId, id) {
+      return (await service()).resumeSchedule(ownerId, id);
+    },
+    async cancel(ownerId, id) {
+      return (await service()).cancelSchedule(ownerId, id);
+    },
+    async createJob(ownerId, input) {
+      return (await service()).createJob(ownerId, input);
+    },
+  };
 }
 
 export function createGrowthOperationsService(
@@ -349,7 +502,9 @@ export function createGrowthOperationsService(
   const provider = options.provider ?? getDefaultProvider();
   const digital = options.digital ?? getGoogleDigitalService();
   const bus = options.bus ?? waterflow;
+  const notifications = options.notifications;
   const now = options.now ?? (() => new Date());
+  const scheduler = (): GrowthSchedulePort => options.scheduler ?? defaultSchedulePort();
   const execution = () => options.execution ?? getBusinessExecutionService();
   const publish = (
     topic: (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS],
@@ -692,11 +847,166 @@ export function createGrowthOperationsService(
       detail: `Search Console property ${site.siteUrl} returned a real Search Analytics response.`,
     };
   }
+  function errorCodeFor(error: unknown): string {
+    if (error instanceof WorkspaceError) return error.providerCode || error.code;
+    if (error instanceof AppError) return error.code;
+    return 'provider_sync_failed';
+  }
+  function isPermissionErrorCode(code: string): boolean {
+    return [
+      'authentication_failed',
+      'permission_denied',
+      'permission_insufficient',
+      'google_not_connected',
+      'unauthenticated',
+      'forbidden',
+    ].includes(code);
+  }
+  function isRetryableErrorCode(code: string): boolean {
+    return ['rate_limited', 'provider_unavailable', 'timeout', 'transport_failed'].includes(code);
+  }
+  function connectionSchedule(schedules: JobSchedule[], connectionId: string): JobSchedule | null {
+    return (
+      schedules.find(
+        (entry) =>
+          entry.jobType === 'growth.integration.sync' &&
+          entry.payload.connectionId === connectionId,
+      ) ?? null
+    );
+  }
+  function scheduleSummary(schedule: JobSchedule | null): GrowthExternalScheduleSummary {
+    if (!schedule)
+      return {
+        scheduleId: null,
+        state: 'missing',
+        intervalMinutes: null,
+        nextRunAt: null,
+        lastRunAt: null,
+        missedPolicy: null,
+        lastErrorCode: null,
+        lastErrorDetail: null,
+        detail: 'No recurring synchronisation is configured for this source.',
+      };
+    return {
+      scheduleId: schedule.id,
+      state: schedule.status,
+      intervalMinutes: schedule.intervalMinutes,
+      nextRunAt: schedule.nextRunAt,
+      lastRunAt: schedule.lastRunAt,
+      missedPolicy: schedule.missedPolicy,
+      lastErrorCode: schedule.lastErrorCode,
+      lastErrorDetail: schedule.lastErrorDetail,
+      detail:
+        schedule.status === 'active'
+          ? `Recurring sync is active every ${schedule.intervalMinutes ?? '?'} minute(s).`
+          : schedule.status === 'paused'
+            ? 'Recurring sync is paused by the owner or because the connection is not healthy.'
+            : schedule.status === 'error'
+              ? (schedule.lastErrorDetail ?? 'The recurring schedule stopped after an error.')
+              : `Recurring sync is ${schedule.status}.`,
+    };
+  }
+  async function pauseConnectionSchedules(ownerId: string, connectionId: string): Promise<void> {
+    try {
+      const schedules = await scheduler().list(ownerId);
+      const schedule = connectionSchedule(schedules, connectionId);
+      if (schedule?.status === 'active') await scheduler().pause(ownerId, schedule.id);
+    } catch {
+      // Schedule recovery is best-effort; the connection status still blocks future runs.
+    }
+  }
+  async function cancelConnectionSchedules(ownerId: string, connectionId: string): Promise<void> {
+    try {
+      const schedules = await scheduler().list(ownerId);
+      const schedule = connectionSchedule(schedules, connectionId);
+      if (schedule && schedule.status !== 'cancelled')
+        await scheduler().cancel(ownerId, schedule.id);
+    } catch {
+      // Disconnect remains authoritative even if schedule cleanup fails.
+    }
+  }
+  async function notifyOwner(input: Parameters<NotificationService['create']>[0]): Promise<void> {
+    try {
+      const service =
+        notifications ?? (await import('@/lib/modules/notifications')).getNotificationService();
+      await service.create(input);
+    } catch {
+      // Notifications are secondary to the stored sync and finding records.
+    }
+  }
+  function healthFor(input: {
+    connection: GrowthExternalConnectionRecord;
+    lastRun: GrowthExternalSyncRunRecord | null;
+    account: { connected: boolean; expired: boolean; revoked: boolean };
+    missingScopes: string[];
+    freshnessDays: number | null;
+    schedule: GrowthExternalScheduleSummary | null;
+  }): GrowthExternalConnectionHealth {
+    const { connection, lastRun, account, missingScopes, freshnessDays, schedule } = input;
+    let state: GrowthExternalConnectionHealth['state'] = 'healthy';
+    let detail = 'The connection is verified and recent provider data is stored.';
+    if (connection.status === 'revoked' || account.revoked) {
+      state = 'disconnected';
+      detail = 'The connection is revoked. Reconnect and verify it before syncing again.';
+    } else if (account.expired) {
+      state = 'token_expired';
+      detail = 'The stored Google access expired. Reconnect the Google account to restore syncing.';
+    } else if (!account.connected) {
+      state = 'disconnected';
+      detail = 'The Google account is not connected. Reconnect it before syncing.';
+    } else if (connection.status === 'permission_insufficient' || missingScopes.length > 0) {
+      state = 'permission_required';
+      detail = `Google permission is incomplete${missingScopes.length > 0 ? `: ${missingScopes.join(', ')}` : ''}. Reconnect the required read-only scopes.`;
+    } else if (lastRun?.status === 'failed') {
+      state = 'provider_error';
+      detail = lastRun.errorDetail ?? 'The last sync failed.';
+    } else if (connection.lastSuccessAt === null) {
+      state = 'unverified';
+      detail = 'No successful provider sync has completed yet.';
+    } else if (freshnessDays !== null && freshnessDays > 7) {
+      state = 'stale';
+      detail = `The last successful sync was ${freshnessDays} day(s) ago.`;
+    }
+    if (schedule?.state === 'error') detail = schedule.lastErrorDetail ?? detail;
+    return {
+      state,
+      detail,
+      accountConnected: account.connected,
+      accountExpired: account.expired,
+      accountRevoked: account.revoked,
+      missingScopes,
+      lastVerifiedAt: connection.lastVerifiedAt,
+      lastAttemptAt: connection.lastSyncAt,
+      lastSuccessAt: connection.lastSuccessAt,
+      freshnessDays,
+    };
+  }
+  async function notifyStaleSources(ownerId: string, organisationId: string): Promise<void> {
+    const sources = await sourceSummaries(ownerId, organisationId);
+    for (const source of sources) {
+      if (source.health.state !== 'stale') continue;
+      await notifyOwner({
+        ownerId,
+        category: 'schedule',
+        priority: 'normal',
+        title: `Growth analytics data is stale: ${source.connection.propertyLabel || source.connection.propertyRef}`,
+        message: source.health.detail,
+        actionHref: '/business-operations?tab=sources',
+        dedupeKey: `growth-stale:${source.connection.id}:${iso(now()).slice(0, 10)}`,
+        metadata: { connectionId: source.connection.id, freshnessDays: source.freshnessDays },
+      });
+    }
+  }
   async function sourceSummaries(
     ownerId: string,
     organisationId: string,
   ): Promise<GrowthExternalSourceSummary[]> {
-    const connections = await repository.listExternalConnections(ownerId, organisationId);
+    const [connections, schedules, digitalStatus, backfills] = await Promise.all([
+      repository.listExternalConnections(ownerId, organisationId),
+      scheduler().list(ownerId),
+      digital.status(ownerId).catch(() => null),
+      repository.listExternalBackfills(ownerId, organisationId),
+    ]);
     return Promise.all(
       connections.map(async (connection) => {
         const lastRun = await repository.latestExternalSyncRun(ownerId, connection.id);
@@ -708,6 +1018,22 @@ export function createGrowthOperationsService(
               ),
             )
           : null;
+        const schedule = scheduleSummary(connectionSchedule(schedules, connection.id));
+        const providerStatus = digitalStatus?.providers.find(
+          (entry) => entry.id === externalProviderId[connection.provider],
+        );
+        const health = healthFor({
+          connection,
+          lastRun,
+          account: digitalStatus?.account ?? {
+            connected: false,
+            expired: false,
+            revoked: false,
+          },
+          missingScopes: providerStatus?.missingScopes ? [...providerStatus.missingScopes] : [],
+          freshnessDays,
+          schedule,
+        });
         const state: GrowthExternalSourceSummary['state'] =
           connection.status === 'revoked'
             ? 'disconnected'
@@ -723,17 +1049,18 @@ export function createGrowthOperationsService(
           state,
           freshnessDays,
           lastRun,
-          detail:
-            state === 'disconnected'
-              ? 'Disconnected by the owner. This source cannot sync until it is connected again.'
-              : state === 'error'
-                ? (connection.lastErrorDetail ?? 'The last provider validation failed.')
-                : state === 'unverified'
-                  ? 'The connection is verified but no successful sync has completed yet.'
-                  : state === 'stale'
-                    ? `The last successful sync was ${freshnessDays ?? 'unknown'} day(s) ago.`
-                    : 'The connection is verified and recent provider data is stored.',
+          detail: health.detail,
           limitations: externalLimitations[connection.provider],
+          health,
+          schedule,
+          backfill:
+            backfills.find(
+              (entry) =>
+                entry.connectionId === connection.id &&
+                ['queued', 'running', 'paused'].includes(entry.status),
+            ) ??
+            backfills.find((entry) => entry.connectionId === connection.id) ??
+            null,
         };
       }),
     );
@@ -834,6 +1161,277 @@ export function createGrowthOperationsService(
     };
   }
 
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+  function dateValue(value: string, name: string): string {
+    if (!datePattern.test(value) || Number.isNaN(new Date(`${value}T00:00:00.000Z`).getTime())) {
+      throw new ValidationError(`${name} must be a valid YYYY-MM-DD date.`);
+    }
+    return value;
+  }
+  function addDays(value: string, days: number): string {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+  function dayCount(start: string, end: string): number {
+    return (
+      Math.floor(
+        (new Date(`${end}T00:00:00.000Z`).getTime() -
+          new Date(`${start}T00:00:00.000Z`).getTime()) /
+          86_400_000,
+      ) + 1
+    );
+  }
+  function sectionOf(observation: GrowthExternalObservationRecord): string {
+    const section = observation.sourceMetadata.section;
+    return typeof section === 'string' && section ? section : 'unknown';
+  }
+  function dimensionsWithoutDate(dimensions: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(dimensions)
+        .filter(([key]) => key !== 'date')
+        .sort(([left], [right]) => left.localeCompare(right)),
+    );
+  }
+  async function connectionOrThrow(
+    ownerId: string,
+    connectionId: string,
+  ): Promise<GrowthExternalConnectionRecord> {
+    const connection = await repository.getExternalConnection(ownerId, connectionId);
+    if (!connection) throw new NotFoundError('Growth external connection not found.');
+    return connection;
+  }
+  async function scheduleForConnection(ownerId: string, connectionId: string) {
+    return connectionSchedule(await scheduler().list(ownerId), connectionId);
+  }
+  function scheduleCommand(
+    connection: GrowthExternalConnectionRecord,
+    intervalMinutes: number,
+    timezone: string | undefined,
+    startAt: string,
+  ): CreateScheduleInput {
+    return {
+      jobType: 'growth.integration.sync',
+      title: `Scheduled growth sync: ${connection.propertyLabel || connection.propertyRef}`.slice(
+        0,
+        140,
+      ),
+      description:
+        'Owner-authorised recurring synchronisation from a verified read-only analytics connection.',
+      payload: { connectionId: connection.id, mode: 'scheduled' },
+      scheduleKind: 'interval',
+      intervalMinutes,
+      timezone: timezone ?? null,
+      startAt,
+      missedPolicy: 'run_once',
+      priority: 45,
+      maxRetries: 3,
+      timeoutMs: 180_000,
+      approvalRequired: false,
+      notifyOn: 'failure',
+    };
+  }
+  async function enqueueBackfill(ownerId: string, backfill: GrowthExternalBackfillRecord) {
+    await scheduler().createJob(ownerId, {
+      jobType: 'growth.integration.backfill',
+      title: `Growth backfill: ${backfill.provider}`.slice(0, 140),
+      description: 'Bounded, resumable historical synchronisation from a verified provider.',
+      payload: { backfillId: backfill.id, connectionId: backfill.connectionId },
+      idempotencyKey: `growth-backfill:${backfill.id}:${backfill.cursorDate}`,
+      scheduledFor: iso(now()),
+      availableAt: iso(now()),
+      priority: 40,
+      maxRetries: 3,
+      timeoutMs: 180_000,
+      approvalRequired: false,
+      notifyOn: 'failure',
+    });
+  }
+  async function detectFindingsForOrganisation(
+    ownerId: string,
+    organisationId: string,
+    input: DetectExternalFindingsInput = {},
+  ): Promise<{ created: GrowthFindingRecord[]; scanned: number; findings: GrowthFindingRecord[] }> {
+    await orgOrThrow(ownerId, organisationId);
+    const days = Math.min(90, Math.max(7, Math.trunc(input.days ?? 28)));
+    const comparisonDays = Math.min(90, Math.max(7, Math.trunc(input.comparisonDays ?? days)));
+    const minChangePercent = Math.min(1, Math.max(0.01, input.minChangePercent ?? 0.15));
+    const limit = Math.min(50, Math.max(1, Math.trunc(input.limit ?? 25)));
+    const observations = await repository.listExternalObservations(ownerId, organisationId);
+    const existing = await repository.listGrowthFindings(ownerId, organisationId);
+    const recentWindow = now().getTime() - 7 * 86_400_000;
+    const recentConditions = new Set(
+      existing
+        .filter((finding) => new Date(finding.createdAt).getTime() >= recentWindow)
+        .map(
+          (finding) =>
+            `${finding.connectionId}|${finding.provider}|${finding.section}|${finding.metric}|${JSON.stringify(finding.dimensions)}|${finding.changeAbsolute >= 0 ? 'up' : 'down'}`,
+        ),
+    );
+    const series = new Map<string, GrowthExternalObservationRecord[]>();
+    for (const observation of observations) {
+      if (['ctr', 'position', 'engagementRate'].includes(observation.metric)) continue;
+      if (!datePattern.test(observation.periodStart)) continue;
+      const key = `${observation.connectionId}|${observation.provider}|${sectionOf(observation)}|${observation.metric}|${JSON.stringify(dimensionsWithoutDate(observation.dimensions))}`;
+      const group = series.get(key) ?? [];
+      group.push(observation);
+      series.set(key, group);
+    }
+    const endDate = iso(now()).slice(0, 10);
+    const currentStart = addDays(endDate, -(days - 1));
+    const previousEnd = addDays(currentStart, -1);
+    const previousStart = addDays(previousEnd, -(comparisonDays - 1));
+    const created: GrowthFindingRecord[] = [];
+    for (const group of series.values()) {
+      if (created.length >= limit) break;
+      const first = group[0]!;
+      const section = sectionOf(first);
+      const dimensions = dimensionsWithoutDate(first.dimensions);
+      const conditionKey = `${first.connectionId}|${first.provider}|${section}|${first.metric}|${JSON.stringify(dimensions)}`;
+      const current = group.filter(
+        (entry) => entry.periodStart >= currentStart && entry.periodStart <= endDate,
+      );
+      const previous = group.filter(
+        (entry) => entry.periodStart >= previousStart && entry.periodStart <= previousEnd,
+      );
+      const currentDays = new Set(current.map((entry) => entry.periodStart)).size;
+      const previousDays = new Set(previous.map((entry) => entry.periodStart)).size;
+      if (currentDays < Math.max(2, Math.ceil(days * 0.5))) continue;
+      if (previousDays < Math.max(2, Math.ceil(comparisonDays * 0.5))) continue;
+      const currentValue = current.reduce((sum, entry) => sum + entry.value, 0);
+      const previousValue = previous.reduce((sum, entry) => sum + entry.value, 0);
+      if (previousValue <= 0) continue;
+      const changeAbsolute = currentValue - previousValue;
+      const changePercent = changeAbsolute / previousValue;
+      if (Math.abs(changePercent) < minChangePercent) continue;
+      const direction = changeAbsolute >= 0 ? 'up' : 'down';
+      if (recentConditions.has(`${conditionKey}|${direction}`)) continue;
+      const coverage = Math.min(currentDays / days, previousDays / comparisonDays);
+      const confidence: GrowthFindingRecord['confidence'] =
+        coverage >= 0.85 && Math.abs(changePercent) >= 0.3
+          ? 'strong'
+          : coverage >= 0.6 && Math.abs(changePercent) >= 0.2
+            ? 'likely'
+            : 'possible';
+      const at = iso(now());
+      const finding: GrowthFindingRecord = {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        connectionId: first.connectionId,
+        provider: first.provider,
+        section,
+        metric: first.metric,
+        dimensions,
+        currentStart,
+        currentEnd: endDate,
+        previousStart,
+        previousEnd,
+        currentValue,
+        previousValue,
+        changeAbsolute,
+        changePercent,
+        calculation:
+          'Provider-reported daily values summed within the same provider section and dimension set. Ratio metrics are excluded from automatic findings.',
+        evidenceQuality: 'provider_reported',
+        confidence,
+        limitations: [
+          'This is an observed association between two periods, not proof of causation or statistical significance.',
+          ...externalLimitations[first.provider],
+          'Provider data can be delayed, sampled or revised. A missing day is not zero.',
+        ],
+        evidence: {
+          observationIds: current
+            .concat(previous)
+            .map((entry) => entry.id)
+            .slice(0, 200),
+          providerRefs: [
+            ...new Set(current.concat(previous).map((entry) => entry.providerRef)),
+          ].slice(0, 50),
+          currentDays,
+          previousDays,
+          currentObservations: current.length,
+          previousObservations: previous.length,
+        },
+        dedupeKey: hash({
+          connectionId: first.connectionId,
+          provider: first.provider,
+          section,
+          metric: first.metric,
+          dimensions,
+          currentStart,
+          currentEnd: endDate,
+          previousStart,
+          previousEnd,
+          currentValue,
+          previousValue,
+        }),
+        status: 'open',
+        createdAt: at,
+        updatedAt: at,
+      };
+      const inserted = await repository.createGrowthFinding(ownerId, finding);
+      if (!inserted) continue;
+      created.push(inserted);
+      publish(WATERFLOW_TOPICS.growthFindingCreated, {
+        ownerId,
+        organisationId,
+        findingId: inserted.id,
+        provider: inserted.provider,
+        section: inserted.section,
+        metric: inserted.metric,
+        changePercent: inserted.changePercent,
+        confidence: inserted.confidence,
+      });
+      await notifyOwner({
+        ownerId,
+        category: 'project',
+        priority: inserted.confidence === 'strong' ? 'normal' : 'low',
+        title: `Growth change detected: ${inserted.metric}`,
+        message: `${inserted.provider} ${inserted.section} ${inserted.metric} moved ${(inserted.changePercent! * 100).toFixed(1)}% between ${inserted.previousStart}–${inserted.previousEnd} and ${inserted.currentStart}–${inserted.currentEnd}. This is provider-reported evidence, not causation.`,
+        actionHref: '/business-operations?tab=analytics',
+        dedupeKey: `growth-finding:${inserted.id}`,
+        metadata: { findingId: inserted.id, organisationId },
+      });
+    }
+    return {
+      created,
+      scanned: series.size,
+      findings: await repository.listGrowthFindings(ownerId, organisationId),
+    };
+  }
+  function defaultActionTitle(action: GrowthFindingRecommendationRecord['actionType']): string {
+    const labels: Record<GrowthFindingRecommendationRecord['actionType'], string> = {
+      research_request: 'Research request',
+      business_opportunity: 'Business opportunity',
+      growth_experiment: 'Growth experiment',
+      landing_page_task: 'Landing page task',
+      content_brief: 'Content brief',
+      seo_task: 'SEO task',
+      campaign_review: 'Campaign review',
+      operational_report: 'Operational report',
+    };
+    return labels[action];
+  }
+  function primaryMetricFor(metric: string): MetricName {
+    if (['clicks', 'impressions', 'conversions'].includes(metric)) return metric as MetricName;
+    if (['keyEvents', 'leads', 'qualified_leads'].includes(metric)) return 'conversions';
+    if (['activeUsers', 'totalUsers', 'sessions'].includes(metric)) return 'website_visits';
+    return 'website_visits';
+  }
+  async function businessWorkspace(ownerId: string, workspaceId: string | undefined) {
+    const workspaces = await business.listWorkspaces(ownerId);
+    const workspace = workspaceId
+      ? workspaces.find((entry) => entry.id === workspaceId)
+      : workspaces[0];
+    if (!workspace)
+      throw new ConflictError(
+        workspaceId
+          ? 'That business workspace was not found for this owner.'
+          : 'Create or choose a business workspace before converting this recommendation into business research.',
+      );
+    return workspace;
+  }
   return {
     async status(ownerId) {
       const storage = await repository.describe(ownerId);
@@ -1986,7 +2584,8 @@ export function createGrowthOperationsService(
         updatedAt: at,
       });
       if (!updated) throw new NotFoundError('Growth external connection not found.');
-      publish(WATERFLOW_TOPICS.growthExternalDisconnected, {
+      await cancelConnectionSchedules(ownerId, connection.id);
+      publish(WATERFLOW_TOPICS.growthConnectionRevoked, {
         connectionId: connection.id,
         organisationId: connection.organisationId,
         provider: connection.provider,
@@ -2002,15 +2601,47 @@ export function createGrowthOperationsService(
       const range = syncRange(input);
       const mode = input.mode ?? 'manual';
       const at = iso(now());
+      const latest = await repository.latestExternalSyncRun(ownerId, connection.id);
+      if (latest?.status === 'running') {
+        const age = now().getTime() - new Date(latest.startedAt).getTime();
+        if (age < 15 * 60_000) throw new GrowthSyncBusyError();
+        await repository.updateExternalSyncRun(ownerId, latest.id, {
+          status: 'failed',
+          errorCode: 'interrupted_sync',
+          errorDetail: 'The previous sync stopped without completing and was marked interrupted.',
+          completedAt: at,
+        });
+      }
       try {
         await assertExternalReady(ownerId, connection.provider);
       } catch (error) {
+        const code =
+          error instanceof ConflictError ? 'permission_insufficient' : errorCodeFor(error);
         await repository.updateExternalConnection(ownerId, connection.id, {
-          status: 'permission_insufficient',
-          lastErrorCode: 'permission_insufficient',
+          status: isPermissionErrorCode(code) ? 'permission_insufficient' : 'error',
+          lastErrorCode: code,
           lastErrorDetail: safeDetail(error),
           updatedAt: at,
         });
+        if (isPermissionErrorCode(code)) {
+          await pauseConnectionSchedules(ownerId, connection.id);
+          publish(WATERFLOW_TOPICS.growthConnectionDegraded, {
+            connectionId: connection.id,
+            organisationId: connection.organisationId,
+            provider: connection.provider,
+            code,
+          });
+          await notifyOwner({
+            ownerId,
+            category: 'schedule',
+            priority: 'high',
+            title: 'Growth analytics access needs attention',
+            message: `${connection.propertyLabel || connection.propertyRef} cannot sync: ${safeDetail(error)}`,
+            actionHref: '/business-operations?tab=sources',
+            dedupeKey: `growth-connection:${connection.id}:${code}`,
+            metadata: { connectionId: connection.id, code },
+          });
+        }
         throw error;
       }
       const run = await repository.createExternalSyncRun(ownerId, {
@@ -2034,7 +2665,7 @@ export function createGrowthOperationsService(
         completedAt: null,
         createdAt: at,
       });
-      publish(WATERFLOW_TOPICS.growthExternalSyncStarted, {
+      publish(WATERFLOW_TOPICS.growthSyncStarted, {
         connectionId: connection.id,
         organisationId: connection.organisationId,
         provider: connection.provider,
@@ -2042,6 +2673,7 @@ export function createGrowthOperationsService(
         rangeStart: range.startDate,
         rangeEnd: range.endDate,
         runId: run.id,
+        ownerId,
       });
       const sections =
         connection.provider === 'google_analytics_4'
@@ -2145,6 +2777,7 @@ export function createGrowthOperationsService(
       let recordsDeduplicated = 0;
       let succeeded = 0;
       const warnings: string[] = [];
+      const warningCodes: string[] = [];
       for (const section of sections) {
         try {
           const report = await section.load();
@@ -2160,12 +2793,22 @@ export function createGrowthOperationsService(
           }
           succeeded += 1;
         } catch (error) {
+          warningCodes.push(errorCodeFor(error));
           warnings.push(`${section.name}: ${safeDetail(error)}`);
         }
       }
       const completedAt = iso(now());
+      const permissionFailure = warningCodes.some(isPermissionErrorCode);
+      const retryableFailure = warningCodes.some(isRetryableErrorCode);
       const status: GrowthExternalSyncRunRecord['status'] =
         succeeded === 0 ? 'failed' : warnings.length > 0 ? 'partial' : 'completed';
+      const errorCode =
+        status === 'completed'
+          ? null
+          : (warningCodes.find((code) => isPermissionErrorCode(code)) ??
+            warningCodes.find((code) => isRetryableErrorCode(code)) ??
+            warningCodes[0] ??
+            'provider_sync_failed');
       const detail =
         status === 'failed'
           ? warnings.join(' | ') || 'Every provider section failed.'
@@ -2178,40 +2821,90 @@ export function createGrowthOperationsService(
         recordsWritten,
         recordsDeduplicated,
         partial: status === 'partial',
-        errorCode: status === 'failed' ? 'provider_sync_failed' : null,
+        errorCode,
         errorDetail: detail,
         warnings,
         completedAt,
       });
       await repository.updateExternalConnection(ownerId, connection.id, {
-        status: status === 'failed' ? 'error' : 'connected',
+        status: permissionFailure
+          ? 'permission_insufficient'
+          : status === 'failed' && !retryableFailure
+            ? 'error'
+            : 'connected',
         lastSyncAt: completedAt,
         ...(succeeded > 0 ? { lastSuccessAt: completedAt } : {}),
-        lastErrorCode:
-          status === 'failed'
-            ? 'provider_sync_failed'
-            : status === 'partial'
-              ? 'partial_sync'
-              : null,
+        lastErrorCode: errorCode,
         lastErrorDetail: detail,
         updatedAt: completedAt,
       });
+      if (permissionFailure) await pauseConnectionSchedules(ownerId, connection.id);
       publish(
         status === 'failed'
-          ? WATERFLOW_TOPICS.growthExternalSyncFailed
-          : WATERFLOW_TOPICS.growthExternalSyncCompleted,
+          ? WATERFLOW_TOPICS.growthSyncFailed
+          : status === 'partial'
+            ? WATERFLOW_TOPICS.growthSyncPartial
+            : WATERFLOW_TOPICS.growthSyncCompleted,
         {
           connectionId: connection.id,
           organisationId: connection.organisationId,
           provider: connection.provider,
           runId: run.id,
           status,
+          errorCode,
           recordsRead,
           recordsWritten,
           recordsDeduplicated,
           partial: status === 'partial',
+          ownerId,
         },
       );
+      if (permissionFailure) {
+        publish(WATERFLOW_TOPICS.growthConnectionDegraded, {
+          connectionId: connection.id,
+          organisationId: connection.organisationId,
+          provider: connection.provider,
+          runId: run.id,
+          code: errorCode,
+        });
+      }
+      if (status === 'failed') {
+        await notifyOwner({
+          ownerId,
+          category: 'job',
+          priority: 'high',
+          title: `Growth sync failed: ${connection.propertyLabel || connection.propertyRef}`,
+          message: detail ?? 'Every provider section failed.',
+          actionHref: '/business-operations?tab=sources',
+          dedupeKey: `growth-sync:${connection.id}:failed:${errorCode}:${completedAt.slice(0, 10)}`,
+          metadata: { connectionId: connection.id, runId: run.id, errorCode },
+        });
+      } else if (status === 'partial') {
+        await notifyOwner({
+          ownerId,
+          category: 'schedule',
+          priority: isRetryableErrorCode(errorCode ?? '') ? 'high' : 'normal',
+          title: `Growth sync partial: ${connection.propertyLabel || connection.propertyRef}`,
+          message: detail ?? 'Some provider sections did not return data.',
+          actionHref: '/business-operations?tab=sources',
+          dedupeKey: `growth-sync:${connection.id}:partial:${errorCode}:${completedAt.slice(0, 10)}`,
+          metadata: { connectionId: connection.id, runId: run.id, errorCode },
+        });
+      }
+      if (status !== 'failed' && recordsWritten > 0) {
+        try {
+          await detectFindingsForOrganisation(ownerId, connection.organisationId, {
+            limit: 10,
+          });
+        } catch {
+          // Stored observations remain authoritative if analysis fails.
+        }
+      }
+      try {
+        await notifyStaleSources(ownerId, connection.organisationId);
+      } catch {
+        // Staleness notices are secondary to stored sync state.
+      }
       return updatedRun ?? run;
     },
     async externalSyncRuns(ownerId, connectionId, limit) {
@@ -2227,6 +2920,440 @@ export function createGrowthOperationsService(
     async externalAnalytics(ownerId, organisationId) {
       await orgOrThrow(ownerId, organisationId);
       return externalAnalyticsFor(ownerId, organisationId);
+    },
+    async externalSchedules(ownerId, organisationId) {
+      await orgOrThrow(ownerId, organisationId);
+      return (await sourceSummaries(ownerId, organisationId)).map((source) => source.schedule!);
+    },
+    async upsertExternalSchedule(ownerId, connectionId, input) {
+      const connection = await connectionOrThrow(ownerId, connectionId);
+      await orgOrThrow(ownerId, connection.organisationId);
+      await permit(ownerId, connection.organisationId, 'report.generate');
+      if (connection.status === 'revoked')
+        throw new ConflictError('A disconnected source cannot be scheduled.');
+      if (
+        !Number.isInteger(input.intervalMinutes) ||
+        input.intervalMinutes < 15 ||
+        input.intervalMinutes > 10_080
+      )
+        throw new ValidationError('A growth sync interval must be between 15 minutes and 7 days.');
+      const existing = await scheduleForConnection(ownerId, connectionId);
+      const command = scheduleCommand(
+        connection,
+        input.intervalMinutes,
+        input.timezone ?? existing?.timezone,
+        existing?.startAt ?? iso(now()),
+      );
+      const schedule = existing
+        ? await scheduler().update(ownerId, existing.id, command)
+        : await scheduler().create(ownerId, command);
+      publish(WATERFLOW_TOPICS.growthSyncScheduled, {
+        ownerId,
+        organisationId: connection.organisationId,
+        connectionId,
+        scheduleId: schedule.id,
+        intervalMinutes: schedule.intervalMinutes,
+        nextRunAt: schedule.nextRunAt,
+      });
+      return scheduleSummary(schedule);
+    },
+    async pauseExternalSchedule(ownerId, connectionId) {
+      const connection = await connectionOrThrow(ownerId, connectionId);
+      await permit(ownerId, connection.organisationId, 'report.generate');
+      const schedule = await scheduleForConnection(ownerId, connectionId);
+      if (!schedule) throw new NotFoundError('This source has no recurring schedule to pause.');
+      return scheduleSummary(await scheduler().pause(ownerId, schedule.id));
+    },
+    async resumeExternalSchedule(ownerId, connectionId) {
+      const connection = await connectionOrThrow(ownerId, connectionId);
+      await permit(ownerId, connection.organisationId, 'report.generate');
+      if (connection.status === 'revoked')
+        throw new ConflictError('Reconnect and verify this source before resuming its schedule.');
+      const schedule = await scheduleForConnection(ownerId, connectionId);
+      if (!schedule) throw new NotFoundError('This source has no recurring schedule to resume.');
+      return scheduleSummary(await scheduler().resume(ownerId, schedule.id));
+    },
+    async startExternalBackfill(ownerId, connectionId, input) {
+      const connection = await connectionOrThrow(ownerId, connectionId);
+      await orgOrThrow(ownerId, connection.organisationId);
+      await permit(ownerId, connection.organisationId, 'report.generate');
+      if (connection.status === 'revoked')
+        throw new ConflictError('Reconnect this source before requesting a backfill.');
+      const startDate = dateValue(input.startDate, 'Backfill start date');
+      const endDate = dateValue(input.endDate, 'Backfill end date');
+      if (startDate > endDate)
+        throw new ValidationError('The backfill start date must not follow the end date.');
+      const totalDays = dayCount(startDate, endDate);
+      if (totalDays > 366) throw new ValidationError('A growth backfill is bounded to 366 days.');
+      const chunkDays = input.chunkDays ?? 31;
+      if (!Number.isInteger(chunkDays) || chunkDays < 1 || chunkDays > 90)
+        throw new ValidationError('A backfill chunk must be between 1 and 90 days.');
+      const active = (
+        await repository.listExternalBackfills(ownerId, connection.organisationId, connection.id)
+      ).find((entry) => ['queued', 'running', 'paused'].includes(entry.status));
+      if (active)
+        throw new ConflictError(
+          'This source already has an active backfill. Resume or finish it first.',
+        );
+      const at = iso(now());
+      let backfill: GrowthExternalBackfillRecord;
+      try {
+        backfill = await repository.createExternalBackfill(ownerId, {
+          id: randomUUID(),
+          ownerId,
+          organisationId: connection.organisationId,
+          connectionId: connection.id,
+          provider: connection.provider,
+          requestedStart: startDate,
+          requestedEnd: endDate,
+          cursorDate: startDate,
+          chunkDays,
+          status: 'queued',
+          totalDays,
+          completedDays: 0,
+          recordsRead: 0,
+          recordsWritten: 0,
+          recordsDeduplicated: 0,
+          partial: false,
+          errorCode: null,
+          errorDetail: null,
+          warnings: [],
+          createdAt: at,
+          updatedAt: at,
+          startedAt: null,
+          completedAt: null,
+        });
+      } catch (error) {
+        if (String(error).includes('UNIQUE')) {
+          throw new ConflictError('A backfill for this exact date range already exists.');
+        }
+        throw error;
+      }
+      publish(WATERFLOW_TOPICS.growthBackfillStarted, {
+        ownerId,
+        organisationId: connection.organisationId,
+        connectionId: connection.id,
+        backfillId: backfill.id,
+        requestedStart: startDate,
+        requestedEnd: endDate,
+      });
+      try {
+        await enqueueBackfill(ownerId, backfill);
+      } catch (error) {
+        const failed = await repository.updateExternalBackfill(ownerId, backfill.id, {
+          status: 'failed',
+          errorCode: 'job_enqueue_failed',
+          errorDetail: safeDetail(error),
+          updatedAt: iso(now()),
+        });
+        if (failed) return failed;
+      }
+      return backfill;
+    },
+    async externalBackfills(ownerId, organisationId, connectionId) {
+      await orgOrThrow(ownerId, organisationId);
+      return repository.listExternalBackfills(ownerId, organisationId, connectionId ?? null);
+    },
+    async externalBackfill(ownerId, backfillId) {
+      const backfill = await repository.getExternalBackfill(ownerId, backfillId);
+      if (!backfill) throw new NotFoundError('Growth backfill not found.');
+      return backfill;
+    },
+    async runBackfillStep(ownerId, backfillId) {
+      const backfill = await repository.getExternalBackfill(ownerId, backfillId);
+      if (!backfill) throw new NotFoundError('Growth backfill not found.');
+      if (['completed', 'partial', 'failed', 'cancelled', 'paused'].includes(backfill.status))
+        return {
+          backfill,
+          complete: ['completed', 'partial', 'failed', 'cancelled'].includes(backfill.status),
+        };
+      const connection = await connectionOrThrow(ownerId, backfill.connectionId);
+      const at = iso(now());
+      const chunkStart = backfill.cursorDate;
+      const chunkEnd =
+        addDays(chunkStart, backfill.chunkDays - 1) < backfill.requestedEnd
+          ? addDays(chunkStart, backfill.chunkDays - 1)
+          : backfill.requestedEnd;
+      const days = dayCount(chunkStart, chunkEnd);
+      await repository.updateExternalBackfill(ownerId, backfill.id, {
+        status: 'running',
+        startedAt: backfill.startedAt ?? at,
+        updatedAt: at,
+        errorCode: null,
+        errorDetail: null,
+      });
+      let run: GrowthExternalSyncRunRecord;
+      try {
+        run = await this.syncExternalSource(ownerId, connection.id, {
+          startDate: chunkStart,
+          endDate: chunkEnd,
+          mode: 'backfill',
+        });
+      } catch (error) {
+        const code = errorCodeFor(error);
+        const failed = await repository.updateExternalBackfill(ownerId, backfill.id, {
+          status: 'failed',
+          errorCode: code,
+          errorDetail: safeDetail(error),
+          updatedAt: iso(now()),
+        });
+        if (failed) throw Object.assign(error as Error, { backfill: failed });
+        throw error;
+      }
+      if (run.status === 'failed') {
+        const failed = await repository.updateExternalBackfill(ownerId, backfill.id, {
+          status: 'failed',
+          errorCode: run.errorCode ?? 'growth_backfill_chunk_failed',
+          errorDetail: run.errorDetail ?? 'The provider did not complete this backfill chunk.',
+          updatedAt: iso(now()),
+        });
+        throw Object.assign(
+          new Error(run.errorDetail ?? 'The provider did not complete this backfill chunk.'),
+          { backfill: failed },
+        );
+      }
+      const nextCursor = addDays(chunkEnd, 1);
+      const complete = nextCursor > backfill.requestedEnd;
+      const partial = backfill.partial || run.status === 'partial';
+      const warnings = [...backfill.warnings, ...run.warnings].slice(0, 100);
+      const updated = await repository.updateExternalBackfill(ownerId, backfill.id, {
+        status: complete ? (partial ? 'partial' : 'completed') : 'queued',
+        cursorDate: complete ? backfill.cursorDate : nextCursor,
+        completedDays: Math.min(backfill.totalDays, backfill.completedDays + days),
+        recordsRead: backfill.recordsRead + run.recordsRead,
+        recordsWritten: backfill.recordsWritten + run.recordsWritten,
+        recordsDeduplicated: backfill.recordsDeduplicated + run.recordsDeduplicated,
+        partial,
+        warnings,
+        updatedAt: iso(now()),
+        completedAt: complete ? iso(now()) : null,
+      });
+      if (!updated) throw new NotFoundError('Growth backfill not found.');
+      if (complete) {
+        publish(WATERFLOW_TOPICS.growthBackfillCompleted, {
+          ownerId,
+          organisationId: backfill.organisationId,
+          connectionId: backfill.connectionId,
+          backfillId: backfill.id,
+          status: updated.status,
+          recordsWritten: updated.recordsWritten,
+        });
+        await notifyOwner({
+          ownerId,
+          category: 'job',
+          priority: updated.status === 'partial' ? 'normal' : 'low',
+          title: `Growth backfill ${updated.status}: ${connection.propertyLabel || connection.propertyRef}`,
+          message: `${updated.recordsWritten} observation(s) written across ${updated.requestedStart}–${updated.requestedEnd}. ${updated.recordsDeduplicated} duplicate(s) skipped.`,
+          actionHref: '/business-operations?tab=sources',
+          dedupeKey: `growth-backfill:${updated.id}:complete`,
+          metadata: { backfillId: updated.id },
+        });
+        return { backfill: updated, complete: true };
+      }
+      try {
+        await enqueueBackfill(ownerId, updated);
+      } catch (error) {
+        const failed = await repository.updateExternalBackfill(ownerId, updated.id, {
+          status: 'failed',
+          errorCode: 'job_enqueue_failed',
+          errorDetail: safeDetail(error),
+          updatedAt: iso(now()),
+        });
+        if (failed) return { backfill: failed, complete: true };
+      }
+      return { backfill: updated, complete: false };
+    },
+    async pauseExternalBackfill(ownerId, backfillId) {
+      const backfill = await repository.getExternalBackfill(ownerId, backfillId);
+      if (!backfill) throw new NotFoundError('Growth backfill not found.');
+      if (!['queued', 'running'].includes(backfill.status))
+        throw new ConflictError('Only a queued or running backfill can be paused.');
+      const updated = await repository.updateExternalBackfill(ownerId, backfill.id, {
+        status: 'paused',
+        updatedAt: iso(now()),
+      });
+      if (!updated) throw new NotFoundError('Growth backfill not found.');
+      return updated;
+    },
+    async resumeExternalBackfill(ownerId, backfillId) {
+      const backfill = await repository.getExternalBackfill(ownerId, backfillId);
+      if (!backfill) throw new NotFoundError('Growth backfill not found.');
+      if (!['paused', 'failed'].includes(backfill.status))
+        throw new ConflictError('Only a paused or failed backfill can be resumed.');
+      const connection = await connectionOrThrow(ownerId, backfill.connectionId);
+      if (connection.status === 'revoked')
+        throw new ConflictError('Reconnect this source before resuming its backfill.');
+      const updated = await repository.updateExternalBackfill(ownerId, backfill.id, {
+        status: 'queued',
+        errorCode: null,
+        errorDetail: null,
+        updatedAt: iso(now()),
+      });
+      if (!updated) throw new NotFoundError('Growth backfill not found.');
+      await enqueueBackfill(ownerId, updated);
+      return updated;
+    },
+    async detectExternalFindings(ownerId, organisationId, input) {
+      return detectFindingsForOrganisation(ownerId, organisationId, input);
+    },
+    async externalFindings(ownerId, organisationId, connectionId) {
+      await orgOrThrow(ownerId, organisationId);
+      return repository.listGrowthFindings(ownerId, organisationId, connectionId ?? null);
+    },
+    async createExternalRecommendation(ownerId, findingId, input) {
+      const finding = await repository.getGrowthFinding(ownerId, findingId);
+      if (!finding) throw new NotFoundError('Growth finding not found.');
+      await permit(ownerId, finding.organisationId, 'project.manage');
+      if (!GROWTH_RECOMMENDATION_ACTIONS.includes(input.actionType))
+        throw new ValidationError('Unsupported growth recommendation action.');
+      const title = (
+        input.title?.trim() || `${defaultActionTitle(input.actionType)}: ${finding.metric}`
+      ).slice(0, 200);
+      const recommendation = (
+        input.recommendation?.trim() ||
+        `Investigate the ${finding.changeAbsolute >= 0 ? 'increase' : 'decrease'} in ${finding.metric} within ${finding.section}, then validate the change with a controlled follow-up before committing budget.`
+      ).slice(0, 2_000);
+      if (recommendation.length < 10)
+        throw new ValidationError('A recommendation must contain a meaningful action.');
+      const uncertainty = (
+        input.uncertainty?.trim() ||
+        'The observed provider change does not establish causation, statistical significance or incremental impact.'
+      ).slice(0, 1_000);
+      const at = iso(now());
+      const record = await repository.createGrowthRecommendation(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: finding.organisationId,
+        findingId: finding.id,
+        actionType: input.actionType,
+        title,
+        recommendation,
+        evidence: [
+          `${finding.provider} ${finding.section} ${finding.metric}: ${finding.previousValue} → ${finding.currentValue} (${finding.changePercent === null ? 'change unavailable' : `${(finding.changePercent * 100).toFixed(1)}%`}).`,
+          `Periods: ${finding.previousStart}–${finding.previousEnd} compared with ${finding.currentStart}–${finding.currentEnd}.`,
+          `Confidence: ${finding.confidence}. Evidence quality: ${finding.evidenceQuality}.`,
+        ],
+        uncertainty,
+        status: 'proposed',
+        convertedRefType: null,
+        convertedRefId: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      publish(WATERFLOW_TOPICS.growthRecommendationCreated, {
+        ownerId,
+        organisationId: finding.organisationId,
+        recommendationId: record.id,
+        findingId: finding.id,
+        actionType: record.actionType,
+      });
+      return record;
+    },
+    async externalRecommendations(ownerId, organisationId, findingId) {
+      await orgOrThrow(ownerId, organisationId);
+      return repository.listGrowthRecommendations(ownerId, organisationId, findingId ?? null);
+    },
+    async convertExternalRecommendation(ownerId, recommendationId, input = {}) {
+      const recommendation = await repository.getGrowthRecommendation(ownerId, recommendationId);
+      if (!recommendation) throw new NotFoundError('Growth recommendation not found.');
+      await permit(ownerId, recommendation.organisationId, 'project.manage');
+      if (recommendation.status === 'converted' && recommendation.convertedRefId)
+        return recommendation;
+      const finding = await repository.getGrowthFinding(ownerId, recommendation.findingId);
+      if (!finding)
+        throw new NotFoundError('The finding behind this recommendation was not found.');
+      let refType: string;
+      let refId: string;
+      switch (recommendation.actionType) {
+        case 'research_request': {
+          const workspace = await businessWorkspace(ownerId, input.workspaceId);
+          const research = await business.createMarketResearch(ownerId, workspace.id, {
+            title: recommendation.title,
+            researchKind: 'demand',
+            objective: `${recommendation.recommendation} Evidence: ${recommendation.evidence.join(' ')}`,
+          });
+          refType = 'business_research';
+          refId = research.record.id;
+          break;
+        }
+        case 'business_opportunity': {
+          const workspace = await businessWorkspace(ownerId, input.workspaceId);
+          const opportunity = await business.createOpportunity(ownerId, workspace.id, {
+            title: recommendation.title,
+            description: recommendation.recommendation,
+            opportunityType: 'underserved_need',
+            evidence: recommendation.evidence.map((claim) => ({
+              claim,
+              sourceUrl: null,
+              sourceTitle: 'Stored provider observation',
+              researchId: null,
+              evidenceId: null,
+            })),
+            difficulty: 'medium',
+            validationExperiment: recommendation.recommendation,
+            confidence: 'possible',
+          });
+          refType = 'business_opportunity';
+          refId = opportunity.id;
+          break;
+        }
+        case 'growth_experiment': {
+          const experiment = await this.createExperiment(ownerId, recommendation.organisationId, {
+            title: recommendation.title,
+            hypothesis: `${finding.metric} in ${finding.section} can be improved without harming other measured outcomes.`,
+            intervention: recommendation.recommendation,
+            controlMethod:
+              'Compare against a holdout or prior comparable period; document selection effects.',
+            primaryMetric: primaryMetricFor(finding.metric),
+            sampleSizeLimitations:
+              'Provider observations may be sampled or delayed. Define a minimum observable period before deciding.',
+          });
+          refType = 'growth_experiment';
+          refId = experiment.id;
+          break;
+        }
+        case 'landing_page_task':
+        case 'seo_task':
+        case 'content_brief': {
+          const content = await this.createContent(ownerId, recommendation.organisationId, {
+            kind:
+              recommendation.actionType === 'landing_page_task'
+                ? 'landing_page'
+                : recommendation.actionType === 'seo_task'
+                  ? 'article'
+                  : 'campaign_brief',
+            title: recommendation.title,
+            body: `${recommendation.recommendation}\n\nEvidence:\n${recommendation.evidence.map((entry) => `- ${entry}`).join('\n')}\n\nUncertainty:\n${recommendation.uncertainty}`,
+            sourceRefs: recommendation.evidence,
+          });
+          refType = 'growth_content';
+          refId = content.id;
+          break;
+        }
+        case 'campaign_review':
+        case 'operational_report': {
+          const report = await this.generateReport(ownerId, recommendation.organisationId, {
+            reportType: 'growth_summary',
+          });
+          refType = 'growth_report';
+          refId = report.id;
+          break;
+        }
+        default:
+          throw new ValidationError('Unsupported growth recommendation action.');
+      }
+      const updated = await repository.updateGrowthRecommendation(ownerId, recommendation.id, {
+        status: 'converted',
+        convertedRefType: refType,
+        convertedRefId: refId,
+        updatedAt: iso(now()),
+      });
+      await repository.updateGrowthFinding(ownerId, finding.id, {
+        status: 'converted',
+        updatedAt: iso(now()),
+      });
+      if (!updated) throw new NotFoundError('Growth recommendation not found.');
+      return updated;
     },
   };
 }

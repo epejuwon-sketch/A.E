@@ -21,6 +21,7 @@ import { getVideoService } from '@/lib/modules/video';
 import { getVigilService } from '@/lib/modules/vigil';
 import { getVaultService } from '@/lib/modules/vault';
 import { getOutboxRepository, type OutboxRepository } from '@/lib/modules/waterflow';
+import { ConflictError } from '@/lib/platform/errors';
 import { logger } from '@/lib/platform/logger';
 
 import type { JobRepository } from './repository';
@@ -1862,21 +1863,49 @@ export function createJobHandlers(
           );
         }
         await reportProgress('Synchronising verified growth source.');
-        const { getGrowthOperationsService } = await import('@/lib/modules/growth-operations');
-        const run = await getGrowthOperationsService().syncExternalSource(ownerId, connectionId, {
-          ...(typeof payload.startDate === 'string' ? { startDate: payload.startDate } : {}),
-          ...(typeof payload.endDate === 'string' ? { endDate: payload.endDate } : {}),
-          ...(payload.mode === 'manual' ||
-          payload.mode === 'scheduled' ||
-          payload.mode === 'backfill'
-            ? { mode: payload.mode }
-            : {}),
-        });
+        const { getGrowthOperationsService, GrowthSyncBusyError } =
+          await import('@/lib/modules/growth-operations');
+        let run;
+        try {
+          run = await getGrowthOperationsService().syncExternalSource(ownerId, connectionId, {
+            ...(typeof payload.startDate === 'string' ? { startDate: payload.startDate } : {}),
+            ...(typeof payload.endDate === 'string' ? { endDate: payload.endDate } : {}),
+            ...(payload.mode === 'manual' ||
+            payload.mode === 'scheduled' ||
+            payload.mode === 'backfill'
+              ? { mode: payload.mode }
+              : {}),
+          });
+        } catch (error) {
+          if (error instanceof GrowthSyncBusyError) {
+            return {
+              status: 'completed',
+              summary:
+                'Skipped this scheduled run because the previous sync for the same source was still running.',
+              output: { connectionId, skipped: true, reason: 'sync_in_progress' },
+              externalState: 'not_attempted',
+            };
+          }
+          if (error instanceof WorkspaceError) {
+            throw new JobExecutionError(error.providerCode, error.message, error.retryable);
+          }
+          if (error instanceof ConflictError) {
+            throw new JobExecutionError('growth_connection_not_ready', error.message, false);
+          }
+          throw new JobExecutionError(
+            'growth_sync_failed',
+            error instanceof Error ? error.message : 'The growth provider sync did not complete.',
+            true,
+          );
+        }
         if (run.status === 'failed') {
+          const retryable = ['rate_limited', 'provider_unavailable', 'transport_failed'].includes(
+            run.errorCode ?? '',
+          );
           throw new JobExecutionError(
             run.errorCode ?? 'growth_sync_failed',
             run.errorDetail ?? 'The growth provider sync did not complete.',
-            true,
+            retryable,
           );
         }
         return {
@@ -1889,6 +1918,7 @@ export function createJobHandlers(
             connectionId,
             runId: run.id,
             status: run.status,
+            errorCode: run.errorCode,
             recordsRead: run.recordsRead,
             recordsWritten: run.recordsWritten,
             recordsDeduplicated: run.recordsDeduplicated,
@@ -1896,6 +1926,63 @@ export function createJobHandlers(
           },
           externalState: 'not_attempted',
         };
+      },
+    },
+    {
+      jobType: 'growth.integration.backfill',
+      async execute({ ownerId, job, reportProgress }) {
+        const payload = record(job.payload);
+        const backfillId = stringValue(payload.backfillId);
+        if (!backfillId) {
+          throw new JobExecutionError(
+            'invalid_payload',
+            'A growth backfill id is required.',
+            false,
+          );
+        }
+        await reportProgress('Processing one bounded historical backfill chunk.');
+        const { getGrowthOperationsService } = await import('@/lib/modules/growth-operations');
+        try {
+          const result = await getGrowthOperationsService().runBackfillStep(ownerId, backfillId);
+          if (result.backfill.status === 'failed') {
+            const retryable = ['rate_limited', 'provider_unavailable', 'transport_failed'].includes(
+              result.backfill.errorCode ?? '',
+            );
+            throw new JobExecutionError(
+              result.backfill.errorCode ?? 'growth_backfill_failed',
+              result.backfill.errorDetail ?? 'The growth backfill chunk did not complete.',
+              retryable,
+            );
+          }
+          return {
+            status: 'completed',
+            summary: result.complete
+              ? `Growth backfill ${result.backfill.status}: ${result.backfill.completedDays}/${result.backfill.totalDays} day(s) processed, ${result.backfill.recordsWritten} observation(s) written.`
+              : `Growth backfill chunk completed: ${result.backfill.completedDays}/${result.backfill.totalDays} day(s) processed. The next chunk is queued.`,
+            output: {
+              backfillId,
+              status: result.backfill.status,
+              complete: result.complete,
+              completedDays: result.backfill.completedDays,
+              totalDays: result.backfill.totalDays,
+              recordsWritten: result.backfill.recordsWritten,
+            },
+            externalState: 'not_attempted',
+          };
+        } catch (error) {
+          if (error instanceof JobExecutionError) throw error;
+          if (error instanceof WorkspaceError) {
+            throw new JobExecutionError(error.providerCode, error.message, error.retryable);
+          }
+          if (error instanceof ConflictError) {
+            throw new JobExecutionError('growth_backfill_not_ready', error.message, false);
+          }
+          throw new JobExecutionError(
+            'growth_backfill_failed',
+            error instanceof Error ? error.message : 'The growth backfill chunk did not complete.',
+            true,
+          );
+        }
       },
     },
     {

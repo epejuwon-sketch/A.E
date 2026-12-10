@@ -15,10 +15,13 @@ import type {
   GrowthExperimentObservationRecord,
   GrowthExperimentRecord,
   GrowthExperimentStatus,
+  GrowthExternalBackfillRecord,
   GrowthExternalConnectionRecord,
   GrowthExternalObservationRecord,
   GrowthExternalProvider,
   GrowthExternalSyncRunRecord,
+  GrowthFindingRecommendationRecord,
+  GrowthFindingRecord,
   GrowthLeadRecord,
   GrowthMetricRecord,
   GrowthObjectiveRecord,
@@ -315,6 +318,75 @@ const externalSyncRun = (r: Row): GrowthExternalSyncRunRecord => ({
   startedAt: req(r.started_at),
   completedAt: text(r.completed_at),
   createdAt: req(r.created_at),
+});
+
+const externalBackfill = (r: Row): GrowthExternalBackfillRecord => ({
+  id: req(r.id),
+  ownerId: req(r.owner_id),
+  organisationId: req(r.organisation_id),
+  connectionId: req(r.connection_id),
+  provider: req(r.provider) as GrowthExternalProvider,
+  requestedStart: req(r.requested_start),
+  requestedEnd: req(r.requested_end),
+  cursorDate: req(r.cursor_date),
+  chunkDays: num(r.chunk_days),
+  status: req(r.status) as GrowthExternalBackfillRecord['status'],
+  totalDays: num(r.total_days),
+  completedDays: num(r.completed_days),
+  recordsRead: num(r.records_read),
+  recordsWritten: num(r.records_written),
+  recordsDeduplicated: num(r.records_deduplicated),
+  partial: bool(r.partial),
+  errorCode: text(r.error_code),
+  errorDetail: text(r.error_detail),
+  warnings: strings(r.warnings_json),
+  createdAt: req(r.created_at),
+  updatedAt: req(r.updated_at),
+  startedAt: text(r.started_at),
+  completedAt: text(r.completed_at),
+});
+const growthFinding = (r: Row): GrowthFindingRecord => ({
+  id: req(r.id),
+  ownerId: req(r.owner_id),
+  organisationId: req(r.organisation_id),
+  connectionId: req(r.connection_id),
+  provider: req(r.provider) as GrowthExternalProvider,
+  section: req(r.section),
+  metric: req(r.metric),
+  dimensions: object<Record<string, string>>(r.dimensions_json, {}),
+  currentStart: req(r.current_start),
+  currentEnd: req(r.current_end),
+  previousStart: req(r.previous_start),
+  previousEnd: req(r.previous_end),
+  currentValue: num(r.current_value),
+  previousValue: num(r.previous_value),
+  changeAbsolute: num(r.change_absolute),
+  changePercent: nnum(r.change_percent),
+  calculation: req(r.calculation),
+  evidenceQuality: 'provider_reported',
+  confidence: req(r.confidence) as GrowthFindingRecord['confidence'],
+  limitations: strings(r.limitations_json),
+  evidence: object<Record<string, unknown>>(r.evidence_json, {}),
+  dedupeKey: req(r.dedupe_key),
+  status: req(r.status) as GrowthFindingRecord['status'],
+  createdAt: req(r.created_at),
+  updatedAt: req(r.updated_at),
+});
+const growthRecommendation = (r: Row): GrowthFindingRecommendationRecord => ({
+  id: req(r.id),
+  ownerId: req(r.owner_id),
+  organisationId: req(r.organisation_id),
+  findingId: req(r.finding_id),
+  actionType: req(r.action_type) as GrowthFindingRecommendationRecord['actionType'],
+  title: req(r.title),
+  recommendation: req(r.recommendation),
+  evidence: strings(r.evidence_json),
+  uncertainty: req(r.uncertainty),
+  status: req(r.status) as GrowthFindingRecommendationRecord['status'],
+  convertedRefType: text(r.converted_ref_type),
+  convertedRefId: text(r.converted_ref_id),
+  createdAt: req(r.created_at),
+  updatedAt: req(r.updated_at),
 });
 
 export interface GrowthOperationsRepositoryOptions {
@@ -1015,6 +1087,228 @@ export function createGrowthOperationsRepository(
         [ownerId, connectionId],
       );
       return row ? externalSyncRun(row) : null;
+    },
+    async createExternalBackfill(ownerId, record) {
+      db.prepare(
+        `INSERT INTO growth_external_backfills
+           (id, owner_id, organisation_id, connection_id, provider, requested_start, requested_end,
+            cursor_date, chunk_days, status, total_days, completed_days, records_read, records_written,
+            records_deduplicated, partial, error_code, error_detail, warnings_json, created_at, updated_at,
+            started_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.connectionId,
+        record.provider,
+        record.requestedStart,
+        record.requestedEnd,
+        record.cursorDate,
+        record.chunkDays,
+        record.status,
+        record.totalDays,
+        record.completedDays,
+        record.recordsRead,
+        record.recordsWritten,
+        record.recordsDeduplicated,
+        record.partial ? 1 : 0,
+        record.errorCode,
+        record.errorDetail,
+        JSON.stringify(record.warnings),
+        record.createdAt,
+        record.updatedAt,
+        record.startedAt,
+        record.completedAt,
+      );
+      return record;
+    },
+    async updateExternalBackfill(ownerId, id, patch) {
+      const map: Record<string, string> = {
+        cursorDate: 'cursor_date',
+        status: 'status',
+        completedDays: 'completed_days',
+        recordsRead: 'records_read',
+        recordsWritten: 'records_written',
+        recordsDeduplicated: 'records_deduplicated',
+        partial: 'partial',
+        errorCode: 'error_code',
+        errorDetail: 'error_detail',
+        warnings: 'warnings_json',
+        updatedAt: 'updated_at',
+        startedAt: 'started_at',
+        completedAt: 'completed_at',
+      };
+      const entries = Object.entries(patch).filter(
+        ([key, value]) => value !== undefined && map[key] !== undefined,
+      );
+      if (entries.length > 0) {
+        db.prepare(
+          `UPDATE growth_external_backfills SET ${entries.map(([key]) => `${map[key]} = ?`).join(', ')} WHERE owner_id = ? AND id = ?`,
+        ).run(
+          ...(entries.map(([key, value]) =>
+            key === 'warnings'
+              ? JSON.stringify(value)
+              : key === 'partial'
+                ? value
+                  ? 1
+                  : 0
+                : value,
+          ) as never[]),
+          ownerId,
+          id,
+        );
+      }
+      const row = one('SELECT * FROM growth_external_backfills WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? externalBackfill(row) : null;
+    },
+    async getExternalBackfill(ownerId, id) {
+      const row = one('SELECT * FROM growth_external_backfills WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? externalBackfill(row) : null;
+    },
+    async listExternalBackfills(ownerId, organisationId, connectionId) {
+      return connectionId
+        ? all(
+            'SELECT * FROM growth_external_backfills WHERE owner_id = ? AND organisation_id = ? AND connection_id = ? ORDER BY created_at DESC',
+            [ownerId, organisationId, connectionId],
+          ).map(externalBackfill)
+        : all(
+            'SELECT * FROM growth_external_backfills WHERE owner_id = ? AND organisation_id = ? ORDER BY created_at DESC',
+            [ownerId, organisationId],
+          ).map(externalBackfill);
+    },
+    async createGrowthFinding(ownerId, record) {
+      const result = db
+        .prepare(
+          `INSERT INTO growth_findings
+             (id, owner_id, organisation_id, connection_id, provider, section, metric, dimensions_json,
+              current_start, current_end, previous_start, previous_end, current_value, previous_value,
+              change_absolute, change_percent, calculation, evidence_quality, confidence,
+              limitations_json, evidence_json, dedupe_key, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (owner_id, dedupe_key) DO NOTHING`,
+        )
+        .run(
+          record.id,
+          ownerId,
+          record.organisationId,
+          record.connectionId,
+          record.provider,
+          record.section,
+          record.metric,
+          JSON.stringify(record.dimensions),
+          record.currentStart,
+          record.currentEnd,
+          record.previousStart,
+          record.previousEnd,
+          record.currentValue,
+          record.previousValue,
+          record.changeAbsolute,
+          record.changePercent,
+          record.calculation,
+          record.evidenceQuality,
+          record.confidence,
+          JSON.stringify(record.limitations),
+          JSON.stringify(record.evidence),
+          record.dedupeKey,
+          record.status,
+          record.createdAt,
+          record.updatedAt,
+        );
+      if (Number(result.changes) === 0) return null;
+      return record;
+    },
+    async listGrowthFindings(ownerId, organisationId, connectionId) {
+      return connectionId
+        ? all(
+            'SELECT * FROM growth_findings WHERE owner_id = ? AND organisation_id = ? AND connection_id = ? ORDER BY created_at DESC',
+            [ownerId, organisationId, connectionId],
+          ).map(growthFinding)
+        : all(
+            'SELECT * FROM growth_findings WHERE owner_id = ? AND organisation_id = ? ORDER BY created_at DESC',
+            [ownerId, organisationId],
+          ).map(growthFinding);
+    },
+    async getGrowthFinding(ownerId, id) {
+      const row = one('SELECT * FROM growth_findings WHERE owner_id = ? AND id = ?', [ownerId, id]);
+      return row ? growthFinding(row) : null;
+    },
+    async updateGrowthFinding(ownerId, id, patch) {
+      updateRow('growth_findings', ownerId, id, patch, {
+        status: 'status',
+        updatedAt: 'updated_at',
+      });
+      const row = one('SELECT * FROM growth_findings WHERE owner_id = ? AND id = ?', [ownerId, id]);
+      return row ? growthFinding(row) : null;
+    },
+    async createGrowthRecommendation(ownerId, record) {
+      db.prepare(
+        `INSERT INTO growth_finding_recommendations
+           (id, owner_id, organisation_id, finding_id, action_type, title, recommendation,
+            evidence_json, uncertainty, status, converted_ref_type, converted_ref_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.findingId,
+        record.actionType,
+        record.title,
+        record.recommendation,
+        JSON.stringify(record.evidence),
+        record.uncertainty,
+        record.status,
+        record.convertedRefType,
+        record.convertedRefId,
+        record.createdAt,
+        record.updatedAt,
+      );
+      return record;
+    },
+    async getGrowthRecommendation(ownerId, id) {
+      const row = one(
+        'SELECT * FROM growth_finding_recommendations WHERE owner_id = ? AND id = ?',
+        [ownerId, id],
+      );
+      return row ? growthRecommendation(row) : null;
+    },
+    async listGrowthRecommendations(ownerId, organisationId, findingId) {
+      return findingId
+        ? all(
+            'SELECT * FROM growth_finding_recommendations WHERE owner_id = ? AND organisation_id = ? AND finding_id = ? ORDER BY created_at DESC',
+            [ownerId, organisationId, findingId],
+          ).map(growthRecommendation)
+        : all(
+            'SELECT * FROM growth_finding_recommendations WHERE owner_id = ? AND organisation_id = ? ORDER BY created_at DESC',
+            [ownerId, organisationId],
+          ).map(growthRecommendation);
+    },
+    async updateGrowthRecommendation(ownerId, id, patch) {
+      const map: Record<string, string> = {
+        status: 'status',
+        convertedRefType: 'converted_ref_type',
+        convertedRefId: 'converted_ref_id',
+        updatedAt: 'updated_at',
+      };
+      const entries = Object.entries(patch).filter(
+        ([key, value]) => value !== undefined && map[key] !== undefined,
+      );
+      if (entries.length > 0) {
+        db.prepare(
+          `UPDATE growth_finding_recommendations SET ${entries.map(([key]) => `${map[key]} = ?`).join(', ')} WHERE owner_id = ? AND id = ?`,
+        ).run(...(entries.map(([, value]) => value) as never[]), ownerId, id);
+      }
+      const row = one(
+        'SELECT * FROM growth_finding_recommendations WHERE owner_id = ? AND id = ?',
+        [ownerId, id],
+      );
+      return row ? growthRecommendation(row) : null;
     },
   };
 }

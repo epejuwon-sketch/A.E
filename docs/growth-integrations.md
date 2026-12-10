@@ -38,7 +38,7 @@ A failed check creates no connection. The API returns a clear error. The applica
 
 ## Data model
 
-Migration 33 adds three tables.
+Migration 33 adds the connection, observation and sync-run tables. Migration 34 adds backfill, finding and recommendation tables.
 
 ### `growth_external_connections`
 
@@ -95,19 +95,82 @@ The external analytics view keeps provider definitions separate. It does not com
 - Provider verification status is `provider_reported`, not internal verification.
 - Attribution between provider metrics and CRM conversions is not inferred.
 
+## Scheduling, backfills and continuous intelligence
+
+### Recurring sync
+
+Each connection can have one recurring sync schedule. The schedule uses the durable job scheduler, so its next run and last run survive process restarts. The payload is the connection id and `mode: "scheduled"`.
+
+- The minimum interval is 15 minutes and the maximum is 7 days. This is a conservative guard against provider quota exhaustion.
+- Missed runs use the scheduler's `run_once` policy: one catch-up run is created, not an unbounded replay.
+- Every scheduled run rechecks the owner, organisation, connection state and Google provider scopes before calling the provider.
+- Overlapping runs for the same connection are skipped. A running run older than 15 minutes is marked interrupted so a crashed worker cannot block the source forever.
+- Disconnecting a source cancels its schedule. A revoked or expired provider pauses the schedule and records the reason.
+- Retries use the job service's bounded retry and backoff behaviour.
+
+### Historical backfill
+
+A backfill is bounded to 366 days and is processed in chunks of 1–90 days (default 31). Each chunk creates a normal sync run and stores observations with the same deduplication key. The cursor is persisted after each successful chunk.
+
+- A failed chunk leaves the cursor unchanged. Resuming continues from that cursor instead of restarting the whole range.
+- A partial chunk advances the cursor, keeps the successful observations and marks the whole backfill partial.
+- A queued backfill creates the next job only after the current chunk is recorded, so two workers do not process the same cursor concurrently.
+- The backfill record tracks the requested range, cursor, completed days, rows read, rows written, duplicates and warnings.
+
+### Findings
+
+Findings compare two provider periods for the same connection, section, metric and dimension set.
+
+- Additive metrics are summed. Ratio metrics (`ctr`, `position`, `engagementRate`) are excluded from automatic findings because their aggregation needs a different denominator.
+- A series needs data on at least half of both periods before it is compared.
+- The finding stores the current and previous periods, values, absolute change, percentage change, calculation, evidence references, provider limitations and a confidence level.
+- Confidence describes evidence completeness and the size of the observed change. It is not a statistical significance test and does not establish causation.
+- Missing days are never treated as zero.
+- Re-running the analysis for the same period does not duplicate the finding. A similar open finding within 7 days is not created again, which limits notification noise.
+
+### Recommendations
+
+A recommendation references one finding and stores its evidence and uncertainty. Supported actions reuse existing modules:
+
+| Action                 | Existing service                      |
+| ---------------------- | ------------------------------------- |
+| `research_request`     | Business intelligence market research |
+| `business_opportunity` | Business intelligence opportunity     |
+| `growth_experiment`    | Growth operations experiment          |
+| `landing_page_task`    | Growth operations content asset       |
+| `content_brief`        | Growth operations content asset       |
+| `seo_task`             | Growth operations content asset       |
+| `campaign_review`      | Growth operations report              |
+| `operational_report`   | Growth operations report              |
+
+The converted record id and type are stored on the recommendation. A recommendation cannot be converted twice into different records.
+
 ## API
 
 All routes require the business operations session.
 
-| Method   | Route                                                   | Purpose                     |
-| -------- | ------------------------------------------------------- | --------------------------- |
-| `GET`    | `/api/growth-integrations/sources?organisationId=...`   | List source summaries       |
-| `GET`    | `/api/growth-integrations/analytics?organisationId=...` | Provider-specific analytics |
-| `GET`    | `/api/growth-integrations/connections/:id/runs`         | Sync history                |
-| `POST`   | `/api/growth-integrations/connections`                  | Verify and connect a source |
-| `POST`   | `/api/growth-integrations/connections/:id/verify`       | Revalidate a source         |
-| `POST`   | `/api/growth-integrations/connections/:id/sync`         | Run a manual sync           |
-| `DELETE` | `/api/growth-integrations/connections/:id`              | Disconnect a source         |
+| Method   | Route                                                           | Purpose                       |
+| -------- | --------------------------------------------------------------- | ----------------------------- |
+| `GET`    | `/api/growth-integrations/sources?organisationId=...`           | List source summaries         |
+| `GET`    | `/api/growth-integrations/analytics?organisationId=...`         | Provider-specific analytics   |
+| `GET`    | `/api/growth-integrations/connections/:id/runs`                 | Sync history                  |
+| `GET`    | `/api/growth-integrations/schedules?organisationId=...`         | Per-source schedule state     |
+| `GET`    | `/api/growth-integrations/backfills?organisationId=...`         | Backfill records              |
+| `GET`    | `/api/growth-integrations/findings?organisationId=...`          | Stored findings               |
+| `GET`    | `/api/growth-integrations/recommendations?organisationId=...`   | Stored recommendations        |
+| `POST`   | `/api/growth-integrations/connections`                          | Verify and connect a source   |
+| `POST`   | `/api/growth-integrations/connections/:id/verify`               | Revalidate a source           |
+| `POST`   | `/api/growth-integrations/connections/:id/sync`                 | Run a manual sync             |
+| `POST`   | `/api/growth-integrations/connections/:id/schedule`             | Create or update a schedule   |
+| `POST`   | `/api/growth-integrations/connections/:id/schedule/pause`       | Pause a schedule              |
+| `POST`   | `/api/growth-integrations/connections/:id/schedule/resume`      | Resume a schedule             |
+| `POST`   | `/api/growth-integrations/connections/:id/backfills`            | Queue a backfill              |
+| `POST`   | `/api/growth-integrations/connections/:id/backfills/:id/pause`  | Pause a backfill              |
+| `POST`   | `/api/growth-integrations/connections/:id/backfills/:id/resume` | Resume a backfill             |
+| `POST`   | `/api/growth-integrations/findings/detect`                      | Analyse stored observations   |
+| `POST`   | `/api/growth-integrations/findings/:id/recommendations`         | Create a recommendation       |
+| `POST`   | `/api/growth-integrations/recommendations/:id/convert`          | Convert via existing services |
+| `DELETE` | `/api/growth-integrations/connections/:id`                      | Disconnect a source           |
 
 Mutating requests require a same-origin request. Requests are rate limited by owner.
 
@@ -115,7 +178,7 @@ A sync returns `202` for a completed or partial run. A failed run returns `502` 
 
 ## Background job
 
-Job type: `growth.integration.sync`.
+Job types: `growth.integration.sync` and `growth.integration.backfill`.
 
 Payload:
 
@@ -128,16 +191,28 @@ Payload:
 }
 ```
 
-The job uses the same service method as the API. It retries retryable provider failures. A failed run is reported as a job failure. A partial run completes with warnings.
+The sync job uses the same service method as the API. It retries retryable provider failures with bounded backoff. A failed run is reported as a job failure. A partial run completes with warnings. A permission or authentication failure is not retried.
+
+The backfill job processes one bounded chunk. It queues the next chunk only after the cursor is stored. A failed chunk can be resumed from the same cursor.
 
 ## Waterflow events
 
 - `growth.external.connected`
 - `growth.external.verified`
 - `growth.external.disconnected`
-- `growth.external.sync.started`
-- `growth.external.sync.completed`
-- `growth.external.sync.failed`
+- `growth.sync.scheduled`
+- `growth.sync.started`
+- `growth.sync.completed`
+- `growth.sync.partial`
+- `growth.sync.failed`
+- `growth.connection.degraded`
+- `growth.connection.revoked`
+- `growth.backfill.started`
+- `growth.backfill.completed`
+- `growth.finding.created`
+- `growth.recommendation.created`
+
+The existing `growth.external.sync.*` topics remain in the event catalogue for compatibility. New code emits the `growth.sync.*` topics.
 
 ## UI
 
@@ -149,9 +224,12 @@ Growth operations now has a `Sources` tab. The owner can:
 - see source state, scopes, last verification, last successful sync and freshness;
 - run a manual sync for a date range;
 - revalidate or disconnect;
-- inspect sync history and provider limitations.
+- inspect sync history and provider limitations;
+- set, pause or resume a recurring sync;
+- start, pause or resume a bounded historical backfill;
+- see connection health, token expiry, missing scopes, last attempt and next run.
 
-The Analytics tab shows external provider metrics separately from stored campaign metrics.
+The Analytics tab shows external provider metrics separately from stored campaign metrics. It also detects findings from stored observations and lets the owner create and convert evidence-backed recommendations through existing growth and business services.
 
 ## Limits and honest boundaries
 
@@ -172,4 +250,11 @@ The Analytics tab shows external provider metrics separately from stored campaig
 - Search Console sync and derived ctr;
 - failed run recording;
 - owner isolation and disconnect behaviour;
-- revalidation failure without deleting stored observations.
+- revalidation failure without deleting stored observations;
+- schedule creation, pause, resume and disconnect cleanup;
+- overlapping sync prevention and stale-run recovery;
+- token-expiry schedule pausing without deleting observations;
+- resumable backfill chunks and deduplication;
+- finding detection, deduplication, evidence provenance and conversion into a growth experiment or business research request.
+
+`tests/e2e/growth-continuous-intelligence.spec.ts` uses route-mocked API fixtures to verify the Sources and Analytics UI at the iPhone XR, Android phone, iPad and desktop viewports. It does not claim a live Google connection.

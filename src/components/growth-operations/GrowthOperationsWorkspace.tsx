@@ -6,8 +6,11 @@ import { ApiError, api } from '@/lib/client/api';
 import type {
   GrowthAnalytics,
   GrowthExternalAnalytics,
+  GrowthExternalBackfillRecord,
   GrowthExternalSyncRunRecord,
   GrowthCampaignRecord,
+  GrowthFindingRecord,
+  GrowthFindingRecommendationRecord,
   GrowthLeadRecord,
   GrowthOverview,
 } from '@/lib/modules/growth-operations/types';
@@ -92,6 +95,9 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
   const [analytics, setAnalytics] = useState<GrowthAnalytics | null>(null);
   const [externalAnalytics, setExternalAnalytics] = useState<GrowthExternalAnalytics | null>(null);
   const [externalLoading, setExternalLoading] = useState(false);
+  const [findings, setFindings] = useState<GrowthFindingRecord[]>([]);
+  const [recommendations, setRecommendations] = useState<GrowthFindingRecommendationRecord[]>([]);
+  const [intelligenceLoading, setIntelligenceLoading] = useState(false);
   const [analyticsCampaign, setAnalyticsCampaign] = useState('');
   const [sourceProvider, setSourceProvider] = useState('google_analytics_4');
   const organisation = overview.organisations[0];
@@ -372,6 +378,139 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
     });
   }
 
+  async function saveSchedule(event: FormEvent<HTMLFormElement>, connectionId: string) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    await run(async () => {
+      const result = await api.post<{ schedule: { detail: string; nextRunAt: string | null } }>(
+        `/api/growth-integrations/connections/${connectionId}/schedule`,
+        { intervalMinutes: Number(text(values, 'intervalMinutes')) },
+      );
+      return `${result.schedule.detail} Next run: ${result.schedule.nextRunAt ?? 'not scheduled'}.`;
+    });
+  }
+  async function changeSchedule(connectionId: string, action: 'pause' | 'resume') {
+    await run(async () => {
+      const result = await api.post<{ schedule: { detail: string } }>(
+        `/api/growth-integrations/connections/${connectionId}/schedule/${action}`,
+        {},
+      );
+      return result.schedule.detail;
+    });
+  }
+  async function startBackfill(event: FormEvent<HTMLFormElement>, connectionId: string) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    await run(async () => {
+      const result = await api.post<{ backfill: GrowthExternalBackfillRecord }>(
+        `/api/growth-integrations/connections/${connectionId}/backfills`,
+        {
+          startDate: text(values, 'startDate'),
+          endDate: text(values, 'endDate'),
+          chunkDays: 31,
+        },
+      );
+      return `Backfill queued for ${result.backfill.requestedStart}–${result.backfill.requestedEnd}. It processes bounded chunks and resumes from its stored cursor.`;
+    });
+  }
+  async function changeBackfill(
+    connectionId: string,
+    backfillId: string,
+    action: 'pause' | 'resume',
+  ) {
+    await run(async () => {
+      const result = await api.post<{ backfill: GrowthExternalBackfillRecord }>(
+        `/api/growth-integrations/connections/${connectionId}/backfills/${backfillId}/${action}`,
+        {},
+      );
+      return `Backfill ${result.backfill.status}.`;
+    });
+  }
+  async function loadGrowthIntelligence() {
+    if (!orgId) return;
+    setIntelligenceLoading(true);
+    try {
+      const [findingResult, recommendationResult] = await Promise.all([
+        api.get<{ findings: GrowthFindingRecord[] }>(
+          `/api/growth-integrations/findings?organisationId=${encodeURIComponent(orgId)}`,
+        ),
+        api.get<{ recommendations: GrowthFindingRecommendationRecord[] }>(
+          `/api/growth-integrations/recommendations?organisationId=${encodeURIComponent(orgId)}`,
+        ),
+      ]);
+      setFindings(findingResult.findings);
+      setRecommendations(recommendationResult.recommendations);
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError ? cause.message : 'Growth intelligence could not be loaded.',
+      );
+    } finally {
+      setIntelligenceLoading(false);
+    }
+  }
+  async function detectFindings() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.post<{
+        result: { created: GrowthFindingRecord[]; scanned: number };
+      }>('/api/growth-integrations/findings/detect', { organisationId: orgId });
+      setFindings((current) => {
+        const merged = new Map(current.map((entry) => [entry.id, entry]));
+        for (const entry of result.result.created) merged.set(entry.id, entry);
+        return [...merged.values()];
+      });
+      await loadGrowthIntelligence();
+      setMessage(
+        result.result.created.length > 0
+          ? `${result.result.created.length} new evidence-backed finding(s) created from ${result.result.scanned} comparable series.`
+          : `No new material change passed the threshold across ${result.result.scanned} comparable series.`,
+      );
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Finding analysis failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function createRecommendation(findingId: string, actionType: string) {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.post(`/api/growth-integrations/findings/${findingId}/recommendations`, {
+        actionType,
+      });
+      await loadGrowthIntelligence();
+      setMessage('Recommendation saved with its evidence and uncertainty.');
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Recommendation could not be created.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function convertRecommendation(recommendationId: string) {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await api.post<{
+        recommendation: GrowthFindingRecommendationRecord;
+      }>(`/api/growth-integrations/recommendations/${recommendationId}/convert`, {});
+      await loadGrowthIntelligence();
+      await reload();
+      setMessage(
+        `Converted to ${label(result.recommendation.convertedRefType ?? 'internal record')} (${result.recommendation.convertedRefId ?? 'no reference'}).`,
+      );
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Recommendation conversion failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function loadAnalytics() {
     if (!analyticsCampaign) {
       setError('Choose a campaign first.');
@@ -395,6 +534,7 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
         `/api/growth-integrations/analytics?organisationId=${encodeURIComponent(orgId)}`,
       );
       setExternalAnalytics(result.external);
+      await loadGrowthIntelligence();
     } catch (cause) {
       setError(
         cause instanceof ApiError ? cause.message : 'Provider analytics could not be loaded.',
@@ -1222,13 +1362,128 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
                     </p>
                     <p>{source.detail}</p>
                     <p className="ae-muted">
-                      Last verified: {connection.lastVerifiedAt ?? 'never'} · Last successful sync:{' '}
+                      Health: {source.health.state} · Account connected:{' '}
+                      {source.health.accountConnected ? 'yes' : 'no'} · Token expired:{' '}
+                      {source.health.accountExpired ? 'yes' : 'no'} · Missing scopes:{' '}
+                      {source.health.missingScopes.join(', ') || 'none'}
+                    </p>
+                    <p className="ae-muted">
+                      Last verified: {connection.lastVerifiedAt ?? 'never'} · Last attempted sync:{' '}
+                      {source.health.lastAttemptAt ?? 'never'} · Last successful sync:{' '}
                       {connection.lastSuccessAt ?? 'never'} · Freshness:{' '}
                       {source.freshnessDays === null ? 'unknown' : `${source.freshnessDays} day(s)`}
                     </p>
                     <p className="ae-muted">
                       Scopes: {connection.scopes.join(', ') || 'none recorded'}
                     </p>
+                    <div className="ae-growth__panel">
+                      <h4>Scheduled synchronisation</h4>
+                      <p className="ae-muted">
+                        {source.schedule?.detail ??
+                          'No recurring synchronisation is configured for this source.'}{' '}
+                        Next run: {source.schedule?.nextRunAt ?? 'not scheduled'} · Last queued:{' '}
+                        {source.schedule?.lastRunAt ?? 'never'}
+                      </p>
+                      <form
+                        className="ae-growth__actions"
+                        onSubmit={(event) => void saveSchedule(event, connection.id)}
+                      >
+                        <label>
+                          Interval (minutes)
+                          <input
+                            name="intervalMinutes"
+                            type="number"
+                            min={15}
+                            max={10080}
+                            defaultValue={source.schedule?.intervalMinutes ?? 360}
+                            required
+                          />
+                        </label>
+                        <button type="submit" className="ae-button" disabled={busy}>
+                          Save schedule
+                        </button>
+                      </form>
+                      <div className="ae-growth__actions">
+                        <button
+                          type="button"
+                          className="ae-button"
+                          disabled={busy || !source.schedule?.scheduleId}
+                          onClick={() => void changeSchedule(connection.id, 'pause')}
+                        >
+                          Pause schedule
+                        </button>
+                        <button
+                          type="button"
+                          className="ae-button"
+                          disabled={busy || !source.schedule?.scheduleId}
+                          onClick={() => void changeSchedule(connection.id, 'resume')}
+                        >
+                          Resume schedule
+                        </button>
+                      </div>
+                      <p className="ae-muted">
+                        Intervals are bounded to 15 minutes–7 days. Missed runs are coalesced, not
+                        replayed indefinitely. Overlapping syncs are skipped.
+                      </p>
+                    </div>
+                    <div className="ae-growth__panel">
+                      <h4>Historical backfill</h4>
+                      <p className="ae-muted">
+                        Bounded to 366 days. Each chunk is idempotent and resumes from the stored
+                        cursor after a failure.
+                      </p>
+                      {source.backfill ? (
+                        <div>
+                          <p>
+                            {source.backfill.status} · {source.backfill.completedDays}/
+                            {source.backfill.totalDays} day(s) · cursor {source.backfill.cursorDate}{' '}
+                            · {source.backfill.recordsWritten} observation(s) written
+                          </p>
+                          <div className="ae-growth__actions">
+                            <button
+                              type="button"
+                              className="ae-button"
+                              disabled={
+                                busy || !['queued', 'running'].includes(source.backfill.status)
+                              }
+                              onClick={() =>
+                                void changeBackfill(connection.id, source.backfill!.id, 'pause')
+                              }
+                            >
+                              Pause backfill
+                            </button>
+                            <button
+                              type="button"
+                              className="ae-button"
+                              disabled={
+                                busy || !['paused', 'failed'].includes(source.backfill.status)
+                              }
+                              onClick={() =>
+                                void changeBackfill(connection.id, source.backfill!.id, 'resume')
+                              }
+                            >
+                              Resume backfill
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                      <form
+                        className="ae-growth__actions"
+                        onSubmit={(event) => void startBackfill(event, connection.id)}
+                      >
+                        <label>
+                          Start date
+                          <input name="startDate" type="date" required />
+                        </label>
+                        <label>
+                          End date
+                          <input name="endDate" type="date" required />
+                        </label>
+                        <button type="submit" className="ae-button" disabled={busy}>
+                          Start backfill
+                        </button>
+                      </form>
+                    </div>
                     <form
                       className="ae-growth__actions"
                       onSubmit={(event) => void syncSource(event, connection.id)}
@@ -1408,6 +1663,144 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
                   ))}
                 </ul>
               ) : null}
+            </article>
+            <article className="ae-growth__panel">
+              <h3>Continuous growth intelligence</h3>
+              <p className="ae-muted">
+                Findings compare provider-reported periods only. They describe observed change, not
+                causation or statistical significance. Missing days are not treated as zero.
+              </p>
+              <div className="ae-growth__actions">
+                <button
+                  type="button"
+                  className="ae-button"
+                  disabled={busy || intelligenceLoading}
+                  onClick={() => void detectFindings()}
+                >
+                  {busy ? 'Analysing…' : 'Analyse stored observations'}
+                </button>
+                <button
+                  type="button"
+                  className="ae-button"
+                  disabled={intelligenceLoading}
+                  onClick={() => void loadGrowthIntelligence()}
+                >
+                  {intelligenceLoading ? 'Refreshing…' : 'Refresh findings'}
+                </button>
+              </div>
+              {findings.length === 0 ? (
+                <p className="ae-muted">
+                  No findings are stored. Run a successful sync, then analyse the observations.
+                </p>
+              ) : (
+                <div className="ae-growth__stack">
+                  {findings.map((finding) => (
+                    <div key={finding.id} className="ae-growth__panel">
+                      <div className="ae-growth__actions">
+                        <h4>
+                          {finding.metric} · {finding.section}{' '}
+                          <StatusPill tone={tone(finding.confidence)}>
+                            {finding.confidence}
+                          </StatusPill>
+                        </h4>
+                        <StatusPill tone={tone(finding.status)}>{finding.status}</StatusPill>
+                      </div>
+                      <p>
+                        {finding.previousValue} → {finding.currentValue} (
+                        {finding.changePercent === null
+                          ? 'change unavailable'
+                          : `${(finding.changePercent * 100).toFixed(1)}%`}
+                        )
+                      </p>
+                      <p className="ae-muted">
+                        {finding.previousStart}–{finding.previousEnd} compared with{' '}
+                        {finding.currentStart}–{finding.currentEnd} · {finding.provider} · evidence{' '}
+                        {finding.evidenceQuality}
+                      </p>
+                      <p className="ae-muted">{finding.calculation}</p>
+                      <ul>
+                        {finding.limitations.slice(0, 3).map((entry) => (
+                          <li key={entry} className="ae-muted">
+                            {entry}
+                          </li>
+                        ))}
+                      </ul>
+                      <form
+                        className="ae-growth__actions"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const values = new FormData(event.currentTarget);
+                          void createRecommendation(finding.id, text(values, 'actionType'));
+                        }}
+                      >
+                        <label>
+                          Recommendation action
+                          <select name="actionType" defaultValue="growth_experiment">
+                            <option value="growth_experiment">Growth experiment</option>
+                            <option value="content_brief">Content brief</option>
+                            <option value="landing_page_task">Landing page task</option>
+                            <option value="seo_task">SEO task</option>
+                            <option value="campaign_review">Campaign review</option>
+                            <option value="operational_report">Operational report</option>
+                            <option value="research_request">Research request</option>
+                            <option value="business_opportunity">Business opportunity</option>
+                          </select>
+                        </label>
+                        <button type="submit" className="ae-button" disabled={busy}>
+                          Create recommendation
+                        </button>
+                      </form>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <h4>Recommendations</h4>
+              {recommendations.length === 0 ? (
+                <p className="ae-muted">
+                  No recommendation is stored. A recommendation must retain its evidence and
+                  uncertainty.
+                </p>
+              ) : (
+                <div className="ae-growth__stack">
+                  {recommendations.map((recommendation) => (
+                    <div key={recommendation.id} className="ae-growth__panel">
+                      <div className="ae-growth__actions">
+                        <h4>
+                          {recommendation.title}{' '}
+                          <StatusPill tone={tone(recommendation.status)}>
+                            {recommendation.status}
+                          </StatusPill>
+                        </h4>
+                        <span className="ae-muted">{label(recommendation.actionType)}</span>
+                      </div>
+                      <p>{recommendation.recommendation}</p>
+                      <p className="ae-muted">Uncertainty: {recommendation.uncertainty}</p>
+                      <ul>
+                        {recommendation.evidence.map((entry) => (
+                          <li key={entry} className="ae-muted">
+                            {entry}
+                          </li>
+                        ))}
+                      </ul>
+                      {recommendation.convertedRefId ? (
+                        <p className="ae-muted">
+                          Converted to {label(recommendation.convertedRefType ?? 'record')} ·{' '}
+                          {recommendation.convertedRefId}
+                        </p>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ae-button"
+                          disabled={busy}
+                          onClick={() => void convertRecommendation(recommendation.id)}
+                        >
+                          Convert through existing service
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </article>
           </div>
         ) : null}

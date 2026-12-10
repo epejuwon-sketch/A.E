@@ -4268,6 +4268,90 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX growth_external_sync_runs_owner_idx ON growth_external_sync_runs (owner_id, organisation_id, connection_id, started_at DESC);
     `,
   },
+  {
+    version: 34,
+    name: 'growth_continuous_intelligence_and_scheduling',
+    sql: `
+      CREATE TABLE growth_external_backfills (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        connection_id TEXT NOT NULL REFERENCES growth_external_connections (id) ON DELETE CASCADE,
+        provider TEXT NOT NULL CHECK (provider IN ('google_analytics_4','google_search_console')),
+        requested_start TEXT NOT NULL,
+        requested_end TEXT NOT NULL,
+        cursor_date TEXT NOT NULL,
+        chunk_days INTEGER NOT NULL CHECK (chunk_days BETWEEN 1 AND 90),
+        status TEXT NOT NULL CHECK (status IN ('queued','running','paused','completed','partial','failed','cancelled')),
+        total_days INTEGER NOT NULL,
+        completed_days INTEGER NOT NULL DEFAULT 0,
+        records_read INTEGER NOT NULL DEFAULT 0,
+        records_written INTEGER NOT NULL DEFAULT 0,
+        records_deduplicated INTEGER NOT NULL DEFAULT 0,
+        partial INTEGER NOT NULL DEFAULT 0 CHECK (partial IN (0,1)),
+        error_code TEXT,
+        error_detail TEXT,
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        started_at TEXT,
+        completed_at TEXT,
+        UNIQUE (owner_id, connection_id, requested_start, requested_end)
+      );
+      CREATE INDEX growth_external_backfills_owner_idx ON growth_external_backfills (owner_id, organisation_id, connection_id, created_at DESC);
+      CREATE INDEX growth_external_backfills_status_idx ON growth_external_backfills (owner_id, status, updated_at);
+
+      CREATE TABLE growth_findings (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        connection_id TEXT NOT NULL REFERENCES growth_external_connections (id) ON DELETE CASCADE,
+        provider TEXT NOT NULL CHECK (provider IN ('google_analytics_4','google_search_console')),
+        section TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        dimensions_json TEXT NOT NULL DEFAULT '{}',
+        current_start TEXT NOT NULL,
+        current_end TEXT NOT NULL,
+        previous_start TEXT NOT NULL,
+        previous_end TEXT NOT NULL,
+        current_value REAL NOT NULL,
+        previous_value REAL NOT NULL,
+        change_absolute REAL NOT NULL,
+        change_percent REAL,
+        calculation TEXT NOT NULL,
+        evidence_quality TEXT NOT NULL CHECK (evidence_quality IN ('provider_reported')),
+        confidence TEXT NOT NULL CHECK (confidence IN ('possible','likely','strong')),
+        limitations_json TEXT NOT NULL DEFAULT '[]',
+        evidence_json TEXT NOT NULL DEFAULT '{}',
+        dedupe_key TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open','dismissed','converted')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, dedupe_key)
+      );
+      CREATE INDEX growth_findings_owner_idx ON growth_findings (owner_id, organisation_id, provider, created_at DESC);
+      CREATE INDEX growth_findings_status_idx ON growth_findings (owner_id, status, created_at DESC);
+
+      CREATE TABLE growth_finding_recommendations (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        finding_id TEXT NOT NULL REFERENCES growth_findings (id) ON DELETE CASCADE,
+        action_type TEXT NOT NULL CHECK (action_type IN ('research_request','business_opportunity','growth_experiment','landing_page_task','content_brief','seo_task','campaign_review','operational_report')),
+        title TEXT NOT NULL,
+        recommendation TEXT NOT NULL,
+        evidence_json TEXT NOT NULL DEFAULT '[]',
+        uncertainty TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('proposed','converted','dismissed')),
+        converted_ref_type TEXT,
+        converted_ref_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_finding_recommendations_owner_idx ON growth_finding_recommendations (owner_id, organisation_id, created_at DESC);
+      CREATE INDEX growth_finding_recommendations_finding_idx ON growth_finding_recommendations (owner_id, finding_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

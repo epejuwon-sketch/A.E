@@ -506,6 +506,153 @@ export interface GrowthExternalSyncRunRecord {
   createdAt: string;
 }
 
+export const GROWTH_EXTERNAL_SCHEDULE_STATES = [
+  'active',
+  'paused',
+  'cancelled',
+  'completed',
+  'error',
+  'missing',
+] as const;
+export type GrowthExternalScheduleState = (typeof GROWTH_EXTERNAL_SCHEDULE_STATES)[number];
+
+export interface GrowthExternalScheduleSummary {
+  scheduleId: string | null;
+  state: GrowthExternalScheduleState;
+  intervalMinutes: number | null;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  missedPolicy: string | null;
+  lastErrorCode: string | null;
+  lastErrorDetail: string | null;
+  detail: string;
+}
+
+export const GROWTH_EXTERNAL_HEALTH_STATES = [
+  'healthy',
+  'stale',
+  'unverified',
+  'permission_required',
+  'token_expired',
+  'disconnected',
+  'provider_error',
+] as const;
+export type GrowthExternalHealthState = (typeof GROWTH_EXTERNAL_HEALTH_STATES)[number];
+
+export interface GrowthExternalConnectionHealth {
+  state: GrowthExternalHealthState;
+  detail: string;
+  accountConnected: boolean;
+  accountExpired: boolean;
+  accountRevoked: boolean;
+  missingScopes: string[];
+  lastVerifiedAt: string | null;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  freshnessDays: number | null;
+}
+
+export const GROWTH_BACKFILL_STATUSES = [
+  'queued',
+  'running',
+  'paused',
+  'completed',
+  'partial',
+  'failed',
+  'cancelled',
+] as const;
+export type GrowthBackfillStatus = (typeof GROWTH_BACKFILL_STATUSES)[number];
+
+export interface GrowthExternalBackfillRecord {
+  id: string;
+  ownerId: string;
+  organisationId: string;
+  connectionId: string;
+  provider: GrowthExternalProvider;
+  requestedStart: string;
+  requestedEnd: string;
+  cursorDate: string;
+  chunkDays: number;
+  status: GrowthBackfillStatus;
+  totalDays: number;
+  completedDays: number;
+  recordsRead: number;
+  recordsWritten: number;
+  recordsDeduplicated: number;
+  partial: boolean;
+  errorCode: string | null;
+  errorDetail: string | null;
+  warnings: string[];
+  createdAt: string;
+  updatedAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export const GROWTH_FINDING_STATUSES = ['open', 'dismissed', 'converted'] as const;
+export type GrowthFindingStatus = (typeof GROWTH_FINDING_STATUSES)[number];
+export const GROWTH_FINDING_CONFIDENCE = ['possible', 'likely', 'strong'] as const;
+export type GrowthFindingConfidence = (typeof GROWTH_FINDING_CONFIDENCE)[number];
+
+export interface GrowthFindingRecord {
+  id: string;
+  ownerId: string;
+  organisationId: string;
+  connectionId: string;
+  provider: GrowthExternalProvider;
+  section: string;
+  metric: string;
+  dimensions: Record<string, string>;
+  currentStart: string;
+  currentEnd: string;
+  previousStart: string;
+  previousEnd: string;
+  currentValue: number;
+  previousValue: number;
+  changeAbsolute: number;
+  changePercent: number | null;
+  calculation: string;
+  evidenceQuality: 'provider_reported';
+  confidence: GrowthFindingConfidence;
+  limitations: string[];
+  evidence: Record<string, unknown>;
+  dedupeKey: string;
+  status: GrowthFindingStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const GROWTH_RECOMMENDATION_ACTIONS = [
+  'research_request',
+  'business_opportunity',
+  'growth_experiment',
+  'landing_page_task',
+  'content_brief',
+  'seo_task',
+  'campaign_review',
+  'operational_report',
+] as const;
+export type GrowthRecommendationAction = (typeof GROWTH_RECOMMENDATION_ACTIONS)[number];
+export const GROWTH_RECOMMENDATION_STATUSES = ['proposed', 'converted', 'dismissed'] as const;
+export type GrowthRecommendationStatus = (typeof GROWTH_RECOMMENDATION_STATUSES)[number];
+
+export interface GrowthFindingRecommendationRecord {
+  id: string;
+  ownerId: string;
+  organisationId: string;
+  findingId: string;
+  actionType: GrowthRecommendationAction;
+  title: string;
+  recommendation: string;
+  evidence: string[];
+  uncertainty: string;
+  status: GrowthRecommendationStatus;
+  convertedRefType: string | null;
+  convertedRefId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface GrowthExternalSourceSummary {
   connection: GrowthExternalConnectionRecord;
   state: 'verified' | 'stale' | 'error' | 'disconnected' | 'unverified';
@@ -513,6 +660,9 @@ export interface GrowthExternalSourceSummary {
   lastRun: GrowthExternalSyncRunRecord | null;
   detail: string;
   limitations: string[];
+  health: GrowthExternalConnectionHealth;
+  schedule: GrowthExternalScheduleSummary | null;
+  backfill: GrowthExternalBackfillRecord | null;
 }
 
 export interface GrowthExternalMetricSummary {
@@ -752,6 +902,54 @@ export interface GrowthOperationsRepository {
     ownerId: string,
     connectionId: string,
   ): Promise<GrowthExternalSyncRunRecord | null>;
+  createExternalBackfill(
+    ownerId: string,
+    record: GrowthExternalBackfillRecord,
+  ): Promise<GrowthExternalBackfillRecord>;
+  updateExternalBackfill(
+    ownerId: string,
+    id: string,
+    patch: Partial<GrowthExternalBackfillRecord>,
+  ): Promise<GrowthExternalBackfillRecord | null>;
+  getExternalBackfill(ownerId: string, id: string): Promise<GrowthExternalBackfillRecord | null>;
+  listExternalBackfills(
+    ownerId: string,
+    organisationId: string,
+    connectionId?: string | null,
+  ): Promise<GrowthExternalBackfillRecord[]>;
+  createGrowthFinding(
+    ownerId: string,
+    record: GrowthFindingRecord,
+  ): Promise<GrowthFindingRecord | null>;
+  listGrowthFindings(
+    ownerId: string,
+    organisationId: string,
+    connectionId?: string | null,
+  ): Promise<GrowthFindingRecord[]>;
+  getGrowthFinding(ownerId: string, id: string): Promise<GrowthFindingRecord | null>;
+  updateGrowthFinding(
+    ownerId: string,
+    id: string,
+    patch: Partial<GrowthFindingRecord>,
+  ): Promise<GrowthFindingRecord | null>;
+  createGrowthRecommendation(
+    ownerId: string,
+    record: GrowthFindingRecommendationRecord,
+  ): Promise<GrowthFindingRecommendationRecord>;
+  getGrowthRecommendation(
+    ownerId: string,
+    id: string,
+  ): Promise<GrowthFindingRecommendationRecord | null>;
+  listGrowthRecommendations(
+    ownerId: string,
+    organisationId: string,
+    findingId?: string | null,
+  ): Promise<GrowthFindingRecommendationRecord[]>;
+  updateGrowthRecommendation(
+    ownerId: string,
+    id: string,
+    patch: Partial<GrowthFindingRecommendationRecord>,
+  ): Promise<GrowthFindingRecommendationRecord | null>;
 }
 export interface GrowthPermissionPort {
   assertPermission(

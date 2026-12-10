@@ -5,7 +5,15 @@ import { assertSameOrigin, noStoreJson, readJsonBody, requestId } from '@/lib/pl
 import { logger } from '@/lib/platform/logger';
 import { createRateLimiter } from '@/lib/platform/rate-limit';
 
-import { externalConnectionCreate, externalSync } from '../schema';
+import {
+  externalBackfillCreate,
+  externalConnectionCreate,
+  externalFindingsDetect,
+  externalRecommendationConvert,
+  externalRecommendationCreate,
+  externalSchedule,
+  externalSync,
+} from '../schema';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -73,6 +81,31 @@ export async function GET(request: Request, context: { params: Promise<{ path?: 
         runs: await service.externalSyncRuns(ownerId, segment(path, 1), 50),
         requestId: id,
       });
+    if (key === 'schedules')
+      return noStoreJson({
+        schedules: await service.externalSchedules(ownerId, org(url)),
+        requestId: id,
+      });
+    if (key === 'backfills')
+      return noStoreJson({
+        backfills: await service.externalBackfills(ownerId, org(url)),
+        requestId: id,
+      });
+    if (path[0] === 'backfills' && path.length === 2)
+      return noStoreJson({
+        backfill: await service.externalBackfill(ownerId, segment(path, 1)),
+        requestId: id,
+      });
+    if (key === 'findings')
+      return noStoreJson({
+        findings: await service.externalFindings(ownerId, org(url)),
+        requestId: id,
+      });
+    if (key === 'recommendations')
+      return noStoreJson({
+        recommendations: await service.externalRecommendations(ownerId, org(url)),
+        requestId: id,
+      });
     throw new NotFoundError('Growth integration route not found.');
   } catch (error) {
     return failure(error, id, 'read');
@@ -108,6 +141,95 @@ export async function POST(request: Request, context: { params: Promise<{ path?:
       const body = await readJsonBody(request, externalSync);
       const run = await service.syncExternalSource(ownerId, segment(path, 1), body);
       return noStoreJson({ run, requestId: id }, { status: run.status === 'failed' ? 502 : 202 });
+    }
+    if (path[0] === 'connections' && path.length === 3 && path[2] === 'schedule') {
+      const body = await readJsonBody(request, externalSchedule);
+      return noStoreJson({
+        schedule: await service.upsertExternalSchedule(ownerId, segment(path, 1), body),
+        requestId: id,
+      });
+    }
+    if (
+      path[0] === 'connections' &&
+      path.length === 4 &&
+      path[2] === 'schedule' &&
+      path[3] === 'pause'
+    )
+      return noStoreJson({
+        schedule: await service.pauseExternalSchedule(ownerId, segment(path, 1)),
+        requestId: id,
+      });
+    if (
+      path[0] === 'connections' &&
+      path.length === 4 &&
+      path[2] === 'schedule' &&
+      path[3] === 'resume'
+    )
+      return noStoreJson({
+        schedule: await service.resumeExternalSchedule(ownerId, segment(path, 1)),
+        requestId: id,
+      });
+    if (path[0] === 'connections' && path.length === 3 && path[2] === 'backfills') {
+      const body = await readJsonBody(request, externalBackfillCreate);
+      return noStoreJson(
+        {
+          backfill: await service.startExternalBackfill(ownerId, segment(path, 1), body),
+          requestId: id,
+        },
+        { status: 202 },
+      );
+    }
+    if (
+      path[0] === 'connections' &&
+      path.length === 5 &&
+      path[2] === 'backfills' &&
+      path[4] === 'pause'
+    )
+      return noStoreJson({
+        backfill: await service.pauseExternalBackfill(ownerId, segment(path, 3)),
+        requestId: id,
+      });
+    if (
+      path[0] === 'connections' &&
+      path.length === 5 &&
+      path[2] === 'backfills' &&
+      path[4] === 'resume'
+    )
+      return noStoreJson({
+        backfill: await service.resumeExternalBackfill(ownerId, segment(path, 3)),
+        requestId: id,
+      });
+    if (path.length === 2 && path[0] === 'findings' && path[1] === 'detect') {
+      const body = await readJsonBody(request, externalFindingsDetect);
+      return noStoreJson({
+        result: await service.detectExternalFindings(ownerId, body.organisationId, body),
+        requestId: id,
+      });
+    }
+    if (path[0] === 'findings' && path.length === 3 && path[2] === 'recommendations') {
+      const body = await readJsonBody(request, externalRecommendationCreate);
+      return noStoreJson(
+        {
+          recommendation: await service.createExternalRecommendation(
+            ownerId,
+            segment(path, 1),
+            body,
+          ),
+          requestId: id,
+        },
+        { status: 201 },
+      );
+    }
+    if (path[0] === 'recommendations' && path.length === 3 && path[2] === 'convert') {
+      const body = await readJsonBody(request, externalRecommendationConvert);
+      return noStoreJson({
+        recommendation: await service.convertExternalRecommendation(
+          ownerId,
+          segment(path, 1),
+          body,
+        ),
+        requestId: id,
+      });
     }
     throw new NotFoundError('Growth integration route not found.');
   } catch (error) {
