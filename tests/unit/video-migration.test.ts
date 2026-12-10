@@ -50,7 +50,7 @@ describe('video migration', () => {
     });
 
     const result = runMigrations(db);
-    expect(result.applied).toEqual([22, 23]);
+    expect(result.applied).toEqual([22, 23, 24]);
     expect(runMigrations(db).applied).toEqual([]);
 
     const preserved = await attachments.get('owner', existing.id);
@@ -64,5 +64,9 @@ describe('video migration', () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'video_projects'")
       .get() as { name: string } | undefined;
     expect(videoTable?.name).toBe('video_projects');
+    const threeTable = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'three_projects'")
+      .get() as { name: string } | undefined;
+    expect(threeTable?.name).toBe('three_projects');
   });
 });

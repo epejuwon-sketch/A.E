@@ -12,7 +12,7 @@ export const runtime = 'nodejs';
 const querySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
-  kind: z.enum(['image', 'audio', 'video', 'document']).optional(),
+  kind: z.enum(['image', 'audio', 'video', 'document', 'model']).optional(),
   origin: z.enum(['upload', 'generated', 'edited', 'audio_output']).optional(),
   query: z.string().trim().max(120).optional(),
 });

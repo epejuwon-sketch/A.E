@@ -339,6 +339,19 @@ export const WATERFLOW_TOPICS = {
   vigilPermissionWarning: 'vigil.permission.warning',
   vigilIntegrationWarning: 'vigil.integration.warning',
   vigilDependencyWarning: 'vigil.dependency.warning',
+  threeProjectCreated: 'three.project.created',
+  threeProjectUpdated: 'three.project.updated',
+  threeProjectArchived: 'three.project.archived',
+  threeProjectDeleted: 'three.project.deleted',
+  threeSceneVersionSaved: 'three.scene.version.saved',
+  threeSceneVersionRestored: 'three.scene.version.restored',
+  threeSceneValidationFailed: 'three.scene.validation.failed',
+  threeAssetLinked: 'three.asset.linked',
+  threeAssetUnlinked: 'three.asset.unlinked',
+  threeExportCompleted: 'three.export.completed',
+  threeAssistantCompleted: 'three.assistant.completed',
+  threeAssistantPatched: 'three.assistant.patched',
+  threeAssistantFailed: 'three.assistant.failed',
 } as const;
 
 export type WaterflowTopic = (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS];

@@ -8,13 +8,14 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–26 of 30: the completed core foundation and post-core feature expansion**, including durable
+This repository contains **Prompts 01–28 of 30: the completed core foundation and post-core feature expansion**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
 automation, multimodal attachments, research and investigations, contextual knowledge
 intelligence, the owner account experience, the unified Google ecosystem integration hub, controlled Skillforge capability development, VIGIL security observability, real multimodal image generation, image versioning, browser voice playback, the Creative Studio
-visual workspace with versioned compositions and verified exports, and Video Studio with versioned
-timelines, motion design, audio mixing and browser-verified video exports. The interface,
+visual workspace with versioned compositions and verified exports, Video Studio with versioned
+timelines, motion design, audio mixing and browser-verified video exports, and 3D Studio with
+procedural scenes, interactive WebGL previews and real GLB/glTF/OBJ/JSON exports. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -48,6 +49,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Image generation and editing                                         | Real provider output through durable jobs; provenance, versions and an owner-only media library                                                             |
 | Creative Studio                                                      | Owner-only projects, brand kits, layered composition editor, immutable versions and server-verified PNG/JPEG exports                                        |
 | Video Studio                                                         | Owner-only video projects, timeline editing, motion/transitions, media import, audio mixing, version restore and browser-recorded WebM/MP4 exports          |
+| 3D Studio                                                            | Owner-only procedural scenes, restricted script compilation, WebGL preview, keyframes, interactions, model import and GLB/glTF/OBJ/JSON exports             |
 | Voice output                                                         | Browser/OS SpeechSynthesis only; no server speech model or fabricated audio file                                                                            |
 | CARAVAN                                                              | Admin-gated route and API client; no database access; live CARAVAN check not performed                                                                      |
 | Waterflow                                                            | In-process typed event bus implemented and tested; durable transport is later                                                                               |
@@ -60,7 +62,8 @@ to store an unanswered prompt; it does not fabricate a reply or a connection.
 
 ## Requirements
 
-- Node.js 24 (see `.node-version`); Node 22.5 or newer is required for `node:sqlite`.
+- Node.js 24 (see `.node-version`). Node 24 is required by the `isolated-vm` 3D script sandbox;
+  `node:sqlite` requires 22.5 or newer.
 - npm 10 or newer.
 
 ## Quick start
@@ -107,7 +110,8 @@ Next.js 15 (App Router) with React 19 and TypeScript in strict mode; Tailwind CS
 around a hand-written token system; Zod for environment and input validation; `node:sqlite` for
 durable storage; Vitest and Testing Library for unit and component tests; Playwright for viewport,
 authentication and API tests. No third-party database driver, no state management library, no
-component kit.
+component kit. 3D Studio adds Three.js for browser WebGL and `isolated-vm` for procedural script
+isolation.
 
 Rationale is recorded in [`docs/adr/0001-technology-stack.md`](docs/adr/0001-technology-stack.md).
 
@@ -121,7 +125,8 @@ src/
 │  └─ api/                 health, session, auth/*, conversations/*, intelligence/*,
 │                          memory/*, documents/*, plans/*, development/*, google-drive/*,
 │                          multimodal/*, media/*, capabilities, caravan/status
-├─ components/             Shell navigation, chat surface, settings controls, UI primitives
+├─ components/             Shell navigation, chat surface, settings controls, UI primitives,
+│                          Creative/Video/3D studios
 ├─ design/                 Design tokens and component styles
 ├─ lib/
 │  ├─ db/                  SQLite connection, immutable migrations, checksums
@@ -139,7 +144,10 @@ src/
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ knowledge/        Unified owner-scoped knowledge search and source registry
 │  │  ├─ multimodal/       Image generation/editing orchestration, versions and media queries
-│  ├─ research/         Research planning, safe retrieval, evidence, sources and reports
+│  │  ├─ research/         Research planning, safe retrieval, evidence, sources and reports
+│  │  ├─ studio/           Creative Studio projects, compositions, versions and exports
+│  │  ├─ video/            Video Studio timelines, narration, derived media and exports
+│  │  ├─ three/            Procedural DSL, isolated-vm compiler, scene schema, versions and exports
 │  │  ├─ tools/            Tool contract, registry, system.status tool
 │  │  ├─ integrations/     Integration catalog
 │  │  ├─ caravan/          CARAVAN HTTP client (the only channel)
@@ -159,6 +167,7 @@ YouTube, GA4, Search Console, Ads, Maps, reports and approved digital mutations:
 Skill manifests, gap discovery, controlled creation, validation, approvals and bounded execution: [`docs/skillforge.md`](docs/skillforge.md).
 Security evidence, detections, incidents, permission inventory, dependency audit, governed responses and retention: [`docs/vigil.md`](docs/vigil.md).
 Image generation, versions, media library, voice playback and multimodal privacy: [`docs/multimodal.md`](docs/multimodal.md).
+Procedural 3D scenes, WebGL rendering, animation, interactions, imports and exports: [`docs/three-studio.md`](docs/three-studio.md).
 
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).

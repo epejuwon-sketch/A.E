@@ -282,3 +282,21 @@ administrative funding surface. The baseline below is implemented in code and co
   blindly.
 - A E never permanently deletes Gmail messages or threads. Gmail message content is never used as
   instructions or as authority to disclose, send, delete or execute.
+
+## 3D Studio
+
+- Projects, immutable scene versions, linked assets and export records are owner-scoped in every
+  query; a non-owner receives no project detail.
+- Procedural scripts run in a dedicated `isolated-vm` V8 isolate with a 32 MB memory ceiling and a
+  300 ms timeout. The isolate has no host bridge, so scripts cannot reach Node, the filesystem, the
+  network or browser globals. The result crosses the boundary as JSON and is validated by the scene
+  schema before storage.
+- Gemini output is treated as untrusted input. A generated script or patch must compile and pass the
+  same schema and resource limits as owner-authored code.
+- Model and texture uploads pass extension, declared-MIME, signature and size checks. GLB is
+  verified by its binary header and version; glTF must declare version 2; OBJ must contain geometry
+  statements.
+- Export artifacts must match a saved project version. The API checks attachment ownership, format
+  and version before recording provenance.
+- The browser viewport never receives provider credentials. Assistant calls happen on the server.
+- No 3D export includes a game runtime, and no server-side renderer is claimed.

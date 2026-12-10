@@ -19,6 +19,7 @@ import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/g
 import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { getVideoService } from '@/lib/modules/video';
+import { getThreeService } from '@/lib/modules/three';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
@@ -48,6 +49,7 @@ export async function GET(request: Request) {
       digitalStatus,
       skillContext,
       videoStatus,
+      threeStatus,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -67,6 +69,7 @@ export async function GET(request: Request) {
         .capabilityContext(session.subject)
         .catch(() => null),
       getVideoService().status(session.subject),
+      getThreeService().status(session.subject),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
@@ -106,6 +109,10 @@ export async function GET(request: Request) {
           ttsConfigured: videoStatus.narration.serverSpeech !== 'unavailable',
           ttsVerified: videoStatus.narration.serverSpeech === 'verified',
           derivedStorageReady: videoStatus.storage.ready,
+        },
+        three: {
+          storageReady: threeStatus.storage.ready,
+          providerUsable: threeStatus.provider.usable,
         },
         knowledge: {
           semanticState: knowledge.state,

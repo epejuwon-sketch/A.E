@@ -2590,6 +2590,137 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 24,
+    name: 'three_d_studio_scenes_assets_and_exports',
+    disableForeignKeys: true,
+    sql: `
+      CREATE TABLE attachments_model_upgrade (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+        message_id TEXT REFERENCES messages (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'audio', 'video', 'document', 'model')),
+        original_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+        sha256 TEXT NOT NULL,
+        storage_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'uploaded', 'processing', 'processed', 'failed', 'removed'
+        )),
+        extraction_state TEXT NOT NULL CHECK (extraction_state IN (
+          'not_applicable', 'extracted', 'provider_native', 'unsupported', 'failed'
+        )),
+        extracted_text TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        error_code TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      INSERT INTO attachments_model_upgrade (
+        id, owner_id, conversation_id, message_id, kind, original_name, mime_type, size_bytes,
+        sha256, storage_name, status, extraction_state, extracted_text, metadata_json,
+        error_code, created_at, updated_at, deleted_at
+      )
+      SELECT
+        id, owner_id, conversation_id, message_id, kind, original_name, mime_type, size_bytes,
+        sha256, storage_name, status, extraction_state, extracted_text, metadata_json,
+        error_code, created_at, updated_at, deleted_at
+      FROM attachments;
+
+      DROP TABLE attachments;
+      ALTER TABLE attachments_model_upgrade RENAME TO attachments;
+
+      CREATE INDEX attachments_owner_conversation_idx
+        ON attachments (owner_id, conversation_id, created_at ASC)
+        WHERE deleted_at IS NULL;
+      CREATE INDEX attachments_message_idx
+        ON attachments (message_id)
+        WHERE message_id IS NOT NULL AND deleted_at IS NULL;
+      CREATE INDEX attachments_owner_idx ON attachments (owner_id);
+      CREATE INDEX attachments_owner_kind_created_idx
+        ON attachments (owner_id, kind, created_at DESC)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE three_projects (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE RESTRICT,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        brief TEXT NOT NULL DEFAULT '',
+        template_id TEXT NOT NULL DEFAULT 'blank',
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+        current_version INTEGER NOT NULL DEFAULT 1 CHECK (current_version >= 1),
+        scene_json TEXT NOT NULL,
+        script_source TEXT NOT NULL,
+        object_count INTEGER NOT NULL DEFAULT 0 CHECK (object_count >= 0),
+        material_count INTEGER NOT NULL DEFAULT 0 CHECK (material_count >= 0),
+        animation_count INTEGER NOT NULL DEFAULT 0 CHECK (animation_count >= 0),
+        interaction_count INTEGER NOT NULL DEFAULT 0 CHECK (interaction_count >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        archived_at TEXT,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX three_projects_owner_updated_idx
+        ON three_projects (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE three_project_versions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES three_projects (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK (version >= 1),
+        scene_json TEXT NOT NULL,
+        script_source TEXT NOT NULL,
+        source_asset_ids_json TEXT NOT NULL DEFAULT '[]',
+        metrics_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, version)
+      );
+
+      CREATE INDEX three_project_versions_idx
+        ON three_project_versions (owner_id, project_id, version DESC);
+
+      CREATE TABLE three_project_assets (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES three_projects (id) ON DELETE CASCADE,
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('texture', 'model', 'reference', 'export')),
+        linked INTEGER NOT NULL DEFAULT 0 CHECK (linked IN (0, 1)),
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, attachment_id)
+      );
+
+      CREATE INDEX three_project_assets_project_idx
+        ON three_project_assets (owner_id, project_id, created_at DESC);
+      CREATE INDEX three_project_assets_attachment_idx
+        ON three_project_assets (owner_id, attachment_id);
+
+      CREATE TABLE three_exports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES three_projects (id) ON DELETE CASCADE,
+        project_version INTEGER NOT NULL CHECK (project_version >= 1),
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE RESTRICT,
+        format TEXT NOT NULL CHECK (format IN ('glb', 'gltf', 'obj', 'json')),
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, project_version, attachment_id, format)
+      );
+
+      CREATE INDEX three_exports_project_idx
+        ON three_exports (owner_id, project_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

@@ -23,6 +23,10 @@ not inherit the previous E.V. stack by default.
   and security-header tests across four device profiles.
 - **ESLint 9 flat config with type-aware rules + Prettier.** Strictness is enforced in CI.
 - **No database driver.** Persistence arrives with its own prompt; CARAVAN is HTTP-only.
+- **Three.js + `isolated-vm` for 3D Studio (Prompt 28).** Three.js is the smallest mature browser
+  WebGL stack with GLTF/OBJ exporters and no framework lock-in. `isolated-vm` provides a real V8
+  isolate for owner/Gemini-authored procedural scripts; `node:vm` was rejected because it is not a
+  security boundary. `isolated-vm` 7 requires Node 24, so the runtime floor moved from 22.5 to 24.
 
 ## Consequences
 

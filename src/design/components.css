@@ -6139,3 +6139,28 @@ html[data-motion='reduced'] *::after {
     transition: none !important;
   }
 }
+
+/* ── Compact topbar: keep the wordmark intact and scroll utility links ──── */
+@media (max-width: 600px) {
+  .ae-topbar__mark {
+    flex: 0 0 auto;
+  }
+
+  .ae-wordmark {
+    white-space: nowrap;
+  }
+
+  .ae-topbar__page {
+    display: none;
+  }
+
+  .ae-topbar__actions {
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ae-topbar__actions::-webkit-scrollbar {
+    display: none;
+  }
+}

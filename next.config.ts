@@ -17,6 +17,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  serverExternalPackages: ['isolated-vm'],
   // Next's config contract declares this as async even though it resolves immediately.
   // eslint-disable-next-line @typescript-eslint/require-await
   async headers() {

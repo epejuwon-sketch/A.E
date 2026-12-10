@@ -267,3 +267,17 @@ npm run check:env
   inspected for container, dimensions and duration. Embedded video audio is not re-mixed; audio-track
   clips are mixed through Web Audio. Gemini drafts are text only, disabled when the provider is not
   configured, and never claim to generate media. See `docs/video-studio.md`.
+
+- 3D Studio (Prompt 28) lives in `src/lib/modules/three`, with owner-only routes under
+  `/api/3d-studio`, the library at `/3d-studio` and the project workspace at `/3d-studio/[id]`.
+  Scenes are validated Zod documents with immutable versions; saves are optimistic
+  (`expectedVersion`) and restore creates a new version. Procedural scripts compile in a dedicated
+  `isolated-vm` isolate (32 MB, 300 ms, no host bridge) and must pass the same schema and resource
+  limits as visual edits. `node:vm` is not an acceptable substitute. Models and textures use the
+  attachment store; `model` is a first-class attachment kind with signature validation. Browser
+  WebGL owns rendering and export; the server never renders 3D. GLB/glTF/OBJ exports are recorded
+  only after the uploaded artifact is checked against a saved version. GLB/glTF export does not
+  embed A E keyframes, OBJ loses materials, and no export includes a game runtime. Gemini scene
+  generation is disabled until the shared provider is verified; there is no fallback. The mobile
+  viewport uses a panel-based hierarchy rather than a permanent left rail. See
+  `docs/three-studio.md`.

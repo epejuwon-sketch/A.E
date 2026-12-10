@@ -108,6 +108,19 @@ const EVENT_LABELS: Record<string, string> = {
   'video.narration.audio.generated': 'Speech provider generated narration audio',
   'video.thumbnail.created': 'Owner created a derived video thumbnail',
   'video.thumbnail.selected': 'Owner selected a project thumbnail',
+  'three.project.created': 'Owner created a 3D Studio project',
+  'three.project.updated': 'Owner updated a 3D Studio project',
+  'three.project.archived': 'Owner archived a 3D Studio project',
+  'three.project.deleted': 'Owner deleted a 3D Studio project',
+  'three.scene.version.saved': 'Owner saved a 3D scene version',
+  'three.scene.version.restored': 'Owner restored a 3D scene version',
+  'three.scene.validation.failed': '3D scene validation failed',
+  'three.asset.linked': 'Owner linked an asset into a 3D project',
+  'three.asset.unlinked': 'Owner unlinked an asset from a 3D project',
+  'three.export.completed': 'Owner exported a 3D asset',
+  'three.assistant.completed': '3D assistant produced an editable scene',
+  'three.assistant.patched': '3D assistant applied a validated scene patch',
+  'three.assistant.failed': '3D assistant operation failed',
   'video.filmstrip.frame.created': 'Owner extracted a filmstrip frame',
 };
 
@@ -144,6 +157,7 @@ function sourceModuleFor(eventType: string): string {
   if (eventType.startsWith('multimodal.')) return 'multimodal';
   if (eventType.startsWith('studio.')) return 'studio';
   if (eventType.startsWith('video.')) return 'video';
+  if (eventType.startsWith('three.')) return 'three';
   if (eventType.startsWith('vigil.')) return 'vigil';
   return eventType.split('.')[0] || 'system';
 }
@@ -174,7 +188,11 @@ export function categoryFor(eventType: string): SecurityEventCategory {
   if (eventType.startsWith('development.preview') || eventType.startsWith('browser.')) {
     return 'preview';
   }
-  if (eventType.startsWith('development.') || eventType.startsWith('video.')) {
+  if (
+    eventType.startsWith('development.') ||
+    eventType.startsWith('video.') ||
+    eventType.startsWith('three.')
+  ) {
     return 'workspace';
   }
   if (eventType.includes('token') || eventType.includes('credential')) return 'credential';

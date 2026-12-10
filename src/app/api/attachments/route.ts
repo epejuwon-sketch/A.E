@@ -51,6 +51,7 @@ export async function POST(request: Request) {
     const uploadLimit = Math.max(
       env.A_E_ATTACHMENT_MAX_DOCUMENT_BYTES,
       env.A_E_ATTACHMENT_MAX_VIDEO_BYTES,
+      env.A_E_ATTACHMENT_MAX_MODEL_BYTES,
     );
     if (length > uploadLimit + 1_000_000) {
       throw new ValidationError('The upload exceeds the configured attachment limit.');

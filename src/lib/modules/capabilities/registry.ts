@@ -81,6 +81,10 @@ export interface CapabilityContext {
     ttsVerified: boolean;
     derivedStorageReady: boolean;
   };
+  three?: {
+    storageReady: boolean;
+    providerUsable: boolean;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -187,6 +191,12 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const videoProductionStatus: CapabilityStatus = video?.derivedStorageReady
     ? 'operational'
     : 'unavailable';
+  const threeStatus: CapabilityStatus = context.three?.storageReady ? 'operational' : 'unavailable';
+  const threeAssistantStatus: CapabilityStatus = !context.three?.storageReady
+    ? 'unavailable'
+    : context.three.providerUsable
+      ? 'operational'
+      : 'configured_unverified';
   const semanticState = context.knowledge?.semanticState ?? 'unconfigured';
   const semanticStatus: CapabilityStatus = semanticOperational
     ? 'operational'
@@ -2973,6 +2983,83 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       inputSchema: 'Email notification message',
       outputSchema: 'Unavailable delivery status',
       risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+
+    {
+      id: 'three.procedural_modelling',
+      name: 'Procedural 3D modelling',
+      description:
+        'Creates, edits and validates 3D objects, materials, lighting, cameras and environments in a browser WebGL viewport.',
+      status: threeStatus,
+      runnable: threeStatus === 'operational',
+      provider: 'internal',
+      requirements: ['WebGL-capable browser', 'An owner 3D project'],
+      evidence: ['tests/unit/three-service.test.ts', 'tests/e2e/three-studio.spec.ts'],
+      permission: 'member',
+      module: 'three',
+      inputSchema: 'Validated scene document or allowlisted procedural DSL',
+      outputSchema: 'Immutable scene version with object, material and triangle metrics',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'e2e',
+    },
+    {
+      id: 'three.animation_and_interaction',
+      name: '3D animation and interaction',
+      description:
+        'Evaluates keyframed transforms, click and keyboard interactions, collectible scoring and first-person movement in the browser preview.',
+      status: threeStatus,
+      runnable: threeStatus === 'operational',
+      provider: 'internal',
+      requirements: ['WebGL-capable browser', 'A scene with animations or interactions'],
+      evidence: ['tests/unit/three-service.test.ts', 'tests/e2e/three-studio.spec.ts'],
+      permission: 'member',
+      module: 'three',
+      inputSchema: 'Keyframed tracks and validated interaction definitions',
+      outputSchema: 'Interactive browser preview and complete scene JSON export',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'e2e',
+    },
+    {
+      id: 'three.export',
+      name: '3D asset export',
+      description:
+        'Exports the saved scene as GLB, glTF, OBJ or complete JSON, validates the uploaded artifact and records export provenance.',
+      status: threeStatus,
+      runnable: threeStatus === 'operational',
+      provider: 'internal',
+      requirements: ['Saved scene version', 'Browser export support'],
+      evidence: ['tests/unit/three-service.test.ts'],
+      permission: 'member',
+      module: 'three',
+      inputSchema: 'GLB, glTF, OBJ or JSON attachment matching a saved version',
+      outputSchema: 'Owner-scoped downloadable asset with recorded version provenance',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'three.assistant',
+      name: 'AI 3D scene generation',
+      description:
+        'Asks the verified Gemini provider for an allowlisted procedural scene script or a small validated scene patch, then compiles it in the restricted 3D sandbox.',
+      status: threeAssistantStatus,
+      runnable: threeAssistantStatus === 'operational',
+      provider: 'gemini',
+      requirements: ['Verified Gemini connection', 'Validated scene compilation'],
+      evidence: ['tests/unit/three-service.test.ts'],
+      permission: 'member',
+      module: 'three',
+      inputSchema: 'Scene brief or targeted change instruction with expected project version',
+      outputSchema: 'Unsaved generated draft or a new validated scene version',
+      risk: 'medium',
       executionSupport: 'adapter',
       approvalPolicy: 'none',
       verification: 'unit',

@@ -105,9 +105,11 @@ export interface MultimodalStatus {
     audio: number;
     videos: number;
     documents: number;
+    models: number;
     maxImageBytes: number;
     maxAudioBytes: number;
     maxVideoBytes: number;
+    maxModelBytes: number;
     maxPerMessage: number;
     retentionDays: number;
   };

@@ -10,6 +10,7 @@ import type { AttachmentExtractionState, AttachmentKind } from './types';
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const AUDIO_MIMES = new Set(['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/webm', 'audio/mp4']);
 const VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
+const MODEL_MIMES = new Set(['model/gltf-binary', 'model/gltf+json', 'model/obj']);
 const TEXT_MIMES = new Set([
   'text/plain',
   'text/markdown',
@@ -40,6 +41,9 @@ const EXTENSION_MIMES: Record<string, string> = {
   markdown: 'text/markdown',
   csv: 'text/csv',
   json: 'application/json',
+  glb: 'model/gltf-binary',
+  gltf: 'model/gltf+json',
+  obj: 'model/obj',
   docx: OFFICE_EXTENSIONS.docx ?? '',
   xlsx: OFFICE_EXTENSIONS.xlsx ?? '',
   pptx: OFFICE_EXTENSIONS.pptx ?? '',
@@ -95,6 +99,45 @@ function detectAudio(bytes: Uint8Array): string | null {
     return 'audio/mpeg';
   }
   if (ascii(bytes, 4, 4) === 'ftyp') return 'audio/mp4';
+  return null;
+}
+
+function detectModel(
+  bytes: Uint8Array,
+  extension: string,
+): { mimeType: string; format: 'glb' | 'gltf' | 'obj' } | null {
+  if (
+    ascii(bytes, 0, 4) === 'glTF' &&
+    bytes.length >= 12 &&
+    bytes[4] === 2 &&
+    bytes[5] === 0 &&
+    bytes[6] === 0 &&
+    bytes[7] === 0
+  ) {
+    return { mimeType: 'model/gltf-binary', format: 'glb' };
+  }
+  if (extension === 'gltf') {
+    try {
+      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes.subarray(0, 2_000_000)));
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'asset' in parsed &&
+        typeof (parsed as { asset?: { version?: unknown } }).asset?.version === 'string' &&
+        (parsed as { asset: { version: string } }).asset.version.startsWith('2.')
+      ) {
+        return { mimeType: 'model/gltf+json', format: 'gltf' };
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (extension === 'obj' && looksText(bytes)) {
+    const text = new TextDecoder().decode(bytes.subarray(0, 2_000_000));
+    if (/^(?:#.*\n|v\s|vn\s|vt\s|f\s|o\s|g\s)/m.test(text)) {
+      return { mimeType: 'model/obj', format: 'obj' };
+    }
+  }
   return null;
 }
 
@@ -313,6 +356,57 @@ export function validateAttachment(input: {
       extractedText: null,
       detail: `Audio signature verified${duration}.`,
       metadata: info ? { audio: audioMetadata(info) } : undefined,
+    };
+  }
+
+  const model = detectModel(input.bytes, extension);
+  if (model) {
+    if (input.bytes.length > env.A_E_ATTACHMENT_MAX_MODEL_BYTES) {
+      return {
+        ok: false,
+        kind: 'model',
+        mimeType: model.mimeType,
+        extension,
+        extractionState: 'not_applicable',
+        extractedText: null,
+        detail: 'The 3D model exceeds the configured upload size limit.',
+      };
+    }
+    if (
+      declaredMime &&
+      declaredMime !== model.mimeType &&
+      declaredMime !== 'application/octet-stream'
+    ) {
+      return {
+        ok: false,
+        kind: 'model',
+        mimeType: model.mimeType,
+        extension,
+        extractionState: 'not_applicable',
+        extractedText: null,
+        detail: 'The 3D model signature does not match its declared type.',
+      };
+    }
+    if (!MODEL_MIMES.has(model.mimeType)) {
+      return {
+        ok: false,
+        kind: 'model',
+        mimeType: model.mimeType,
+        extension,
+        extractionState: 'not_applicable',
+        extractedText: null,
+        detail: `${model.mimeType} models are not supported.`,
+      };
+    }
+    return {
+      ok: true,
+      kind: 'model',
+      mimeType: model.mimeType,
+      extension,
+      extractionState: 'not_applicable',
+      extractedText: null,
+      detail: `${model.format.toUpperCase()} model header verified.`,
+      metadata: { model: { format: model.format, headerVerified: true } },
     };
   }
 

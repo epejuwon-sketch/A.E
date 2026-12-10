@@ -299,6 +299,7 @@ export function createMultimodalRepository(options: MultimodalRepositoryOptions 
     audio: number;
     videos: number;
     documents: number;
+    models: number;
   } {
     const rows = db
       .prepare(
@@ -307,7 +308,7 @@ export function createMultimodalRepository(options: MultimodalRepositoryOptions 
          WHERE a.owner_id = ? AND a.deleted_at IS NULL GROUP BY a.kind`,
       )
       .all(ownerId) as Array<{ kind: string; count: number }>;
-    const result = { total: 0, images: 0, audio: 0, videos: 0, documents: 0 };
+    const result = { total: 0, images: 0, audio: 0, videos: 0, documents: 0, models: 0 };
     for (const row of rows) {
       const count = Number(row.count);
       result.total += count;
@@ -315,6 +316,7 @@ export function createMultimodalRepository(options: MultimodalRepositoryOptions 
       else if (row.kind === 'audio') result.audio = count;
       else if (row.kind === 'video') result.videos = count;
       else if (row.kind === 'document') result.documents = count;
+      else if (row.kind === 'model') result.models = count;
     }
     return result;
   }
