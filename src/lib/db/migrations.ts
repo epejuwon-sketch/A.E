@@ -3133,6 +3133,329 @@ export const MIGRATIONS: readonly Migration[] = [
         ON email_discovery_evidence (owner_id, account_id, created_at DESC);
     `,
   },
+  {
+    version: 29,
+    name: 'business_intelligence_workspaces_research_competitors_and_growth',
+    sql: `
+      CREATE TABLE business_workspaces (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        business_name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        industry TEXT,
+        geography TEXT,
+        stage TEXT NOT NULL CHECK (stage IN ('idea', 'early', 'growth', 'mature')),
+        target_customer TEXT,
+        business_model TEXT,
+        website_url TEXT,
+        currency TEXT NOT NULL DEFAULT 'NGN',
+        objectives_json TEXT NOT NULL DEFAULT '[]',
+        constraints_json TEXT NOT NULL DEFAULT '[]',
+        archived_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE UNIQUE INDEX business_workspaces_owner_name_idx
+        ON business_workspaces (owner_id, lower(name));
+      CREATE INDEX business_workspaces_owner_updated_idx
+        ON business_workspaces (owner_id, updated_at DESC);
+
+      CREATE TABLE business_market_research (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        research_kind TEXT NOT NULL CHECK (research_kind IN (
+          'industry', 'market_trends', 'customer_problems', 'segmentation',
+          'geographic', 'demand', 'regulatory', 'technology', 'pricing',
+          'business_models', 'market_entry'
+        )),
+        industry TEXT,
+        country TEXT,
+        region TEXT,
+        customer_segment TEXT,
+        product_category TEXT,
+        business_model TEXT,
+        problem TEXT,
+        objective TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'planned', 'running', 'paused', 'completed', 'needs_review', 'failed', 'blocked', 'cancelled'
+        )),
+        research_id TEXT,
+        error_detail TEXT,
+        last_synced_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX business_market_research_owner_idx
+        ON business_market_research (owner_id, workspace_id, created_at DESC);
+      CREATE INDEX business_market_research_research_idx
+        ON business_market_research (owner_id, research_id);
+
+      CREATE TABLE business_competitors (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        website_url TEXT,
+        industry TEXT,
+        geography TEXT,
+        products_json TEXT NOT NULL DEFAULT '[]',
+        customer_segments_json TEXT NOT NULL DEFAULT '[]',
+        pricing_summary TEXT,
+        positioning TEXT,
+        business_model TEXT,
+        strengths_json TEXT NOT NULL DEFAULT '[]',
+        weaknesses_json TEXT NOT NULL DEFAULT '[]',
+        risks_json TEXT NOT NULL DEFAULT '[]',
+        evidence_level TEXT NOT NULL CHECK (evidence_level IN (
+          'verified', 'source_reported', 'estimate', 'hypothesis', 'unknown'
+        )),
+        source_url TEXT,
+        research_id TEXT,
+        last_checked_at TEXT,
+        archived_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE UNIQUE INDEX business_competitors_owner_name_idx
+        ON business_competitors (owner_id, workspace_id, lower(name));
+      CREATE INDEX business_competitors_owner_updated_idx
+        ON business_competitors (owner_id, workspace_id, updated_at DESC);
+
+      CREATE TABLE business_competitor_observations (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        competitor_id TEXT NOT NULL REFERENCES business_competitors (id) ON DELETE CASCADE,
+        observation_type TEXT NOT NULL CHECK (observation_type IN (
+          'announcement', 'product_change', 'market_expansion', 'partnership',
+          'pricing_change', 'funding', 'other'
+        )),
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        source_url TEXT,
+        source_title TEXT,
+        observed_at TEXT,
+        evidence_level TEXT NOT NULL CHECK (evidence_level IN (
+          'verified', 'source_reported', 'estimate', 'hypothesis', 'unknown'
+        )),
+        research_id TEXT,
+        fingerprint TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, competitor_id, fingerprint)
+      );
+
+      CREATE INDEX business_competitor_observations_owner_idx
+        ON business_competitor_observations (owner_id, competitor_id, created_at DESC);
+
+      CREATE TABLE business_customer_research (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        segment_name TEXT NOT NULL,
+        geography TEXT,
+        problem_statement TEXT NOT NULL,
+        observed_evidence_json TEXT NOT NULL DEFAULT '[]',
+        inferred_characteristics_json TEXT NOT NULL DEFAULT '[]',
+        persona_json TEXT NOT NULL DEFAULT '{}',
+        evidence_level TEXT NOT NULL CHECK (evidence_level IN (
+          'verified', 'source_reported', 'estimate', 'hypothesis', 'unknown'
+        )),
+        confidence TEXT NOT NULL CHECK (confidence IN (
+          'strong', 'likely', 'possible', 'unverified'
+        )),
+        status TEXT NOT NULL CHECK (status IN (
+          'hypothesis', 'researching', 'validated', 'dismissed'
+        )),
+        research_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX business_customer_research_owner_idx
+        ON business_customer_research (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE business_models (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        model_type TEXT NOT NULL CHECK (model_type IN (
+          'subscription', 'marketplace', 'saas', 'transaction', 'enterprise',
+          'advertising', 'service', 'licensing', 'freemium', 'hybrid'
+        )),
+        description TEXT NOT NULL DEFAULT '',
+        revenue_sources_json TEXT NOT NULL DEFAULT '[]',
+        cost_structure_json TEXT NOT NULL DEFAULT '[]',
+        distribution TEXT,
+        customer_acquisition TEXT,
+        retention TEXT,
+        operational_requirements_json TEXT NOT NULL DEFAULT '[]',
+        advantages_json TEXT NOT NULL DEFAULT '[]',
+        scalability_constraints_json TEXT NOT NULL DEFAULT '[]',
+        risks_json TEXT NOT NULL DEFAULT '[]',
+        assumptions_json TEXT NOT NULL DEFAULT '[]',
+        scenarios_json TEXT NOT NULL DEFAULT '[]',
+        evidence_level TEXT NOT NULL CHECK (evidence_level IN (
+          'verified', 'source_reported', 'estimate', 'hypothesis', 'unknown'
+        )),
+        research_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX business_models_owner_idx
+        ON business_models (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE business_opportunities (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        opportunity_type TEXT NOT NULL CHECK (opportunity_type IN (
+          'underserved_need', 'geographic_expansion', 'partnership',
+          'product_category', 'pricing', 'distribution', 'industry_demand', 'efficiency'
+        )),
+        market TEXT,
+        customer TEXT,
+        competitive_context TEXT,
+        evidence_json TEXT NOT NULL DEFAULT '[]',
+        difficulty TEXT NOT NULL CHECK (difficulty IN ('low', 'medium', 'high')),
+        resources_json TEXT NOT NULL DEFAULT '[]',
+        risks_json TEXT NOT NULL DEFAULT '[]',
+        validation_experiment TEXT NOT NULL,
+        confidence TEXT NOT NULL CHECK (confidence IN (
+          'strong', 'likely', 'possible', 'unverified'
+        )),
+        validation_priority TEXT NOT NULL CHECK (validation_priority IN ('high', 'medium', 'low')),
+        status TEXT NOT NULL CHECK (status IN ('saved', 'converted', 'dismissed')),
+        converted_plan_id TEXT,
+        converted_monitor_id TEXT,
+        research_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX business_opportunities_owner_idx
+        ON business_opportunities (owner_id, workspace_id, validation_priority, created_at DESC);
+
+      CREATE TABLE business_growth_plans (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        horizon TEXT NOT NULL CHECK (horizon IN ('short', 'medium', 'long')),
+        status TEXT NOT NULL CHECK (status IN ('draft', 'active', 'blocked', 'completed', 'cancelled')),
+        baseline_json TEXT NOT NULL DEFAULT '[]',
+        targets_json TEXT NOT NULL DEFAULT '[]',
+        initiatives_json TEXT NOT NULL DEFAULT '[]',
+        milestones_json TEXT NOT NULL DEFAULT '[]',
+        dependencies_json TEXT NOT NULL DEFAULT '[]',
+        resources_json TEXT NOT NULL DEFAULT '[]',
+        risks_json TEXT NOT NULL DEFAULT '[]',
+        measurement_methods_json TEXT NOT NULL DEFAULT '[]',
+        review_schedule TEXT,
+        review_due_at TEXT,
+        plan_id TEXT,
+        progress INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+        verified_result TEXT,
+        completed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX business_growth_plans_owner_idx
+        ON business_growth_plans (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE business_marketing_experiments (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        growth_plan_id TEXT REFERENCES business_growth_plans (id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        hypothesis TEXT NOT NULL,
+        target_audience TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        activity TEXT NOT NULL,
+        resources_json TEXT NOT NULL DEFAULT '[]',
+        success_metric TEXT NOT NULL,
+        measurement_period TEXT NOT NULL,
+        risks_json TEXT NOT NULL DEFAULT '[]',
+        evidence_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL CHECK (status IN ('planned', 'running', 'completed', 'cancelled')),
+        result_summary TEXT,
+        result_verified INTEGER NOT NULL DEFAULT 0 CHECK (result_verified IN (0, 1)),
+        started_at TEXT,
+        completed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX business_marketing_experiments_owner_idx
+        ON business_marketing_experiments (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE business_reports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        report_type TEXT NOT NULL CHECK (report_type IN (
+          'market_intelligence', 'competitor_comparison', 'customer_demand',
+          'business_model', 'marketing_strategy', 'growth_opportunity',
+          'geographic_expansion', 'industry_monitoring'
+        )),
+        title TEXT NOT NULL,
+        version INTEGER NOT NULL CHECK (version > 0),
+        research_id TEXT,
+        markdown TEXT NOT NULL,
+        executive_summary TEXT NOT NULL,
+        findings_json TEXT NOT NULL DEFAULT '[]',
+        evidence_json TEXT NOT NULL DEFAULT '[]',
+        opportunities_json TEXT NOT NULL DEFAULT '[]',
+        risks_json TEXT NOT NULL DEFAULT '[]',
+        recommendations_json TEXT NOT NULL DEFAULT '[]',
+        experiments_json TEXT NOT NULL DEFAULT '[]',
+        unknowns_json TEXT NOT NULL DEFAULT '[]',
+        citations_json TEXT NOT NULL DEFAULT '[]',
+        generated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, workspace_id, report_type, version)
+      );
+
+      CREATE INDEX business_reports_owner_idx
+        ON business_reports (owner_id, workspace_id, created_at DESC);
+
+      CREATE TABLE business_monitors (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        workspace_id TEXT NOT NULL REFERENCES business_workspaces (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        monitor_type TEXT NOT NULL CHECK (monitor_type IN (
+          'competitor_announcements', 'product_changes', 'industry',
+          'regulatory', 'market_trends', 'funding', 'new_entrants', 'pricing'
+        )),
+        target TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        cadence TEXT NOT NULL CHECK (cadence IN ('manual', 'daily', 'weekly')),
+        status TEXT NOT NULL CHECK (status IN ('active', 'paused', 'archived', 'error')),
+        research_monitor_id TEXT,
+        schedule_id TEXT,
+        last_checked_at TEXT,
+        last_change_at TEXT,
+        error_detail TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX business_monitors_owner_idx
+        ON business_monitors (owner_id, workspace_id, status, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

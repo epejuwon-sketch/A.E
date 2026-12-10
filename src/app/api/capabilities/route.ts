@@ -16,6 +16,7 @@ import {
 } from '@/lib/modules/google-digital';
 import { getPersonalService, personalCapabilityContext } from '@/lib/modules/google-personal';
 import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
+import { getBusinessIntelligenceService } from '@/lib/modules/business-intelligence';
 import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { getVideoService } from '@/lib/modules/video';
@@ -52,6 +53,7 @@ export async function GET(request: Request) {
       videoStatus,
       threeStatus,
       gameStatus,
+      businessStatus,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -73,6 +75,7 @@ export async function GET(request: Request) {
       getVideoService().status(session.subject),
       getThreeService().status(session.subject),
       getGameService().status(session.subject),
+      getBusinessIntelligenceService().status(session.subject),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
@@ -121,6 +124,12 @@ export async function GET(request: Request) {
           storageReady: gameStatus.storage.ready,
           providerUsable: gameStatus.provider.usable,
           bundleReady: gameStatus.runtime.bundleReady,
+        },
+        business: {
+          storageReady: businessStatus.storage.state === 'ready',
+          researchAvailable: businessStatus.research.available,
+          researchVerified: businessStatus.research.verified,
+          providerUsable: businessStatus.research.available,
         },
         knowledge: {
           semanticState: knowledge.state,

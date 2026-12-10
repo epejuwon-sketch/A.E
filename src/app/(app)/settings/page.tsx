@@ -22,6 +22,10 @@ import {
   type OwnerSessionView,
 } from '@/lib/modules/account';
 import { listCapabilities } from '@/lib/modules/capabilities';
+import {
+  getBusinessIntelligenceService,
+  type BusinessStatus,
+} from '@/lib/modules/business-intelligence';
 import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
 import {
   getEmailIntelligenceService,
@@ -119,6 +123,7 @@ export default async function SettingsPage() {
   };
   let development: DevelopmentStatus | null = null;
   let research: ResearchStatusSummary | null = null;
+  let businessStatus: BusinessStatus | null = null;
   let skills: Awaited<ReturnType<ReturnType<typeof getSkillforgeService>['status']>> | null = null;
   let browserRuntimeReady = false;
   let ownerProfile: OwnerProfile | null = null;
@@ -169,6 +174,7 @@ export default async function SettingsPage() {
         personalStatus,
         cloudStatus,
         digitalStatus,
+        businessStatusResult,
       ] = await Promise.all([
         getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
         getDriveService().status(auth.session.subject),
@@ -182,6 +188,7 @@ export default async function SettingsPage() {
         getPersonalService().status(auth.session.subject),
         getGoogleCloudService().status(auth.session.subject),
         getGoogleDigitalService().status(auth.session.subject),
+        getBusinessIntelligenceService().status(auth.session.subject),
       ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
@@ -196,6 +203,7 @@ export default async function SettingsPage() {
       personalContext = personalCapabilityContext(personalStatus);
       cloudContext = googleCloudCapabilityContext(cloudStatus);
       digitalContext = googleDigitalCapabilityContext(digitalStatus);
+      businessStatus = businessStatusResult;
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -248,6 +256,16 @@ export default async function SettingsPage() {
     ...(personalContext ? { personal: personalContext } : {}),
     ...(cloudContext ? { cloud: cloudContext } : {}),
     ...(digitalContext ? { digital: digitalContext } : {}),
+    ...(businessStatus
+      ? {
+          business: {
+            storageReady: businessStatus.storage.state === 'ready',
+            researchAvailable: businessStatus.research.available,
+            researchVerified: businessStatus.research.verified,
+            providerUsable: businessStatus.research.available,
+          },
+        }
+      : {}),
     ...(emailStatus
       ? {
           email: {

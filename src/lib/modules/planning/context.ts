@@ -1,3 +1,4 @@
+import { getBusinessIntelligenceService } from '@/lib/modules/business-intelligence';
 import { getConversationRepository } from '@/lib/modules/conversation';
 import { getDocumentRepository } from '@/lib/modules/documents';
 import { buildDocumentContext } from '@/lib/modules/documents/context';
@@ -17,6 +18,7 @@ export interface PlanningContextDependencies {
   memory?: Pick<ReturnType<typeof getMemoryService>, 'retrieve'> | null;
   documents?: Pick<ReturnType<typeof getDocumentRepository>, 'search'> | null;
   conversations?: Pick<ReturnType<typeof getConversationRepository>, 'get'> | null;
+  business?: Pick<ReturnType<typeof getBusinessIntelligenceService>, 'contextFor'> | null;
 }
 
 function bounded(value: string, limit: number): string {
@@ -34,15 +36,18 @@ export async function retrievePlanningContext(
   const memory = dependencies.memory ?? getMemoryService();
   const documents = dependencies.documents ?? getDocumentRepository();
   const conversations = dependencies.conversations ?? getConversationRepository();
+  const business = dependencies.business ?? getBusinessIntelligenceService();
 
-  const [memoryResult, documentResult, conversationResult] = await Promise.allSettled([
-    memory.retrieve(ownerId, request, {
-      limit: env.MEMORY_RETRIEVAL_LIMIT,
-      maxChars: env.MEMORY_CONTEXT_CHARS,
-    }),
-    documents.search(ownerId, request, 3),
-    conversationId ? conversations.get(ownerId, conversationId) : Promise.resolve(null),
-  ]);
+  const [memoryResult, documentResult, conversationResult, businessResult] =
+    await Promise.allSettled([
+      memory.retrieve(ownerId, request, {
+        limit: env.MEMORY_RETRIEVAL_LIMIT,
+        maxChars: env.MEMORY_CONTEXT_CHARS,
+      }),
+      documents.search(ownerId, request, 3),
+      conversationId ? conversations.get(ownerId, conversationId) : Promise.resolve(null),
+      business.contextFor(ownerId, request),
+    ]);
 
   const memoryValue = memoryResult.status === 'fulfilled' ? memoryResult.value : null;
   const documentValue = documentResult.status === 'fulfilled' ? documentResult.value : [];
@@ -54,6 +59,7 @@ export async function retrievePlanningContext(
         maxChars: Math.min(6_000, env.PLAN_CONTEXT_CHARS),
       })
     : [];
+  const businessValue = businessResult.status === 'fulfilled' ? businessResult.value : '';
 
   const sections: string[] = [];
   if (memoryValue) {
@@ -63,6 +69,7 @@ export async function retrievePlanningContext(
   if (documentValue.length > 0) {
     sections.push(buildDocumentContext(documentValue));
   }
+  if (businessValue) sections.push(businessValue);
   if (messages.length > 0) {
     sections.push(
       [
@@ -80,6 +87,7 @@ export async function retrievePlanningContext(
   if (memoryValue && memoryValue.records.length > 0) sources.push('memory');
   if (documentValue.length > 0) sources.push('documents');
   if (messages.length > 0) sources.push('conversation');
+  if (businessValue) sources.push('business');
 
   return {
     summary: {

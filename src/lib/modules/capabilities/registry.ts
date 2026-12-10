@@ -105,6 +105,12 @@ export interface CapabilityContext {
     discoveryCount: number;
     jobsReady: boolean;
   };
+  business?: {
+    storageReady: boolean;
+    researchAvailable: boolean;
+    researchVerified: boolean;
+    providerUsable: boolean;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -250,6 +256,13 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     (context.email?.discoveryCount ?? 0) > 0
       ? 'operational'
       : emailScanStatus === 'operational'
+        ? 'configured_unverified'
+        : 'unavailable';
+  const businessReady = context.business?.storageReady === true;
+  const businessResearchStatus: CapabilityStatus =
+    businessReady && context.business?.researchAvailable === true
+      ? 'operational'
+      : businessReady
         ? 'configured_unverified'
         : 'unavailable';
   const gameBuildStatus: CapabilityStatus =
@@ -3424,6 +3437,206 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       outputSchema: 'Removed evidence and discovery counts',
       risk: 'medium',
       executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.workspace.manage',
+      name: 'Business intelligence workspace',
+      description:
+        'Creates an owner-scoped business workspace for market research, competitor evidence, customer hypotheses, opportunities, growth plans and reports. A workspace record is not proof of commercial viability.',
+      status: businessReady ? 'operational' : 'unavailable',
+      runnable: businessReady,
+      provider: 'internal',
+      requirements: ['Writable business intelligence store'],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'admin',
+      module: 'business-intelligence',
+      inputSchema: '{ name, businessName, industry?, geography?, stage? }',
+      outputSchema: 'BusinessWorkspaceRecord',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.market.research',
+      name: 'Market and industry research',
+      description:
+        'Launches an existing research investigation for an industry, geography, segment or market question, preserving the research engine citations and limitations. External research requires a verified search provider.',
+      status: businessResearchStatus,
+      runnable: businessResearchStatus === 'operational',
+      provider: 'internal',
+      requirements: ['Writable business intelligence store', 'Verified external research provider'],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'business-intelligence',
+      inputSchema: '{ workspaceId, researchKind, industry?, country?, segment? }',
+      outputSchema: 'MarketResearchRecord linked to a ResearchProjectRecord',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.competitor.track',
+      name: 'Competitor intelligence and comparison',
+      description:
+        'Stores public competitor profiles, source-backed observations and comparison rows. Missing pricing, private financial performance and market share remain unknown rather than inferred.',
+      status: businessResearchStatus,
+      runnable: businessResearchStatus === 'operational',
+      provider: 'internal',
+      requirements: [
+        'Writable business intelligence store',
+        'Public-source research provider for discovery',
+      ],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'business-intelligence',
+      inputSchema: '{ workspaceId, competitorId?, observation? }',
+      outputSchema: 'CompetitorRecord, CompetitorObservationRecord or CompetitorComparison',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.customer.research',
+      name: 'Customer demand and persona hypotheses',
+      description:
+        'Records observed public evidence separately from inferred persona characteristics. A research-derived persona remains a hypothesis until authorised customer data supports it.',
+      status: businessResearchStatus,
+      runnable: businessResearchStatus === 'operational',
+      provider: 'internal',
+      requirements: [
+        'Writable business intelligence store',
+        'Public evidence for source-backed research',
+      ],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'business-intelligence',
+      inputSchema:
+        '{ workspaceId, segmentName, problemStatement, observedEvidence?, inferredCharacteristics? }',
+      outputSchema: 'CustomerResearchRecord with explicit evidence level',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.model.analyze',
+      name: 'Business model analysis',
+      description:
+        'Structures revenue sources, cost assumptions, distribution, acquisition, retention, operational requirements, advantages, constraints and scenarios without presenting projections as guaranteed outcomes.',
+      status: businessReady ? 'operational' : 'unavailable',
+      runnable: businessReady,
+      provider: 'internal',
+      requirements: ['Writable business intelligence store'],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'business-intelligence',
+      inputSchema: '{ workspaceId, name, modelType, assumptions?, scenarios? }',
+      outputSchema: 'BusinessModelRecord',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.opportunity.manage',
+      name: 'Opportunity discovery and validation',
+      description:
+        'Saves evidence-backed opportunities with difficulty, resources, risks and a validation experiment. The validation priority is not a claim of commercial viability. Opportunities can be converted into planning tasks or research monitors.',
+      status: businessReady ? 'operational' : 'unavailable',
+      runnable: businessReady,
+      provider: 'internal',
+      requirements: ['Writable business intelligence store'],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'business-intelligence',
+      inputSchema: '{ workspaceId, title, description, validationExperiment }',
+      outputSchema: 'OpportunityRecord and optional OpportunityConversion',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.growth.plan',
+      name: 'Measurable business growth plans',
+      description:
+        'Creates growth plans with baseline, targets, milestones, dependencies, risks and review schedules. A plan cannot be marked complete without verified milestones and a recorded verified result.',
+      status: businessReady ? 'operational' : 'unavailable',
+      runnable: businessReady,
+      provider: 'internal',
+      requirements: ['Writable business intelligence store'],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'business-intelligence',
+      inputSchema: '{ workspaceId, title, objective, horizon, milestones }',
+      outputSchema: 'GrowthPlanRecord',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.marketing.experiment',
+      name: 'Marketing experiments',
+      description:
+        'Plans measurable marketing experiments with hypothesis, audience, channel, resources, success metric and measurement period. A planned experiment is never reported as executed; completion requires a recorded verified result.',
+      status: businessReady ? 'operational' : 'unavailable',
+      runnable: businessReady,
+      provider: 'internal',
+      requirements: ['Writable business intelligence store'],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'business-intelligence',
+      inputSchema: '{ workspaceId, title, hypothesis, channel, successMetric }',
+      outputSchema: 'MarketingExperimentRecord',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.report.generate',
+      name: 'Executive business intelligence reports',
+      description:
+        'Builds versioned executive reports from stored evidence with citations, findings, opportunities, risks, recommendations, experiments and explicit unknowns. It does not invent missing market or financial data.',
+      status: businessReady ? 'operational' : 'unavailable',
+      runnable: businessReady,
+      provider: 'internal',
+      requirements: ['Writable business intelligence store', 'Stored evidence for cited findings'],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'business-intelligence',
+      inputSchema: '{ workspaceId, reportType, researchId? }',
+      outputSchema: 'BusinessReportRecord with preserved version and citations',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'business.monitor.manage',
+      name: 'Continuous business monitoring',
+      description:
+        'Creates and controls business monitoring through the existing research monitor scheduler. It reuses source-change detection and duplicate suppression; it does not introduce another scheduler.',
+      status: businessResearchStatus,
+      runnable: businessResearchStatus === 'operational',
+      provider: 'internal',
+      requirements: [
+        'Writable business intelligence store',
+        'Existing research monitoring scheduler',
+      ],
+      evidence: ['tests/unit/business-intelligence-service.test.ts'],
+      permission: 'admin',
+      module: 'business-intelligence',
+      inputSchema: '{ workspaceId, monitorType, target, cadence }',
+      outputSchema: 'BusinessMonitorRecord linked to ResearchMonitor',
+      risk: 'medium',
+      executionSupport: 'adapter',
       approvalPolicy: 'none',
       verification: 'unit',
     },

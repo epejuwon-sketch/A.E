@@ -39,6 +39,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Isolated commands                                                    | Allowlisted Docker runner, no network, read-only root, timeout and resource caps                                                                            |
 | Previews                                                             | Tokenized Docker runtimes, proxy routing, five-viewport browser verification                                                                                |
 | Research                                                             | Internal/external planning, staged investigations, safe retrieval, cited reports                                                                            |
+| Business intelligence                                                | Owner-scoped market research, competitor evidence, customer hypotheses, opportunities, growth plans, reports and monitors                                   |
 | Knowledge intelligence                                               | Owner-scoped contextual retrieval, freshness, conflicts, entities and optional embeddings                                                                   |
 | Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence                                                                 |
 | Google Workspace                                                     | Search, approved create/update, verification and bounded indexing for Drive, Docs, Sheets, Slides and Forms                                                 |
@@ -148,6 +149,7 @@ src/
 │  │  ├─ multimodal/       Image generation/editing orchestration, versions and media queries
 │  │  ├─ email-intelligence/ Read-only Gmail discovery, evidence, confidence and integration mapping
 │  │  ├─ research/         Research planning, discovery, safe retrieval, evidence, monitors, reports
+│  │  ├─ business-intelligence/ Owner-scoped markets, competitors, opportunities, growth and reports
 │  │  ├─ studio/           Creative Studio projects, compositions, versions and exports
 │  │  ├─ video/            Video Studio timelines, narration, derived media and exports
 │  │  ├─ three/            Procedural DSL, isolated-vm compiler, scene schema, versions and exports
@@ -174,6 +176,7 @@ Procedural 3D scenes, WebGL rendering, animation, interactions, imports and expo
 
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).
+Business intelligence, evidence rules, growth plans and reports: [`docs/business-intelligence.md`](docs/business-intelligence.md).
 Email intelligence, account discovery, consent and retention: [`docs/email-intelligence.md`](docs/email-intelligence.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).
