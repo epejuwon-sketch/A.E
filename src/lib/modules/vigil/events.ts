@@ -33,6 +33,7 @@ const SECURITY_TOPIC_PREFIXES = [
   'task.',
   'waterflow.',
   'multimodal.',
+  'studio.',
 ];
 
 const EVENT_LABELS: Record<string, string> = {
@@ -73,6 +74,20 @@ const EVENT_LABELS: Record<string, string> = {
   'multimodal.audio.processing_failed': 'Audio processing failed',
   'multimodal.transcription.failed': 'Audio transcription failed',
   'multimodal.asset.deleted': 'Owner deleted a stored media asset',
+  'studio.project.created': 'Owner created a Studio project',
+  'studio.project.updated': 'Owner updated a Studio project',
+  'studio.project.archived': 'Owner archived a Studio project',
+  'studio.project.deleted': 'Owner deleted a Studio project',
+  'studio.brand_kit.created': 'Owner created a Studio brand kit',
+  'studio.brand_kit.updated': 'Owner updated a Studio brand kit',
+  'studio.brand_kit.deleted': 'Owner deleted a Studio brand kit',
+  'studio.asset.linked': 'Owner linked an asset into a Studio project',
+  'studio.asset.unlinked': 'Owner unlinked an asset from a Studio project',
+  'studio.composition.created': 'Owner created a Studio composition',
+  'studio.composition.version.saved': 'Owner saved a Studio composition version',
+  'studio.composition.version.restored': 'Owner restored a Studio composition version',
+  'studio.composition.deleted': 'Owner deleted a Studio composition',
+  'studio.export.completed': 'Owner exported a Studio composition',
 };
 
 function isCategory(value: unknown): value is SecurityEventCategory {
@@ -106,6 +121,7 @@ function sourceModuleFor(eventType: string): string {
   if (eventType.startsWith('browser.')) return 'browser';
   if (eventType.startsWith('planning.') || eventType.startsWith('task.')) return 'planning';
   if (eventType.startsWith('multimodal.')) return 'multimodal';
+  if (eventType.startsWith('studio.')) return 'studio';
   if (eventType.startsWith('vigil.')) return 'vigil';
   return eventType.split('.')[0] || 'system';
 }
@@ -300,7 +316,13 @@ export function normaliseOutboxEvent(row: OutboxEventSource): SecurityEvent | nu
                 : row.topic.includes('deleted')
                   ? 'administrative'
                   : 'system'
-              : 'system',
+              : row.topic.startsWith('studio.')
+                ? row.topic.includes('brand_kit.')
+                  ? 'configuration'
+                  : row.topic.includes('deleted') || row.topic.includes('export.')
+                    ? 'administrative'
+                    : 'system'
+                : 'system',
     severity: waterflowSeverity(row.topic, outcome),
     sourceModule: row.source || sourceModuleFor(row.topic),
     actor: actorFor(row.payload, 'system'),

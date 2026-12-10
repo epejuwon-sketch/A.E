@@ -84,6 +84,20 @@ test('multimodal and media APIs require an owner session', async ({ request }) =
   expect(removed.status()).toBe(401);
 });
 
+test('Creative Studio APIs require an owner session', async ({ request, baseURL }) => {
+  const projects = await request.get('/api/studio/projects');
+  expect(projects.status()).toBe(401);
+  const status = await request.get('/api/studio/status');
+  expect(status.status()).toBe(401);
+  const created = await request.post('/api/studio/projects', {
+    data: { name: 'Unauthorised studio' },
+    headers: { origin: baseURL ?? 'http://127.0.0.1:3000' },
+  });
+  expect(created.status()).toBe(401);
+  const removed = await request.delete('/api/studio/projects/example');
+  expect(removed.status()).toBe(401);
+});
+
 test('the manifest and icons are served', async ({ request }) => {
   const manifest = await request.get('/manifest.webmanifest');
   expect(manifest.status()).toBe(200);

@@ -2212,6 +2212,128 @@ export const MIGRATIONS: readonly Migration[] = [
         WHERE generation_job_id IS NOT NULL;
     `,
   },
+  {
+    version: 21,
+    name: 'creative_studio_projects_brand_kits_compositions_exports',
+    sql: `
+      CREATE TABLE studio_brand_kits (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        logo_attachment_id TEXT REFERENCES attachments (id) ON DELETE SET NULL,
+        primary_color TEXT NOT NULL,
+        secondary_color TEXT NOT NULL,
+        heading_font TEXT NOT NULL,
+        body_font TEXT NOT NULL,
+        guidance TEXT NOT NULL DEFAULT '',
+        layout_preferences_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX studio_brand_kits_owner_idx
+        ON studio_brand_kits (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE studio_projects (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        brief TEXT NOT NULL DEFAULT '',
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE RESTRICT,
+        brand_kit_id TEXT REFERENCES studio_brand_kits (id) ON DELETE SET NULL,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        archived_at TEXT,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX studio_projects_owner_updated_idx
+        ON studio_projects (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      CREATE INDEX studio_projects_owner_status_idx
+        ON studio_projects (owner_id, status, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      CREATE UNIQUE INDEX studio_projects_conversation_idx
+        ON studio_projects (owner_id, conversation_id)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE studio_project_assets (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES studio_projects (id) ON DELETE CASCADE,
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE CASCADE,
+        role TEXT NOT NULL DEFAULT 'source' CHECK (role IN ('source', 'output')),
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, attachment_id)
+      );
+
+      CREATE INDEX studio_project_assets_project_idx
+        ON studio_project_assets (project_id, created_at DESC);
+      CREATE INDEX studio_project_assets_attachment_idx
+        ON studio_project_assets (owner_id, attachment_id);
+
+      CREATE TABLE studio_compositions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES studio_projects (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        current_version INTEGER NOT NULL DEFAULT 1 CHECK (current_version >= 1),
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        background_color TEXT NOT NULL,
+        document_json TEXT NOT NULL,
+        source_asset_ids_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX studio_compositions_project_idx
+        ON studio_compositions (owner_id, project_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE studio_composition_versions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        composition_id TEXT NOT NULL REFERENCES studio_compositions (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK (version >= 1),
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        background_color TEXT NOT NULL,
+        document_json TEXT NOT NULL,
+        source_asset_ids_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        UNIQUE (composition_id, version)
+      );
+
+      CREATE INDEX studio_composition_versions_idx
+        ON studio_composition_versions (composition_id, version DESC);
+
+      CREATE TABLE studio_exports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES studio_projects (id) ON DELETE CASCADE,
+        composition_id TEXT NOT NULL REFERENCES studio_compositions (id) ON DELETE CASCADE,
+        composition_version INTEGER NOT NULL CHECK (composition_version >= 1),
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE RESTRICT,
+        format TEXT NOT NULL CHECK (format IN ('png', 'jpeg')),
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        quality INTEGER,
+        created_at TEXT NOT NULL,
+        UNIQUE (composition_id, composition_version, attachment_id)
+      );
+
+      CREATE INDEX studio_exports_composition_idx
+        ON studio_exports (owner_id, composition_id, created_at DESC);
+      CREATE INDEX studio_exports_project_idx
+        ON studio_exports (owner_id, project_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

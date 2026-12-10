@@ -36,6 +36,7 @@ work later when load or isolation actually demands it.
 | Preview infrastructure  | Tokenized Docker previews, proxy routing and browser verification                                                       | `src/lib/modules/development/preview`                                                | Implemented; Docker required                              |
 | Browser automation      | Isolated Chromium sessions, page inspection, workflows, approvals and evidence                                          | `src/lib/modules/browser`                                                            | Implemented; Docker required                              |
 | Multimodal reasoning    | Bounded image/audio/document parts, screenshot analysis and provenance                                                  | `src/lib/modules/intelligence`, `attachments`                                        | Implemented; no speech output                             |
+| Creative Studio         | Owner projects, brand kits, layered compositions, immutable versions, media reuse and verified export records           | `src/lib/modules/studio`, `src/components/studio`, `src/app/api/studio`              | Implemented; browser render required                      |
 
 The frontend never imports a module that holds credentials. Provider status is resolved on the
 server and passed down as plain data (`ProviderStatus`).
@@ -74,6 +75,10 @@ tools/         ToolDefinition<I,O> { name, risk, input, availability(), execute(
 browser/       BrowserService { status(), createSession(), inspect(), navigate(), act(), screenshot(),
                  createWorkflow(), approveWorkflow(), executeWorkflow(), stop(), revoke(), sweep() }
                BrowserRepository, BrowserRuntimeSession, BrowserEvidenceStore
+studio/        StudioService { status(), listProjects(), createProject(), projectDetail(), updateProject(),
+                 createBrandKit(), createComposition(), saveComposition(), restoreComposition(),
+                 linkProjectAsset(), recordExport() }
+               StudioRepository + Zod canvas document schema
 caravan/       CaravanApiClient { status(), get(path, schema) }
 waterflow/     WaterflowBus { publish(envelope), subscribe(topic, handler) }
 ```

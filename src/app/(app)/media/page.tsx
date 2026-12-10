@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { SignInPanel } from '@/components/auth/SignInPanel';
 import { MediaLibrary } from '@/components/media/MediaLibrary';
@@ -42,7 +43,15 @@ export default async function MediaPage() {
   return (
     <div className="ae-page">
       <div className="ae-page__inner">
-        <PageHeader eyebrow="Library" title="Media">
+        <PageHeader
+          eyebrow="Library"
+          title="Media"
+          aside={
+            <Link href="/studio" className="ae-button ae-button--sm ae-button--quiet">
+              Creative Studio
+            </Link>
+          }
+        >
           Original uploads, generated images and edited versions with their provenance. Every asset
           is served through the owner-scoped attachment route.
         </PageHeader>

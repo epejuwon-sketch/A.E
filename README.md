@@ -8,11 +8,12 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–24 of 30: the completed core foundation and post-core feature expansion**, including durable
+This repository contains **Prompts 01–25 of 30: the completed core foundation and post-core feature expansion**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
 automation, multimodal attachments, research and investigations, contextual knowledge
-intelligence, the owner account experience, the unified Google ecosystem integration hub, controlled Skillforge capability development, VIGIL security observability, and real multimodal image generation, image versioning and browser voice playback. The interface,
+intelligence, the owner account experience, the unified Google ecosystem integration hub, controlled Skillforge capability development, VIGIL security observability, real multimodal image generation, image versioning, browser voice playback and the Creative Studio
+visual workspace with versioned compositions and verified exports. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -44,6 +45,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Voice input and transcription                                        | Explicit microphone recording, owner-only audio storage and Gemini transcription; editable transcript before send                                           |
 | Browser visual analysis                                              | Screenshot capture, owner-only attachment storage and Gemini observations; no direct file edits                                                             |
 | Image generation and editing                                         | Real provider output through durable jobs; provenance, versions and an owner-only media library                                                             |
+| Creative Studio                                                      | Owner-only projects, brand kits, layered composition editor, immutable versions and server-verified PNG/JPEG exports                                        |
 | Voice output                                                         | Browser/OS SpeechSynthesis only; no server speech model or fabricated audio file                                                                            |
 | CARAVAN                                                              | Admin-gated route and API client; no database access; live CARAVAN check not performed                                                                      |
 | Waterflow                                                            | In-process typed event bus implemented and tested; durable transport is later                                                                               |

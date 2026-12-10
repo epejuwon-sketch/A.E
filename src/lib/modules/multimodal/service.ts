@@ -483,6 +483,7 @@ export function createMultimodalService(options: MultimodalServiceOptions = {}) 
     generateImage,
     editImage,
     listMedia,
+    getAsset: (ownerId: string, attachmentId: string) => repository.getAsset(ownerId, attachmentId),
     renameMedia,
     removeMedia,
     mediaCounts,

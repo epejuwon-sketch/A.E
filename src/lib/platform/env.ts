@@ -169,6 +169,8 @@ const envSchema = z.object({
   A_E_MULTIMODAL_MAX_IMAGE_PARTS: integer(0, 6, 2),
   A_E_MULTIMODAL_RATE_LIMIT: integer(1, 120, 12),
   A_E_MEDIA_PAGE_SIZE: integer(1, 100, 24),
+  A_E_STUDIO_RATE_LIMIT: integer(1, 240, 60),
+  A_E_STUDIO_PAGE_SIZE: integer(1, 100, 24),
   A_E_SERVICE_TTL_MINUTES: integer(5, 1_440, 120),
   A_E_SERVICE_MEMORY_MB: integer(64, 2_048, 512),
   A_E_SERVICE_CPUS: z.preprocess(emptyToUndefined, z.coerce.number().min(0.1).max(4).default(1)),
