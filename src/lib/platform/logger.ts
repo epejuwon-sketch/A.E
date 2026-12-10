@@ -11,6 +11,9 @@ const MAX_DEPTH = 6;
 const MAX_ARRAY = 50;
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted-google-key]'],
+  [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, '[redacted-github-token]'],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, '[redacted-github-token]'],
+  [/\btvly-[A-Za-z0-9_-]{12,}\b/g, '[redacted-tavily-key]'],
   [/\b(?:Bearer|Token)\s+[A-Za-z0-9._~+/=-]{12,}\b/gi, 'Bearer [redacted]'],
 ];
 

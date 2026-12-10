@@ -27,7 +27,8 @@ const RETRYABLE: Record<ProviderFailureCode, boolean> = {
 };
 
 const PUBLIC_MESSAGE: Record<ProviderFailureCode, string> = {
-  unconfigured: 'Gemini is not configured. Add GEMINI_API_KEY to the server environment.',
+  unconfigured:
+    'Gemini is not configured. Add GEMINI_API_KEY to the environment or encrypted vault.',
   authentication_failed: 'Gemini rejected the API key. Check the server credential.',
   rate_limited: 'Gemini rate limit reached. Try again shortly.',
   blocked: 'Gemini blocked this request.',

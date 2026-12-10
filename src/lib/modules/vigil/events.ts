@@ -36,6 +36,9 @@ const SECURITY_TOPIC_PREFIXES = [
   'studio.',
   'video.',
   'game.',
+  'credential.',
+  'provider.',
+  'vault.',
 ];
 
 const EVENT_LABELS: Record<string, string> = {
@@ -141,6 +144,17 @@ const EVENT_LABELS: Record<string, string> = {
   'game.assistant.patched': 'Game assistant applied a validated project patch',
   'game.assistant.failed': 'Game assistant operation failed',
   'game.three.scene.imported': 'Owner imported a 3D Studio scene into a game level',
+  'credential.import.previewed': 'Owner previewed a credential import',
+  'credential.import.completed': 'Owner imported credentials into the encrypted vault',
+  'credential.import.failed': 'Credential import failed',
+  'credential.replaced': 'Owner replaced a stored credential',
+  'credential.revoked': 'Owner revoked a stored credential',
+  'credential.validation.started': 'Provider credential validation started',
+  'credential.validation.completed': 'Provider credential validation succeeded',
+  'credential.validation.failed': 'Provider credential validation failed',
+  'provider.configuration.changed': 'Provider configuration changed',
+  'provider.activated': 'Provider was activated after verification',
+  'provider.deactivated': 'Provider became unavailable or unverified',
 };
 
 function isCategory(value: unknown): value is SecurityEventCategory {
@@ -178,6 +192,8 @@ function sourceModuleFor(eventType: string): string {
   if (eventType.startsWith('video.')) return 'video';
   if (eventType.startsWith('three.')) return 'three';
   if (eventType.startsWith('game.')) return 'game';
+  if (eventType.startsWith('credential.') || eventType.startsWith('vault.')) return 'vault';
+  if (eventType.startsWith('provider.')) return 'vault';
   if (eventType.startsWith('vigil.')) return 'vigil';
   return eventType.split('.')[0] || 'system';
 }
@@ -216,7 +232,13 @@ export function categoryFor(eventType: string): SecurityEventCategory {
   ) {
     return 'workspace';
   }
-  if (eventType.includes('token') || eventType.includes('credential')) return 'credential';
+  if (
+    eventType.includes('token') ||
+    eventType.includes('credential') ||
+    eventType.startsWith('provider.')
+  ) {
+    return 'credential';
+  }
   if (eventType.startsWith('google.') || eventType.includes('oauth')) return 'integration';
   if (eventType.includes('rate_limit')) return 'rate_limit';
   if (eventType.includes('api.security') || eventType.includes('origin')) return 'api_security';
@@ -235,6 +257,9 @@ function severityFor(eventType: string, outcome: SecurityOutcome): SecuritySever
   if (eventType.includes('password') && outcome === 'failure') return 'high';
   if (eventType.includes('token.refresh_failed') || eventType.includes('state_rejected')) {
     return 'medium';
+  }
+  if (eventType.includes('credential') && (outcome === 'failure' || outcome === 'denied')) {
+    return 'high';
   }
   if (eventType.includes('dead_letter')) return 'high';
   if (outcome === 'denied') return 'medium';
@@ -260,6 +285,7 @@ function resourceFor(metadata: Record<string, unknown>): { type: string; id: str
     ['documentId', 'document'],
     ['planId', 'plan'],
     ['providerId', 'provider'],
+    ['variableName', 'credential'],
     ['resourceId', 'resource'],
   ];
   for (const [key, type] of candidates) {
@@ -385,7 +411,11 @@ export function normaliseOutboxEvent(row: OutboxEventSource): SecurityEvent | nu
                   : row.topic.includes('deleted') || row.topic.includes('export.')
                     ? 'administrative'
                     : 'system'
-                : 'system',
+                : row.topic.startsWith('credential.') ||
+                    row.topic.startsWith('provider.') ||
+                    row.topic.startsWith('vault.')
+                  ? 'credential'
+                  : 'system',
     severity: waterflowSeverity(row.topic, outcome),
     sourceModule: row.source || sourceModuleFor(row.topic),
     actor: actorFor(row.payload, 'system'),

@@ -12,11 +12,17 @@ administrative funding surface. The baseline below is implemented in code and co
   those into browser bundles.
 - `getEnvStatus()` and the health endpoint expose capability states and variable names, never values.
 - The structured logger redacts keys matching password, secret, token, API key, authorization,
-  cookie, credential or session, recursively. It also redacts Google API keys and bearer values
-  embedded in free-text error messages.
+  cookie, credential or session, recursively. It also redacts Google, GitHub and Tavily token
+  patterns and bearer values embedded in free-text error messages.
 - No secret is required to build. Production refuses to sign sessions without `SESSION_SECRET`.
 - The Gemini key is read only on the server, fingerprinted (not logged) to detect rotation, and
   never included in provider status, errors or browser payloads.
+- Owner-imported credentials are stored only as AES-256-GCM ciphertext. The vault API returns
+  masked metadata, never plaintext. Imported values are not written to browser storage.
+- Credential replacement requires the exact variable names; revocation requires typing the exact
+  variable name. Both actions record VIGIL security events without values.
+- Provider validation is bounded. A failed or unavailable check is reported honestly and does not
+  activate dependent capabilities.
 - Provider errors are mapped to a fixed public message per code; raw upstream text is retained only
   as a server-side `cause` and never crosses the HTTP or SSE boundary.
 

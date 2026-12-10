@@ -7,8 +7,11 @@ provider as connected unless a live check succeeded in the running process.
 
 - **Purpose:** text reasoning, planning, research synthesis, multimodal image/document/audio input,
   image understanding and optional embeddings.
-- **Configuration:** `GEMINI_API_KEY`, `GEMINI_MODEL`, optional timeout/context/concurrency values.
-- **Verification:** Settings → Intelligence → Verify connection. A bounded live request is made.
+- **Configuration:** `GEMINI_API_KEY` or the encrypted credential vault, `GEMINI_MODEL`, optional
+  timeout/context/concurrency values. Environment values win over vault values.
+- **Verification:** Settings → Intelligence → Verify connection, or Settings → Integrations →
+  Credential vault → Validate provider. A bounded live request is made. The credential vault is the
+  supported path for importing the key without editing `.env`.
 - **Unconfigured:** chat and planning are blocked; no reply or plan is fabricated.
 - **Configured but unverified:** status is `configured_unverified`; chat is disabled until verify.
 - **Connected:** only after a successful verification round-trip.
@@ -56,3 +59,17 @@ provider as connected unless a live check succeeded in the running process.
 - **Transport:** HTTP bearer-token API only. No database driver or direct database access exists.
 - **Current state:** connector is configuration-only; a live CARAVAN check is not part of the core
   baseline. Do not claim connected without evidence.
+
+## Credential vault activation
+
+The credential centre at `/settings/integrations/credentials` imports provider credentials into an
+AES-256-GCM vault. It covers Gemini, Google OAuth, Tavily, Google Maps, GitHub OAuth App
+verification, Cloudflare token verification and CARAVAN API configuration.
+
+A saved credential is reported as `CONFIGURED`, not `CONNECTED` or `VERIFIED`. Only a bounded live
+validation can produce `VERIFIED`. Credential-only providers (GitHub and Cloudflare) never claim a
+capability they do not have. CARAVAN has no live validation endpoint in this prompt and therefore
+remains `CONFIGURED`.
+
+See `docs/credentials.md` for the storage model, API, import rules, confirmation requirements and
+production warnings.

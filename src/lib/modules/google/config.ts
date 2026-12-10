@@ -1,4 +1,6 @@
 import { getDatabase } from '@/lib/db';
+import { OWNER_ID } from '@/lib/modules/account';
+import { resolveCredentialSync } from '@/lib/modules/vault/resolver';
 import { decryptSecret, encryptSecret } from '@/lib/modules/google-drive/crypto';
 import { ConfigurationError, ValidationError } from '@/lib/platform/errors';
 
@@ -12,7 +14,7 @@ export interface GoogleOAuthCredentials {
   clientId: string;
   clientSecret: string;
   redirectUri: string;
-  source: 'database' | 'environment';
+  source: 'database' | 'environment' | 'vault';
   status: GoogleOAuthConfigStatus;
   verifiedAt: string | null;
   lastErrorCode: string | null;
@@ -135,13 +137,31 @@ export async function loadGoogleOAuthCredentials(
 
   const clientId = env.GOOGLE_OAUTH_CLIENT_ID?.trim() || null;
   const clientSecret = env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || null;
-  if (!clientId || !clientSecret || !encryptionKey) return null;
+  if (clientId && clientSecret && encryptionKey) {
+    return {
+      clientId,
+      clientSecret,
+      redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI?.trim() || defaultRedirectUri(env),
+      source: 'environment',
+      status: 'configured_unverified',
+      verifiedAt: null,
+      lastErrorCode: null,
+      configId: null,
+    };
+  }
+
+  const vaultClientId = resolveCredentialSync(OWNER_ID, 'GOOGLE_OAUTH_CLIENT_ID')?.value ?? null;
+  const vaultClientSecret =
+    resolveCredentialSync(OWNER_ID, 'GOOGLE_OAUTH_CLIENT_SECRET')?.value ?? null;
+  if (!vaultClientId || !vaultClientSecret || !encryptionKey) return null;
 
   return {
-    clientId,
-    clientSecret,
-    redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI?.trim() || defaultRedirectUri(env),
-    source: 'environment',
+    clientId: vaultClientId,
+    clientSecret: vaultClientSecret,
+    redirectUri:
+      resolveCredentialSync(OWNER_ID, 'GOOGLE_OAUTH_REDIRECT_URI')?.value ??
+      defaultRedirectUri(env),
+    source: 'vault',
     status: 'configured_unverified',
     verifiedAt: null,
     lastErrorCode: null,
@@ -186,19 +206,42 @@ export async function getGoogleOAuthConfigView(
 
   const clientId = env.GOOGLE_OAUTH_CLIENT_ID?.trim() || null;
   const clientSecret = env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || null;
-  const missing = missingFor(clientId, clientSecret, encryptionKey);
+  if (clientId || clientSecret) {
+    const missing = missingFor(clientId, clientSecret, encryptionKey);
+    return {
+      configured: missing.length === 0,
+      source: missing.length === 0 ? 'environment' : 'unconfigured',
+      clientId,
+      clientIdMasked: clientId ? maskClientId(clientId) : null,
+      clientSecretConfigured: Boolean(clientSecret),
+      clientSecretMasked: clientSecret ? '••••••••••••' : null,
+      redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI?.trim() || defaultRedirectUri(env),
+      status: missing.length === 0 ? 'configured_unverified' : 'unconfigured',
+      verifiedAt: null,
+      lastErrorCode: null,
+      missing,
+      tokenEncryptionConfigured: Boolean(encryptionKey),
+    };
+  }
+
+  const vaultClientId = resolveCredentialSync(OWNER_ID, 'GOOGLE_OAUTH_CLIENT_ID')?.value ?? null;
+  const vaultClientSecret =
+    resolveCredentialSync(OWNER_ID, 'GOOGLE_OAUTH_CLIENT_SECRET')?.value ?? null;
+  const vaultMissing = missingFor(vaultClientId, vaultClientSecret, encryptionKey);
   return {
-    configured: missing.length === 0,
-    source: missing.length === 0 ? 'environment' : 'unconfigured',
-    clientId,
-    clientIdMasked: clientId ? maskClientId(clientId) : null,
-    clientSecretConfigured: Boolean(clientSecret),
-    clientSecretMasked: clientSecret ? '••••••••••••' : null,
-    redirectUri: env.GOOGLE_OAUTH_REDIRECT_URI?.trim() || defaultRedirectUri(env),
-    status: missing.length === 0 ? 'configured_unverified' : 'unconfigured',
+    configured: vaultMissing.length === 0,
+    source: vaultMissing.length === 0 ? 'vault' : 'unconfigured',
+    clientId: vaultClientId,
+    clientIdMasked: vaultClientId ? maskClientId(vaultClientId) : null,
+    clientSecretConfigured: Boolean(vaultClientSecret),
+    clientSecretMasked: vaultClientSecret ? '••••••••••••' : null,
+    redirectUri:
+      resolveCredentialSync(OWNER_ID, 'GOOGLE_OAUTH_REDIRECT_URI')?.value ??
+      defaultRedirectUri(env),
+    status: vaultMissing.length === 0 ? 'configured_unverified' : 'unconfigured',
     verifiedAt: null,
     lastErrorCode: null,
-    missing,
+    missing: vaultMissing,
     tokenEncryptionConfigured: Boolean(encryptionKey),
   };
 }

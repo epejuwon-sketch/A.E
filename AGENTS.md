@@ -281,3 +281,15 @@ npm run check:env
   generation is disabled until the shared provider is verified; there is no fallback. The mobile
   viewport uses a panel-based hierarchy rather than a permanent left rail. See
   `docs/three-studio.md`.
+
+- Credential vault (Prompt 30) lives in `src/lib/modules/vault`, with owner-only routes under
+  `/api/vault` and the manager at `/settings/integrations/credentials`. Imports accept only `.env`
+  and `.txt` assignments, preview first, never execute shell/template constructs, and store selected
+  values as AES-256-GCM ciphertext using `A_E_TOKEN_ENCRYPTION_KEY`. Plaintext never returns from the
+  list API or appears in Waterflow/VIGIL event details. Resolution order is environment first, then
+  the active `A_E_DEPLOYMENT_SCOPE` vault scope. A stored value reports `CONFIGURED`, never
+  `VERIFIED`; only a bounded live validation can activate a provider. Replacement needs the exact
+  variable names and revocation needs the exact typed name. GitHub and Cloudflare are credential-only
+  and activate no capability. CARAVAN remains configuration-only. Reuse the existing identity,
+  approval, job and VIGIL boundaries; do not create parallel AEGIS/ARGON services. See
+  `docs/credentials.md`.

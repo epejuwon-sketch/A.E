@@ -1,3 +1,5 @@
+import { OWNER_ID } from '@/lib/modules/account';
+import { resolveCredentialSync } from '@/lib/modules/vault/resolver';
 import { getServerEnv } from '@/lib/platform/env';
 import { logger } from '@/lib/platform/logger';
 
@@ -65,7 +67,11 @@ function validResult(value: TavilyResult): SearchResultItem | null {
 export function createTavilySearchProvider(options: TavilyProviderOptions = {}): SearchProvider {
   const now = options.now ?? (() => new Date());
   const env = getServerEnv();
-  const apiKey = options.apiKey ?? env.TAVILY_API_KEY ?? null;
+  const apiKey =
+    options.apiKey ??
+    env.TAVILY_API_KEY ??
+    resolveCredentialSync(OWNER_ID, 'TAVILY_API_KEY')?.value ??
+    null;
   const baseUrl = options.baseUrl ?? 'https://api.tavily.com/search';
   const fetcher = options.fetcher ?? fetch;
   let verified = false;

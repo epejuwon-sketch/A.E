@@ -45,6 +45,7 @@ import { readCaravanLinkStatus } from '@/lib/modules/caravan';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { getMultimodalService, type MultimodalStatus } from '@/lib/modules/multimodal';
 import { getEnvStatus } from '@/lib/platform/env';
+import { getVaultService, type ProviderHealth, type VaultStatus } from '@/lib/modules/vault';
 import { APP_VERSION } from '@/lib/version';
 
 export const metadata: Metadata = { title: 'Settings' };
@@ -129,6 +130,8 @@ export default async function SettingsPage() {
     displayNamePrefill: null,
   };
   let googleConfigured = false;
+  let vaultStatus: VaultStatus | null = null;
+  let credentialProviders: ProviderHealth[] = [];
   let workspaceContext: ReturnType<typeof workspaceCapabilityContext> | undefined;
   let personalContext: ReturnType<typeof personalCapabilityContext> | undefined;
   let cloudContext: ReturnType<typeof googleCloudCapabilityContext> | undefined;
@@ -199,6 +202,16 @@ export default async function SettingsPage() {
   }
 
   if (auth.session?.subject === OWNER_ID) {
+    try {
+      const vault = getVaultService();
+      [vaultStatus, credentialProviders] = await Promise.all([
+        vault.status(auth.session.subject),
+        vault.providerHealth(auth.session.subject),
+      ]);
+    } catch {
+      vaultStatus = null;
+      credentialProviders = [];
+    }
     try {
       const ownerService = getOwnerService();
       await ownerService.ensureProfile();
@@ -284,6 +297,16 @@ export default async function SettingsPage() {
         }
       : undefined,
     browser: { runtimeReady: browserRuntimeReady },
+    ...(vaultStatus
+      ? {
+          credentials: {
+            storageReady: vaultStatus.storageReady,
+            encryptionConfigured: vaultStatus.encryptionConfigured,
+            configuredProviders: vaultStatus.providersConfigured,
+            verifiedProviders: vaultStatus.providersVerified,
+          },
+        }
+      : {}),
     jobs: {
       storageReady: jobs.storage.state === 'ready',
       workerState:
@@ -324,6 +347,69 @@ export default async function SettingsPage() {
             initialActivity={ownerActivity}
             bootstrap={ownerBootstrap}
           />
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-credentials">
+          <h2 className="ae-section__title" id="settings-credentials">
+            Credential vault
+          </h2>
+          <div className="ae-card ae-card--flush">
+            <div className="ae-rows">
+              <Row label="Encrypted storage">
+                <span className="ae-inline">
+                  <StatusPill
+                    tone={
+                      vaultStatus?.encryptionConfigured
+                        ? 'positive'
+                        : vaultStatus
+                          ? 'warning'
+                          : 'neutral'
+                    }
+                  >
+                    {vaultStatus?.encryptionConfigured
+                      ? 'available'
+                      : vaultStatus
+                        ? 'encryption key missing'
+                        : 'unavailable'}
+                  </StatusPill>
+                  <Link
+                    href="/settings/integrations/credentials"
+                    className="ae-button ae-button--sm ae-button--quiet"
+                  >
+                    Open credential centre
+                  </Link>
+                </span>
+              </Row>
+              <Row label="Stored credentials">
+                {vaultStatus
+                  ? `${vaultStatus.activeCredentials} active · ${vaultStatus.revokedCredentials} revoked`
+                  : 'unavailable'}
+              </Row>
+              <Row label="Providers">
+                {vaultStatus
+                  ? `${vaultStatus.providersConfigured} configured · ${vaultStatus.providersVerified} verified`
+                  : 'unavailable'}
+              </Row>
+              <Row label="Honest state">
+                <span className="ae-fineprint">
+                  A saved credential is not a verified provider. Only a bounded live check moves a
+                  provider to VERIFIED.
+                </span>
+              </Row>
+            </div>
+          </div>
+          {credentialProviders.some((entry) => entry.state === 'AUTH_FAILED') ? (
+            <p
+              className="ae-fineprint ae-fineprint--danger"
+              style={{ marginTop: 'var(--ae-space-3)' }}
+            >
+              {credentialProviders
+                .filter((entry) => entry.state === 'AUTH_FAILED')
+                .map((entry) => entry.name)
+                .join(', ')}{' '}
+              rejected the stored credentials.
+            </p>
+          ) : null}
         </section>
 
         <section className="ae-section" aria-labelledby="settings-intelligence">
@@ -709,7 +795,7 @@ export default async function SettingsPage() {
               </Row>
               <Row label="Session signing">{env.capabilities.sessionSigning}</Row>
               <Row label="Conversation database">{env.capabilities.conversationDatabase}</Row>
-              <Row label="Intelligence configuration">{env.capabilities.intelligenceProvider}</Row>
+              <Row label="Intelligence provider">{provider.state.replaceAll('_', ' ')}</Row>
               <Row label="CARAVAN link">{caravan.state.replaceAll('_', ' ')}</Row>
             </div>
           </div>

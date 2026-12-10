@@ -35,7 +35,7 @@ export interface GoogleServiceDefinition {
 
 export interface GoogleOAuthConfigView {
   configured: boolean;
-  source: 'database' | 'environment' | 'unconfigured';
+  source: 'database' | 'environment' | 'vault' | 'unconfigured';
   clientId: string | null;
   clientIdMasked: string | null;
   clientSecretConfigured: boolean;

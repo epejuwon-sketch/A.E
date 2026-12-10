@@ -2810,6 +2810,99 @@ export const MIGRATIONS: readonly Migration[] = [
         ON game_builds (owner_id, status, created_at ASC);
     `,
   },
+  {
+    version: 26,
+    name: 'vault_credentials_provider_validation_and_provenance',
+    sql: `
+      CREATE TABLE vault_import_batches (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('manual', 'env_file', 'txt_file', 'paste')),
+        file_name TEXT,
+        scope TEXT NOT NULL CHECK (scope IN ('development', 'staging', 'production')),
+        imported_count INTEGER NOT NULL DEFAULT 0 CHECK (imported_count >= 0),
+        replaced_count INTEGER NOT NULL DEFAULT 0 CHECK (replaced_count >= 0),
+        skipped_count INTEGER NOT NULL DEFAULT 0 CHECK (skipped_count >= 0),
+        rejected_count INTEGER NOT NULL DEFAULT 0 CHECK (rejected_count >= 0),
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX vault_import_batches_owner_idx
+        ON vault_import_batches (owner_id, created_at DESC);
+
+      CREATE TABLE vault_credentials (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        variable_name TEXT NOT NULL,
+        scope TEXT NOT NULL CHECK (scope IN ('development', 'staging', 'production')),
+        ciphertext TEXT NOT NULL,
+        key_fingerprint TEXT NOT NULL,
+        value_fingerprint TEXT NOT NULL,
+        masked_hint TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('manual', 'env_file', 'txt_file', 'paste')),
+        batch_id TEXT REFERENCES vault_import_batches (id) ON DELETE SET NULL,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked', 'replaced')),
+        revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_rotated_at TEXT,
+        revoked_at TEXT
+      );
+
+      CREATE UNIQUE INDEX vault_credentials_active_unique
+        ON vault_credentials (owner_id, variable_name, scope)
+        WHERE status = 'active';
+      CREATE INDEX vault_credentials_owner_provider_idx
+        ON vault_credentials (owner_id, provider_id, updated_at DESC);
+      CREATE INDEX vault_credentials_owner_status_idx
+        ON vault_credentials (owner_id, status, updated_at DESC);
+
+      CREATE TABLE vault_credential_events (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        credential_id TEXT REFERENCES vault_credentials (id) ON DELETE SET NULL,
+        batch_id TEXT REFERENCES vault_import_batches (id) ON DELETE SET NULL,
+        provider_id TEXT,
+        variable_name TEXT NOT NULL,
+        operation TEXT NOT NULL CHECK (operation IN (
+          'preview', 'import', 'replace', 'revoke', 'validate', 'reject'
+        )),
+        outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failure', 'denied', 'info')),
+        actor TEXT NOT NULL,
+        request_id TEXT,
+        detail_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX vault_credential_events_owner_idx
+        ON vault_credential_events (owner_id, created_at DESC);
+      CREATE INDEX vault_credential_events_provider_idx
+        ON vault_credential_events (owner_id, provider_id, created_at DESC);
+
+      CREATE TABLE vault_provider_validations (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN (
+          'NOT_CONFIGURED', 'CONFIGURED', 'VALIDATING', 'AUTH_FAILED',
+          'PROVIDER_UNAVAILABLE', 'VERIFIED', 'DEGRADED'
+        )),
+        verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1)),
+        detail TEXT NOT NULL,
+        error_code TEXT,
+        latency_ms INTEGER CHECK (latency_ms IS NULL OR latency_ms >= 0),
+        credential_fingerprint TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        last_success_at TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        UNIQUE (owner_id, provider_id)
+      );
+
+      CREATE INDEX vault_provider_validations_owner_idx
+        ON vault_provider_validations (owner_id, checked_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

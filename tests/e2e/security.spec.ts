@@ -112,6 +112,27 @@ test('Video Studio APIs require an owner session', async ({ request, baseURL }) 
   expect(removed.status()).toBe(401);
 });
 
+test('Credential vault APIs require an owner session', async ({ request, baseURL }) => {
+  const list = await request.get('/api/vault/credentials');
+  expect(list.status()).toBe(401);
+  const environment = await request.get('/api/vault/environment');
+  expect(environment.status()).toBe(401);
+  const preview = await request.post('/api/vault/credentials/preview', {
+    data: { content: 'GEMINI_API_KEY=AIza-unauthorised-1234567890' },
+    headers: { origin: baseURL ?? 'http://127.0.0.1:3000' },
+  });
+  expect(preview.status()).toBe(401);
+  const validate = await request.post('/api/vault/providers/gemini/validate', {
+    headers: { origin: baseURL ?? 'http://127.0.0.1:3000' },
+  });
+  expect(validate.status()).toBe(401);
+  const crossOrigin = await request.post('/api/vault/credentials/preview', {
+    data: { content: 'GEMINI_API_KEY=AIza-unauthorised-1234567890' },
+    headers: { origin: 'https://evil.example' },
+  });
+  expect(crossOrigin.status()).toBe(403);
+});
+
 test('the manifest and icons are served', async ({ request }) => {
   const manifest = await request.get('/manifest.webmanifest');
   expect(manifest.status()).toBe(200);

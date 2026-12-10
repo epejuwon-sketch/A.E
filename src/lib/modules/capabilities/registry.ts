@@ -90,6 +90,12 @@ export interface CapabilityContext {
     providerUsable: boolean;
     bundleReady: boolean;
   };
+  credentials?: {
+    storageReady: boolean;
+    encryptionConfigured: boolean;
+    configuredProviders: number;
+    verifiedProviders: number;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -203,6 +209,16 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     : context.game.providerUsable
       ? 'operational'
       : 'configured_unverified';
+  const credentialsReady =
+    context.credentials?.storageReady === true &&
+    context.credentials?.encryptionConfigured === true;
+  const credentialsStatus: CapabilityStatus = credentialsReady ? 'operational' : 'unavailable';
+  const credentialProviderStatus: CapabilityStatus =
+    (context.credentials?.verifiedProviders ?? 0) > 0
+      ? 'operational'
+      : (context.credentials?.configuredProviders ?? 0) > 0
+        ? 'configured_unverified'
+        : 'unavailable';
   const gameBuildStatus: CapabilityStatus =
     context.game?.storageReady && context.game.bundleReady ? 'operational' : 'unavailable';
   const threeAssistantStatus: CapabilityStatus = !context.three?.storageReady
@@ -3136,6 +3152,48 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       executionSupport: 'internal',
       approvalPolicy: 'none',
       verification: 'unit',
+    },
+    {
+      id: 'credentials.import',
+      name: 'Encrypted credential import',
+      description:
+        'Parses .env or .txt assignments, previews every variable without revealing values, and stores selected credentials with AES-256-GCM encryption.',
+      status: credentialsStatus,
+      runnable: credentialsStatus === 'operational',
+      provider: 'internal',
+      requirements: [
+        'A_E_TOKEN_ENCRYPTION_KEY',
+        'Owner session',
+        'Explicit replacement confirmation',
+      ],
+      evidence: ['tests/unit/vault-service.test.ts', 'tests/e2e/credentials.spec.ts'],
+      permission: 'admin',
+      module: 'vault',
+      inputSchema: '.env or .txt KEY=value content with an explicit selection',
+      outputSchema: 'Encrypted credential records, provenance batch and audit events',
+      risk: 'high',
+      executionSupport: 'internal',
+      approvalPolicy: 'task',
+      verification: 'e2e',
+    },
+    {
+      id: 'credentials.provider_health',
+      name: 'Provider credential health',
+      description:
+        'Reports configured, validated and verified provider states from real credential resolution and bounded live checks.',
+      status: credentialProviderStatus,
+      runnable: credentialsReady,
+      provider: 'internal',
+      requirements: ['Configured provider credentials', 'A live validation for VERIFIED state'],
+      evidence: ['tests/unit/vault-service.test.ts', 'tests/e2e/credentials.spec.ts'],
+      permission: 'admin',
+      module: 'vault',
+      inputSchema: 'Provider id',
+      outputSchema: 'Honest provider state, missing credentials, validation time and capabilities',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'e2e',
     },
     {
       id: 'three.assistant',

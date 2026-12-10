@@ -52,7 +52,9 @@ const driveMaintenanceSchema = z.object({
 
 const integrationHealthSchema = z.object({
   services: z
-    .array(z.enum(['gemini', 'drive', 'google', 'research', 'development', 'browser']))
+    .array(
+      z.enum(['gemini', 'drive', 'google', 'research', 'development', 'browser', 'credentials']),
+    )
     .max(10)
     .optional(),
 });
@@ -639,6 +641,26 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
     notifyOnComplete: true,
     capabilityIds: ['google.workspace.verify'],
     payloadSchema: workspaceVerifySchema,
+  }),
+  definition({
+    id: 'credential.provider_validate',
+    name: 'Provider credential validation',
+    description:
+      'Runs a bounded live validation for one configured credential provider and records the honest result.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['credentials.validate'],
+    defaultTimeoutMs: 60_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: true,
+    capabilityIds: ['credentials.provider_health'],
+    payloadSchema: z
+      .object({
+        providerId: z.string().trim().min(1).max(80),
+      })
+      .strict(),
   }),
   definition({
     id: 'game.build',

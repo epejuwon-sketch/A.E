@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import { GoogleGenAI, RawReferenceImage } from '@google/genai';
 
+import { OWNER_ID } from '@/lib/modules/account';
+import { resolveCredentialSync } from '@/lib/modules/vault/resolver';
 import { getServerEnv } from '@/lib/platform/env';
 import { logger } from '@/lib/platform/logger';
 import { createEnvelope, WATERFLOW_TOPICS } from '@/lib/modules/waterflow/events';
@@ -67,17 +69,32 @@ interface RuntimeState {
 
 function readConfig(): GeminiConfig {
   const env = getServerEnv();
+  const vault = (name: string): string | null => {
+    const resolved = resolveCredentialSync(OWNER_ID, name);
+    return resolved?.source === 'vault' ? resolved.value : null;
+  };
   return {
-    apiKey: env.GEMINI_API_KEY ?? null,
-    model: env.GEMINI_MODEL,
+    apiKey: env.GEMINI_API_KEY ?? vault('GEMINI_API_KEY'),
+    model: process.env.GEMINI_MODEL?.trim() || vault('GEMINI_MODEL') || env.GEMINI_MODEL,
     baseUrl: env.GEMINI_API_BASE_URL ?? null,
     timeoutMs: env.GEMINI_TIMEOUT_MS,
     verifyTimeoutMs: env.GEMINI_VERIFY_TIMEOUT_MS,
-    imageModel: env.GEMINI_IMAGE_MODEL,
-    imageEditModel: env.GEMINI_IMAGE_EDIT_MODEL ?? null,
+    imageModel:
+      process.env.GEMINI_IMAGE_MODEL?.trim() ||
+      vault('GEMINI_IMAGE_MODEL') ||
+      env.GEMINI_IMAGE_MODEL,
+    imageEditModel:
+      process.env.GEMINI_IMAGE_EDIT_MODEL?.trim() ||
+      vault('GEMINI_IMAGE_EDIT_MODEL') ||
+      env.GEMINI_IMAGE_EDIT_MODEL ||
+      null,
     imageTimeoutMs: env.GEMINI_IMAGE_TIMEOUT_MS,
     imageMaxOutputs: env.GEMINI_IMAGE_MAX_OUTPUTS,
-    ttsModel: env.GEMINI_TTS_MODEL ?? null,
+    ttsModel:
+      process.env.GEMINI_TTS_MODEL?.trim() ||
+      vault('GEMINI_TTS_MODEL') ||
+      env.GEMINI_TTS_MODEL ||
+      null,
     ttsTimeoutMs: env.GEMINI_TTS_TIMEOUT_MS,
     ttsMaxChars: env.GEMINI_TTS_MAX_CHARS,
     maxOutputTokens: env.GEMINI_MAX_OUTPUT_TOKENS,
@@ -264,7 +281,7 @@ function buildModalities(
 function statusDetail(state: ProviderConnectionState, model: string): string {
   switch (state) {
     case 'unconfigured':
-      return 'GEMINI_API_KEY is not set. Add it to the server environment to configure Gemini.';
+      return 'GEMINI_API_KEY is not set in the environment or encrypted vault. Add it to configure Gemini.';
     case 'configured_unverified':
       return `A key is present for ${model}, but the connection has not been verified. Use Verify connection in Settings.`;
     case 'connecting':

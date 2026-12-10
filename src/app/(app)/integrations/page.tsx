@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { GoogleCloudPanel } from '@/components/integrations/GoogleCloudPanel';
 import { GoogleDigitalPanel } from '@/components/integrations/GoogleDigitalPanel';
@@ -190,6 +191,26 @@ export default async function IntegrationsPage({
           Everything A E can reach, with the honest state of each connection. Capabilities appear
           here as they are built, not before.
         </PageHeader>
+
+        {auth.session?.subject === OWNER_ID ? (
+          <div className="ae-card ae-vault__back">
+            <div>
+              <h2 className="ae-card__title">Provider credentials</h2>
+              <p className="ae-card__body">
+                Import API keys and OAuth client credentials into the encrypted vault. A saved key
+                is not a verified connection; each provider must pass its own live check.
+              </p>
+            </div>
+            <div className="ae-card__footer">
+              <Link
+                href="/settings/integrations/credentials"
+                className="ae-button ae-button--sm ae-button--primary"
+              >
+                Open credential vault
+              </Link>
+            </div>
+          </div>
+        ) : null}
 
         {workspaceStatus ? (
           <GoogleWorkspacePanel initialStatus={workspaceStatus} initialJobs={workspaceJobs} />

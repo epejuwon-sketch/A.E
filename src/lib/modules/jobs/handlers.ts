@@ -18,6 +18,7 @@ import { analyseAttachment } from '@/lib/modules/attachments';
 import { getGameService } from '@/lib/modules/game';
 import { getVideoService } from '@/lib/modules/video';
 import { getVigilService } from '@/lib/modules/vigil';
+import { getVaultService } from '@/lib/modules/vault';
 import { getOutboxRepository, type OutboxRepository } from '@/lib/modules/waterflow';
 import { logger } from '@/lib/platform/logger';
 
@@ -52,6 +53,7 @@ export interface JobHandlerDependencies {
   browser?: ReturnType<typeof getBrowserService>;
   planning?: ReturnType<typeof getPlanningService>;
   vigil?: ReturnType<typeof getVigilService>;
+  vault?: ReturnType<typeof getVaultService>;
   multimodal?: ReturnType<typeof getMultimodalService>;
   video?: ReturnType<typeof getVideoService>;
   game?: ReturnType<typeof getGameService>;
@@ -1144,6 +1146,23 @@ export function createJobHandlers(
             lines.push('Browser: status unavailable.');
           }
         }
+        if (requested.includes('credentials')) {
+          try {
+            const health = await (deps.vault ?? getVaultService()).providerHealth(ownerId);
+            const configured = health.filter((entry) => entry.configured);
+            lines.push(
+              `Credential providers: ${configured.length}/${health.length} configured, ${health.filter((entry) => entry.verified).length} verified.`,
+            );
+            for (const entry of configured) {
+              lines.push(`${entry.name}: ${entry.state}. ${entry.detail}`);
+              if (entry.state === 'AUTH_FAILED' || entry.state === 'PROVIDER_UNAVAILABLE') {
+                issues.push(`${entry.name} needs credential attention.`);
+              }
+            }
+          } catch {
+            lines.push('Credential providers: status unavailable.');
+          }
+        }
         if (issues.length)
           await notify(deps, {
             ownerId,
@@ -1626,6 +1645,30 @@ export function createJobHandlers(
             false,
           );
         }
+      },
+    },
+    {
+      jobType: 'credential.provider_validate',
+      async execute({ ownerId, job }) {
+        const providerId = stringValue(record(job.payload).providerId);
+        if (!providerId) {
+          throw new JobExecutionError('invalid_payload', 'A provider id is required.', false);
+        }
+        const provider = await (deps.vault ?? getVaultService()).validateProvider(
+          ownerId,
+          providerId,
+        );
+        return {
+          status: 'completed',
+          summary: `${provider.name}: ${provider.state}. ${provider.detail}`,
+          output: {
+            providerId: provider.providerId,
+            state: provider.state,
+            verified: provider.verified,
+            configured: provider.configured,
+          },
+          externalState: provider.verified ? 'confirmed' : 'not_attempted',
+        };
       },
     },
     {

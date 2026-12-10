@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 
 import { GoogleGenAI } from '@google/genai';
 
+import { OWNER_ID } from '@/lib/modules/account';
+import { resolveCredentialSync } from '@/lib/modules/vault/resolver';
 import { getServerEnv } from '@/lib/platform/env';
 
 import type { KnowledgeEmbeddingProvider, KnowledgeEmbeddingState } from './types';
@@ -64,7 +66,9 @@ export function createGeminiEmbeddingProvider(
   };
 
   function currentKey(): string | null {
-    return options.apiKey === undefined ? (env.GEMINI_API_KEY ?? null) : options.apiKey;
+    return options.apiKey === undefined
+      ? (env.GEMINI_API_KEY ?? resolveCredentialSync(OWNER_ID, 'GEMINI_API_KEY')?.value ?? null)
+      : options.apiKey;
   }
 
   function sync(): Runtime {

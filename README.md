@@ -177,6 +177,7 @@ Security posture: [`docs/security.md`](docs/security.md).
 Configuration: [`docs/environment.md`](docs/environment.md).
 Operations, owner setup, backup/restore, runbook and troubleshooting: [`docs/operations.md`](docs/operations.md).
 Provider setup and honest integration states: [`docs/providers.md`](docs/providers.md).
+Encrypted credential import, provider activation and environment precedence: [`docs/credentials.md`](docs/credentials.md).
 Responsive behaviour and tested viewports: [`docs/responsive.md`](docs/responsive.md).
 
 ## Configuration

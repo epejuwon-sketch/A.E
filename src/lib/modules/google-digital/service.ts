@@ -334,7 +334,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
   const transport =
     options.transport ?? createFetchDigitalTransport({ fetcher, timeoutMs: 25_000 });
   const adsCredentials = adsCredentialsFromEnv(env);
-  const mapsCredentials = mapsCredentialsFromEnv(env);
+  const mapsCredentials = () => mapsCredentialsFromEnv(env);
 
   const youtubeData: YouTubeDataAdapter = createYouTubeDataAdapter(transport);
   const youtubeAnalytics: YouTubeAnalyticsAdapter = createYouTubeAnalyticsAdapter(transport);
@@ -515,7 +515,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
         verification
           ? { verifiedAt: verification.verifiedAt, status: verification.status }
           : undefined,
-        { ads: adsCredentials, maps: mapsCredentials },
+        { ads: adsCredentials, maps: mapsCredentials() },
       );
       return { definition, ...view };
     });
@@ -535,7 +535,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
         : null;
       const state: DigitalConnectionState =
         provider.id === 'maps'
-          ? mapsCredentials.apiKey
+          ? mapsCredentials().apiKey
             ? providerVerification?.verifiedAt
               ? 'connected'
               : 'connected_unverified'
@@ -554,7 +554,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
       const operations = operationsForProvider(provider.id);
       const providerLimitations = [
         ...provider.limitations,
-        ...(provider.id === 'maps' ? [mapsCredentials.detail] : []),
+        ...(provider.id === 'maps' ? [mapsCredentials().detail] : []),
         ...(provider.id === 'ads' ? [adsCredentials.detail] : []),
       ];
       return {
@@ -573,7 +573,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
               ? 'Credentials are present. Run verification before relying on provider data.'
               : state === 'not_configured'
                 ? provider.id === 'maps'
-                  ? mapsCredentials.detail
+                  ? mapsCredentials().detail
                   : adsCredentials.detail
                 : state === 'permission_insufficient'
                   ? 'Google did not grant all required scopes.'
@@ -627,7 +627,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
         adsDeveloperToken: adsCredentialStatus(adsCredentials),
         adsApiVersion: adsCredentials.apiVersion,
         adsLoginCustomerId: adsCredentials.loginCustomerId,
-        mapsApiKey: mapsCredentialStatus(mapsCredentials),
+        mapsApiKey: mapsCredentialStatus(mapsCredentials()),
       },
       providers,
       readyOperations,
@@ -704,7 +704,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
     const checked: string[] = [];
     try {
       if (provider === 'maps') {
-        const key = requireMapsKey(mapsCredentials);
+        const key = requireMapsKey(mapsCredentials());
         await mapsAdapter.searchText(key, { query: 'Google Sydney', maxResultCount: 1 });
         checked.push('google-maps');
       } else if (provider === 'ads') {
@@ -1170,7 +1170,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
       radiusMeters?: number;
     },
   ) {
-    const key = requireMapsKey(mapsCredentials);
+    const key = requireMapsKey(mapsCredentials());
     const query = typeof input.query === 'string' ? input.query.trim() : '';
     if (query.length < 2 || query.length > 200) {
       throw new ValidationError('query must be between 2 and 200 characters.');
@@ -1200,7 +1200,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
   }
 
   async function mapsDetails(ownerId: string, input: { placeId: string; languageCode?: string }) {
-    const key = requireMapsKey(mapsCredentials);
+    const key = requireMapsKey(mapsCredentials());
     const result = await mapsAdapter.details(key, {
       placeId: placeId(input.placeId),
       ...(input.languageCode ? { languageCode: input.languageCode.slice(0, 10) } : {}),
@@ -1210,7 +1210,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
   }
 
   async function mapsGeocode(ownerId: string, address: string) {
-    const key = requireMapsKey(mapsCredentials);
+    const key = requireMapsKey(mapsCredentials());
     const value = typeof address === 'string' ? address.trim() : '';
     if (value.length < 3 || value.length > 300) {
       throw new ValidationError('address must be between 3 and 300 characters.');
@@ -1235,7 +1235,7 @@ export function createGoogleDigitalService(options: DigitalServiceOptions = {}):
       alternatives?: boolean;
     },
   ) {
-    const key = requireMapsKey(mapsCredentials);
+    const key = requireMapsKey(mapsCredentials());
     const origin = {
       latitude: coordinate(input.origin?.latitude, 'origin.latitude', -90, 90),
       longitude: coordinate(input.origin?.longitude, 'origin.longitude', -180, 180),

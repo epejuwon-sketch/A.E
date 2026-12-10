@@ -197,6 +197,12 @@ const envSchema = z.object({
   A_E_SERVICE_CPUS: z.preprocess(emptyToUndefined, z.coerce.number().min(0.1).max(4).default(1)),
   A_E_SERVICE_PIDS_LIMIT: integer(16, 512, 128),
   A_E_TOKEN_ENCRYPTION_KEY: optionalString(32),
+  A_E_DEPLOYMENT_SCOPE: z.preprocess(
+    emptyToUndefined,
+    z.enum(['development', 'staging', 'production']).optional(),
+  ),
+  A_E_CREDENTIAL_IMPORT_MAX_BYTES: integer(1_024, 1_048_576, 262_144),
+  A_E_CREDENTIAL_RATE_LIMIT: integer(1, 240, 30),
   GOOGLE_OAUTH_CLIENT_ID: optionalString(8),
   GOOGLE_OAUTH_CLIENT_SECRET: optionalString(8),
   GOOGLE_OAUTH_REDIRECT_URI: z.preprocess(emptyToUndefined, z.url().optional()),

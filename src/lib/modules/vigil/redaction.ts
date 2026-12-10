@@ -1,7 +1,7 @@
 const SENSITIVE_KEY =
   /(pass(word|phrase)?|secret|token|api[-_]?key|authorization|cookie|credential|private[-_]?key|session[-_]?id|client[-_]?secret)/i;
 const SECRET_PATTERN =
-  /\bAIza[0-9A-Za-z_-]{20,}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b|\bsk-[A-Za-z0-9_-]{16,}\b/g;
+  /\bAIza[0-9A-Za-z_-]{20,}\b|\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b|\bsk-[A-Za-z0-9_-]{16,}\b|\bgh[pousr]_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b|\btvly-[A-Za-z0-9_-]{12,}\b/g;
 const MAX_DEPTH = 5;
 const MAX_ARRAY = 25;
 const MAX_STRING = 800;

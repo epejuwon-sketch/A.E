@@ -1,4 +1,6 @@
+import { OWNER_ID } from '@/lib/modules/account';
 import { decryptSecret } from '@/lib/modules/google-drive/crypto';
+import { resolveCredentialSync } from '@/lib/modules/vault/resolver';
 import { ConfigurationError } from '@/lib/platform/errors';
 
 import type { DigitalCredentialStatus } from './types';
@@ -114,6 +116,23 @@ export function mapsCredentialsFromEnv(
     }
   }
   if (!plaintext) {
+    const stored = resolveCredentialSync(OWNER_ID, 'GOOGLE_MAPS_API_KEY')?.value ?? '';
+    if (stored) {
+      if (stored.length < 8 || stored.length > 512) {
+        return {
+          apiKey: null,
+          present: true,
+          encrypted: true,
+          detail: 'The vaulted Google Maps API key is invalid. Maps remains blocked.',
+        };
+      }
+      return {
+        apiKey: stored,
+        present: true,
+        encrypted: true,
+        detail: 'An encrypted, server-only Google Maps API key is stored in the vault.',
+      };
+    }
     return {
       apiKey: null,
       present: false,

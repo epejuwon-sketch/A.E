@@ -370,6 +370,17 @@ export const WATERFLOW_TOPICS = {
   gameAssistantPatched: 'game.assistant.patched',
   gameAssistantFailed: 'game.assistant.failed',
   gameThreeSceneImported: 'game.three.scene.imported',
+  credentialPreviewed: 'credential.import.previewed',
+  credentialImported: 'credential.import.completed',
+  credentialImportFailed: 'credential.import.failed',
+  credentialReplaced: 'credential.replaced',
+  credentialRevoked: 'credential.revoked',
+  credentialValidationStarted: 'credential.validation.started',
+  credentialValidationCompleted: 'credential.validation.completed',
+  credentialValidationFailed: 'credential.validation.failed',
+  providerConfigurationChanged: 'provider.configuration.changed',
+  providerActivated: 'provider.activated',
+  providerDeactivated: 'provider.deactivated',
 } as const;
 
 export type WaterflowTopic = (typeof WATERFLOW_TOPICS)[keyof typeof WATERFLOW_TOPICS];
