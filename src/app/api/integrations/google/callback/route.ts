@@ -1,5 +1,6 @@
 import { readSession } from '@/lib/identity/cookies';
 import { getServerEnv } from '@/lib/platform/env';
+import { getEmailIntelligenceService, requireEmailOwner } from '@/lib/modules/email-intelligence';
 import {
   getGoogleIntegrationService,
   GoogleOAuthError,
@@ -22,6 +23,15 @@ function redirect(params: Record<string, string>): Response {
   });
 }
 
+function emailRedirect(params: Record<string, string>): Response {
+  const url = new URL('/settings/integrations/discovered-accounts', getServerEnv().APP_URL);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return new Response(null, {
+    status: 303,
+    headers: { location: url.toString(), 'cache-control': 'no-store' },
+  });
+}
+
 export async function GET(request: Request) {
   const id = requestId(request);
   const url = new URL(request.url);
@@ -30,10 +40,49 @@ export async function GET(request: Request) {
   const code = url.searchParams.get('code') ?? '';
   const providerError = url.searchParams.get('error');
   const stateService = state.includes('.') ? state.slice(0, state.indexOf('.')) : '';
+  const isEmailConnection =
+    callbackService === 'email-intelligence' || stateService === 'email-intelligence';
   const serviceId = googleServiceById(callbackService) ? callbackService : stateService;
 
   const session = await readSession();
-  if (!session) return redirect({ google: 'signin_required' });
+  if (!session) {
+    return isEmailConnection
+      ? emailRedirect({ email: 'signin_required' })
+      : redirect({ google: 'signin_required' });
+  }
+
+  if (isEmailConnection) {
+    try {
+      requireEmailOwner(session.subject);
+      if (providerError) {
+        await getEmailIntelligenceService().recordPermissionDenied(session.subject);
+        return emailRedirect({ email: 'denied' });
+      }
+      if (!code || !state) return emailRedirect({ email: 'invalid_callback' });
+      const account = await getEmailIntelligenceService().complete(session.subject, code, state);
+      if (account.status === 'connected') {
+        await getEmailIntelligenceService().queueInitialScan(session.subject, account.id);
+      }
+      const outcome =
+        account.status === 'connected'
+          ? 'connected'
+          : account.status === 'permission_insufficient'
+            ? 'incomplete'
+            : 'unverified';
+      logger.info('email.oauth.connected', {
+        requestId: id,
+        accountId: account.id,
+        status: account.status,
+      });
+      return emailRedirect({ email: outcome, account: account.id });
+    } catch (error) {
+      const codeValue = error instanceof GoogleOAuthError ? error.code : 'request_failed';
+      const { status } = toPublicError(error);
+      if (status >= 500) logger.error('email.oauth.callback_failed', { requestId: id, error });
+      else logger.warn('email.oauth.callback_rejected', { requestId: id, code: codeValue });
+      return emailRedirect({ email: 'error', reason: codeValue });
+    }
+  }
 
   try {
     requireGoogleOwner(session.subject);

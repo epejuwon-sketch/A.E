@@ -40,6 +40,16 @@ const researchMonitorSchema = z.object({
   monitorId: z.string().trim().min(1).max(128),
 });
 
+const emailScanSchema = z
+  .object({
+    accountId: z.string().trim().min(1).max(128),
+    trigger: z.enum(['initial', 'manual', 'scheduled', 'retry']).optional(),
+    mode: z.enum(['initial', 'incremental', 'full']).optional(),
+  })
+  .strict();
+
+const emailCleanupSchema = z.object({}).strict();
+
 const gameBuildSchema = z
   .object({
     projectId: z.uuid(),
@@ -681,6 +691,37 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
         providerId: z.string().trim().min(1).max(80),
       })
       .strict(),
+  }),
+  definition({
+    id: 'email.discovery.scan',
+    name: 'Gmail account discovery scan',
+    description:
+      'Scans authorised Gmail metadata, classifies account evidence and records discovered services.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['email.discovery.scan'],
+    defaultTimeoutMs: 300_000,
+    defaultMaxRetries: 2,
+    notifyOnComplete: true,
+    capabilityIds: ['email.discovery.scan'],
+    payloadSchema: emailScanSchema,
+  }),
+  definition({
+    id: 'email.discovery.cleanup',
+    name: 'Email discovery retention cleanup',
+    description: 'Deletes derived email evidence older than each account retention period.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['email.discovery.cleanup'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: false,
+    capabilityIds: ['email.discovery.retention'],
+    payloadSchema: emailCleanupSchema,
   }),
   definition({
     id: 'game.build',

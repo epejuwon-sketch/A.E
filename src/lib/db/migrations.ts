@@ -2993,6 +2993,146 @@ export const MIGRATIONS: readonly Migration[] = [
         ON research_discoveries (owner_id, monitor_id, source_key, created_at DESC);
     `,
   },
+  {
+    version: 28,
+    name: 'email_intelligence_accounts_scans_discoveries_and_evidence',
+    sql: `
+      CREATE TABLE email_accounts (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        provider TEXT NOT NULL CHECK (provider IN ('gmail')),
+        account_subject TEXT NOT NULL,
+        email_address TEXT NOT NULL,
+        display_name TEXT,
+        scopes TEXT NOT NULL,
+        token_ciphertext TEXT,
+        token_expires_at TEXT,
+        status TEXT NOT NULL CHECK (status IN (
+          'connected', 'connected_unverified', 'permission_insufficient',
+          'expired', 'revoked', 'error'
+        )),
+        history_id TEXT,
+        last_scan_at TEXT,
+        last_verified_at TEXT,
+        last_error_code TEXT,
+        scan_frequency TEXT NOT NULL DEFAULT 'manual' CHECK (scan_frequency IN (
+          'manual', 'daily', 'weekly'
+        )),
+        lookback_days INTEGER NOT NULL DEFAULT 365 CHECK (lookback_days BETWEEN 30 AND 3650),
+        retention_days INTEGER NOT NULL DEFAULT 365 CHECK (retention_days BETWEEN 1 AND 3650),
+        schedule_id TEXT,
+        connected_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        revoked_at TEXT,
+        UNIQUE (owner_id, provider, account_subject)
+      );
+
+      CREATE INDEX email_accounts_owner_idx
+        ON email_accounts (owner_id, status, updated_at DESC);
+      CREATE UNIQUE INDEX email_accounts_owner_email_idx
+        ON email_accounts (owner_id, provider, lower(email_address));
+
+      CREATE TABLE email_discovery_scans (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        account_id TEXT NOT NULL REFERENCES email_accounts (id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN (
+          'queued', 'running', 'completed', 'failed', 'cancelled', 'blocked'
+        )),
+        trigger TEXT NOT NULL CHECK (trigger IN ('initial', 'manual', 'scheduled', 'retry')),
+        mode TEXT NOT NULL CHECK (mode IN ('initial', 'incremental', 'full')),
+        job_id TEXT,
+        history_id_before TEXT,
+        history_id_after TEXT,
+        fallback_used INTEGER NOT NULL DEFAULT 0 CHECK (fallback_used IN (0, 1)),
+        messages_scanned INTEGER NOT NULL DEFAULT 0 CHECK (messages_scanned >= 0),
+        messages_matched INTEGER NOT NULL DEFAULT 0 CHECK (messages_matched >= 0),
+        services_found INTEGER NOT NULL DEFAULT 0 CHECK (services_found >= 0),
+        new_services INTEGER NOT NULL DEFAULT 0 CHECK (new_services >= 0),
+        changed_services INTEGER NOT NULL DEFAULT 0 CHECK (changed_services >= 0),
+        error_code TEXT,
+        error_detail TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX email_discovery_scans_owner_idx
+        ON email_discovery_scans (owner_id, created_at DESC);
+      CREATE INDEX email_discovery_scans_account_idx
+        ON email_discovery_scans (owner_id, account_id, created_at DESC);
+      CREATE UNIQUE INDEX email_discovery_scans_active_idx
+        ON email_discovery_scans (owner_id, account_id)
+        WHERE status IN ('queued', 'running');
+
+      CREATE TABLE email_discovered_services (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        account_id TEXT NOT NULL REFERENCES email_accounts (id) ON DELETE CASCADE,
+        service_key TEXT NOT NULL,
+        service_name TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN (
+          'gaming', 'entertainment', 'social', 'shopping', 'productivity', 'cloud',
+          'developer', 'finance', 'education', 'travel', 'communication', 'other'
+        )),
+        website_url TEXT,
+        integration_id TEXT,
+        discovery_status TEXT NOT NULL CHECK (discovery_status IN (
+          'discovered', 'confirmed', 'dismissed'
+        )),
+        confidence TEXT NOT NULL CHECK (confidence IN (
+          'strong', 'likely', 'possible', 'unverified'
+        )),
+        evidence_categories_json TEXT NOT NULL DEFAULT '[]',
+        first_discovered_at TEXT NOT NULL,
+        last_evidence_at TEXT NOT NULL,
+        last_email_at TEXT,
+        email_count INTEGER NOT NULL DEFAULT 0 CHECK (email_count >= 0),
+        evidence_summary TEXT NOT NULL DEFAULT '',
+        confirmed_at TEXT,
+        dismissed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, account_id, service_key)
+      );
+
+      CREATE INDEX email_discovered_services_owner_idx
+        ON email_discovered_services (owner_id, discovery_status, updated_at DESC);
+      CREATE INDEX email_discovered_services_account_idx
+        ON email_discovered_services (owner_id, account_id, category, confidence);
+      CREATE INDEX email_discovered_services_key_idx
+        ON email_discovered_services (owner_id, service_key);
+
+      CREATE TABLE email_discovery_evidence (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        account_id TEXT NOT NULL REFERENCES email_accounts (id) ON DELETE CASCADE,
+        discovery_id TEXT NOT NULL REFERENCES email_discovered_services (id) ON DELETE CASCADE,
+        scan_id TEXT NOT NULL REFERENCES email_discovery_scans (id) ON DELETE CASCADE,
+        message_id TEXT NOT NULL,
+        thread_id TEXT,
+        sender_domain TEXT NOT NULL,
+        received_at TEXT,
+        evidence_category TEXT NOT NULL CHECK (evidence_category IN (
+          'registration_confirmation', 'email_verification', 'welcome_message',
+          'security_notification', 'purchase_receipt', 'subscription_confirmation',
+          'account_notification', 'password_reset', 'marketing', 'other'
+        )),
+        confidence TEXT NOT NULL CHECK (confidence IN (
+          'strong', 'likely', 'possible', 'unverified'
+        )),
+        reason_code TEXT NOT NULL,
+        subject_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, account_id, message_id, discovery_id)
+      );
+
+      CREATE INDEX email_discovery_evidence_discovery_idx
+        ON email_discovery_evidence (owner_id, discovery_id, created_at DESC);
+      CREATE INDEX email_discovery_evidence_account_idx
+        ON email_discovery_evidence (owner_id, account_id, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

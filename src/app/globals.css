@@ -5,6 +5,7 @@
 @import '../design/three.css';
 @import '../design/game.css';
 @import '../design/vault.css';
+@import '../design/email.css';
 
 @theme inline {
   --color-void: var(--ae-void);

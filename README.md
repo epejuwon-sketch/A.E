@@ -8,7 +8,7 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–31 of 40: the completed core foundation and post-core feature expansion**, including durable
+This repository contains **Prompts 01–32 of 40: the completed core foundation and post-core feature expansion**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
 automation, multimodal attachments, research and investigations, contextual knowledge
@@ -17,7 +17,7 @@ visual workspace with versioned compositions and verified exports, Video Studio 
 timelines, motion design, audio mixing and browser-verified video exports, and 3D Studio with
 procedural scenes, interactive WebGL previews and real GLB/glTF/OBJ/JSON exports, plus advanced
 web intelligence, autonomous research, continuous market monitoring, grounded AI synthesis and
-research-to-task planning. The interface,
+research-to-task planning, and read-only email intelligence with account discovery. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -146,6 +146,7 @@ src/
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ knowledge/        Unified owner-scoped knowledge search and source registry
 │  │  ├─ multimodal/       Image generation/editing orchestration, versions and media queries
+│  │  ├─ email-intelligence/ Read-only Gmail discovery, evidence, confidence and integration mapping
 │  │  ├─ research/         Research planning, discovery, safe retrieval, evidence, monitors, reports
 │  │  ├─ studio/           Creative Studio projects, compositions, versions and exports
 │  │  ├─ video/            Video Studio timelines, narration, derived media and exports
@@ -173,6 +174,7 @@ Procedural 3D scenes, WebGL rendering, animation, interactions, imports and expo
 
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).
+Email intelligence, account discovery, consent and retention: [`docs/email-intelligence.md`](docs/email-intelligence.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).
 Security posture: [`docs/security.md`](docs/security.md).

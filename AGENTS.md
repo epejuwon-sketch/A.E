@@ -304,3 +304,17 @@ npm run check:env
   Research-to-task conversion creates an approval-gated plan and never grants execution permission.
   Migration head is 27 (`research_monitors`, `research_monitor_runs`, `research_discoveries`). See
   `docs/research.md`.
+
+- Email intelligence (Prompt 32) lives in `src/lib/modules/email-intelligence`, with owner-only
+  routes under `/api/integrations/email`, the review surface at
+  `/settings/integrations/discovered-accounts`, and the durable `email.discovery.scan` job. Gmail
+  uses the existing Google OAuth application with `gmail.readonly`; an account is marked connected
+  only after a real Gmail profile call succeeds. Scans store sender domain, subject hash, message
+  and thread ids, date, evidence category and confidence; never message bodies or plaintext
+  subjects. Recognition is deterministic from the service catalogue, with exact/subdomain sender
+  matching and subject aliases only as `possible`. Discovery is not access: the integration view
+  reports `unavailable`, `available`, `connected` or `verified` from the existing registry and never
+  auto-connects a discovered service. Dismissal suppresses an association but preserves evidence.
+  Disconnecting Gmail preserves derived data until explicit deletion. Migration head is 28
+  (`email_accounts`, `email_discovery_scans`, `email_discovered_services`,
+  `email_discovery_evidence`). See `docs/email-intelligence.md`.

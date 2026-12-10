@@ -96,6 +96,15 @@ export interface CapabilityContext {
     configuredProviders: number;
     verifiedProviders: number;
   };
+  email?: {
+    storageReady: boolean;
+    oauthConfigured: boolean;
+    encryptionConfigured: boolean;
+    connectedAccounts: number;
+    verifiedAccounts: number;
+    discoveryCount: number;
+    jobsReady: boolean;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -217,6 +226,30 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     (context.credentials?.verifiedProviders ?? 0) > 0
       ? 'operational'
       : (context.credentials?.configuredProviders ?? 0) > 0
+        ? 'configured_unverified'
+        : 'unavailable';
+  const emailReady = context.email?.storageReady === true;
+  const emailOauthReady =
+    emailReady &&
+    context.email?.oauthConfigured === true &&
+    context.email?.encryptionConfigured === true;
+  const emailAccountStatus: CapabilityStatus = emailOauthReady
+    ? 'operational'
+    : emailReady
+      ? 'configured_unverified'
+      : 'unavailable';
+  const emailScanStatus: CapabilityStatus =
+    emailOauthReady &&
+    context.email?.jobsReady === true &&
+    (context.email?.connectedAccounts ?? 0) > 0
+      ? 'operational'
+      : emailOauthReady && context.email?.jobsReady === true
+        ? 'configured_unverified'
+        : 'unavailable';
+  const emailDiscoveryStatus: CapabilityStatus =
+    (context.email?.discoveryCount ?? 0) > 0
+      ? 'operational'
+      : emailScanStatus === 'operational'
         ? 'configured_unverified'
         : 'unavailable';
   const gameBuildStatus: CapabilityStatus =
@@ -3302,6 +3335,97 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       executionSupport: 'internal',
       approvalPolicy: 'none',
       verification: 'e2e',
+    },
+    {
+      id: 'email.account.connect',
+      name: 'Read-only Gmail account connection',
+      description:
+        'Connects one Gmail account through Google OAuth with identity and gmail.readonly scopes. The account is marked connected only after a real Gmail profile call succeeds. Tokens are encrypted and never returned to the browser.',
+      status: emailAccountStatus,
+      runnable: emailAccountStatus === 'operational',
+      provider: 'internal',
+      requirements: [
+        'Google OAuth client configuration',
+        'A_E_TOKEN_ENCRYPTION_KEY',
+        'Explicit Google consent for gmail.readonly',
+        'Successful Gmail profile verification',
+      ],
+      evidence: [
+        'tests/unit/email-intelligence-classification.test.ts',
+        'tests/unit/email-intelligence-service.test.ts',
+      ],
+      permission: 'admin',
+      module: 'email-intelligence',
+      inputSchema: '{ loginHint? }',
+      outputSchema: 'Google authorization URL and granted scopes',
+      risk: 'high',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+      verification: 'unit',
+    },
+    {
+      id: 'email.discovery.scan',
+      name: 'Gmail account discovery scan',
+      description:
+        'Scans authorised Gmail metadata through the durable job queue, classifies sender-domain and subject evidence, and records only the evidence needed for discovery. Message bodies are never stored.',
+      status: emailScanStatus,
+      runnable: emailScanStatus === 'operational',
+      provider: 'internal',
+      requirements: [
+        'Connected Gmail account with gmail.readonly',
+        'Writable email intelligence store',
+        'Writable durable job scheduler',
+      ],
+      evidence: ['tests/unit/email-intelligence-service.test.ts'],
+      permission: 'member',
+      module: 'email-intelligence',
+      inputSchema: '{ accountId, mode?, trigger? }',
+      outputSchema: 'EmailScanRecord and discovered services',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'email.discovery.review',
+      name: 'Email discovery review and evidence trail',
+      description:
+        'Lists discovered services with confidence, evidence categories, account association and a per-service evidence trail. Dismissal suppresses an association without deleting the audit trail.',
+      status: emailDiscoveryStatus,
+      runnable: emailDiscoveryStatus === 'operational',
+      provider: 'internal',
+      requirements: ['At least one completed discovery scan'],
+      evidence: [
+        'tests/unit/email-intelligence-classification.test.ts',
+        'tests/unit/email-intelligence-service.test.ts',
+      ],
+      permission: 'member',
+      module: 'email-intelligence',
+      inputSchema: '{ serviceKey?, confidence?, category? }',
+      outputSchema: 'EmailDiscoveryGroup[] and EmailEvidenceRecord[]',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'email.discovery.retention',
+      name: 'Email discovery retention cleanup',
+      description:
+        'Deletes derived evidence older than each account retention period and removes discoveries left without evidence. Disconnecting Gmail preserves discoveries until the owner explicitly deletes them.',
+      status: emailReady ? 'operational' : 'unavailable',
+      runnable: emailReady,
+      provider: 'internal',
+      requirements: ['Writable email intelligence store'],
+      evidence: ['tests/unit/email-intelligence-service.test.ts'],
+      permission: 'admin',
+      module: 'email-intelligence',
+      inputSchema: '{ accountId? }',
+      outputSchema: 'Removed evidence and discovery counts',
+      risk: 'medium',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
     },
     {
       id: 'three.assistant',

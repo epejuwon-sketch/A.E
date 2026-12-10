@@ -24,10 +24,12 @@ export const integrationCatalog: readonly IntegrationEntry[] = [
     id: 'gmail',
     name: 'Gmail',
     category: 'communication',
-    description: 'Search and draft mail with explicit confirmation before sending.',
-    status: 'planned',
+    description:
+      'Read-only email account discovery, with broader mail operations available separately.',
+    status: 'unconfigured',
     auth: 'oauth2',
-    availabilityNote: 'OAuth connection arrives in a later prompt.',
+    availabilityNote:
+      'Read-only Gmail discovery is available in Discovered accounts after Google OAuth is configured and the owner authorises an account. Discovery does not grant access to any discovered service.',
   },
   {
     id: 'web-research',

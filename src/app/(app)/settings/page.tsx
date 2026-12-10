@@ -23,6 +23,10 @@ import {
 } from '@/lib/modules/account';
 import { listCapabilities } from '@/lib/modules/capabilities';
 import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
+import {
+  getEmailIntelligenceService,
+  type EmailIntelligenceStatus,
+} from '@/lib/modules/email-intelligence';
 import { getDriveService, type DriveStatus } from '@/lib/modules/google-drive';
 import { getGoogleOAuthConfigView } from '@/lib/modules/google';
 import { getGoogleCloudService, googleCloudCapabilityContext } from '@/lib/modules/google-cloud';
@@ -132,6 +136,7 @@ export default async function SettingsPage() {
   let googleConfigured = false;
   let vaultStatus: VaultStatus | null = null;
   let credentialProviders: ProviderHealth[] = [];
+  let emailStatus: EmailIntelligenceStatus | null = null;
   let workspaceContext: ReturnType<typeof workspaceCapabilityContext> | undefined;
   let personalContext: ReturnType<typeof personalCapabilityContext> | undefined;
   let cloudContext: ReturnType<typeof googleCloudCapabilityContext> | undefined;
@@ -213,6 +218,11 @@ export default async function SettingsPage() {
       credentialProviders = [];
     }
     try {
+      emailStatus = await getEmailIntelligenceService().status(auth.session.subject);
+    } catch {
+      emailStatus = null;
+    }
+    try {
       const ownerService = getOwnerService();
       await ownerService.ensureProfile();
       [ownerProfile, ownerSessions, ownerActivity, ownerBootstrap] = await Promise.all([
@@ -238,6 +248,19 @@ export default async function SettingsPage() {
     ...(personalContext ? { personal: personalContext } : {}),
     ...(cloudContext ? { cloud: cloudContext } : {}),
     ...(digitalContext ? { digital: digitalContext } : {}),
+    ...(emailStatus
+      ? {
+          email: {
+            storageReady: storage.state === 'ready',
+            oauthConfigured: emailStatus.config.configured,
+            encryptionConfigured: vaultStatus?.encryptionConfigured ?? false,
+            connectedAccounts: emailStatus.summary.connectedAccounts,
+            verifiedAccounts: emailStatus.accounts.filter((account) => account.verified).length,
+            discoveryCount: emailStatus.summary.discoveredServices,
+            jobsReady: storage.state === 'ready',
+          },
+        }
+      : {}),
     ...(multimodal
       ? {
           multimodal: {
@@ -410,6 +433,30 @@ export default async function SettingsPage() {
               rejected the stored credentials.
             </p>
           ) : null}
+        </section>
+
+        <section className="ae-section" aria-labelledby="settings-email-intelligence">
+          <h2 className="ae-section__title" id="settings-email-intelligence">
+            Email intelligence
+          </h2>
+          <div className="ae-card">
+            <div>
+              <h3 className="ae-card__title">Discovered accounts</h3>
+              <p className="ae-card__body">
+                Connect Gmail with read-only access and review services that may be associated with
+                your email addresses. Discovery is separate from connection and grants no access to
+                the discovered service.
+              </p>
+            </div>
+            <div className="ae-card__footer">
+              <Link
+                href="/settings/integrations/discovered-accounts"
+                className="ae-button ae-button--sm ae-button--quiet"
+              >
+                Open discovered accounts
+              </Link>
+            </div>
+          </div>
         </section>
 
         <section className="ae-section" aria-labelledby="settings-intelligence">

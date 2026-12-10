@@ -1,0 +1,31 @@
+import { requireSession } from '@/lib/identity/request-session';
+import { getEmailIntelligenceService, requireEmailOwner } from '@/lib/modules/email-intelligence';
+import { toPublicError } from '@/lib/platform/errors';
+import { assertSameOrigin, noStoreJson, requestId } from '@/lib/platform/http';
+import { logger } from '@/lib/platform/logger';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+interface RouteContext {
+  params: Promise<{ id: string }>;
+}
+
+export async function POST(request: Request, context: RouteContext) {
+  const id = requestId(request);
+  try {
+    assertSameOrigin(request);
+    const session = await requireSession();
+    requireEmailOwner(session.subject);
+    const { id: accountId } = await context.params;
+    const account = await getEmailIntelligenceService().disconnectAccount(
+      session.subject,
+      accountId,
+    );
+    return noStoreJson({ account, requestId: id });
+  } catch (error) {
+    const { status, body } = toPublicError(error);
+    if (status >= 500) logger.error('email.account.disconnect_failed', { requestId: id, error });
+    return noStoreJson({ ...body, requestId: id }, { status });
+  }
+}

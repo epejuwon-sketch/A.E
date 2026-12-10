@@ -212,6 +212,27 @@ export default async function IntegrationsPage({
           </div>
         ) : null}
 
+        {auth.session?.subject === OWNER_ID ? (
+          <div className="ae-card">
+            <div>
+              <h2 className="ae-card__title">Email account discovery</h2>
+              <p className="ae-card__body">
+                Connect Gmail with read-only access to discover services that may be associated with
+                your email address. A discovered service is evidence, not access, and never becomes
+                a connected integration automatically.
+              </p>
+            </div>
+            <div className="ae-card__footer">
+              <Link
+                href="/settings/integrations/discovered-accounts"
+                className="ae-button ae-button--sm ae-button--primary"
+              >
+                Open discovered accounts
+              </Link>
+            </div>
+          </div>
+        ) : null}
+
         {workspaceStatus ? (
           <GoogleWorkspacePanel initialStatus={workspaceStatus} initialJobs={workspaceJobs} />
         ) : null}

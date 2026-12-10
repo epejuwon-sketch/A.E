@@ -2,6 +2,7 @@ import { getOwnerService } from '@/lib/modules/account';
 import { getBrowserService } from '@/lib/modules/browser/service';
 import { getDevelopmentService } from '@/lib/modules/development/workspace/service';
 import { getDriveService } from '@/lib/modules/google-drive';
+import type { EmailIntelligenceService } from '@/lib/modules/email-intelligence/types';
 import { getGoogleIntegrationService } from '@/lib/modules/google';
 import { CLOUD_OPERATIONS, getGoogleCloudService } from '@/lib/modules/google-cloud';
 import { DIGITAL_OPERATIONS, getGoogleDigitalService } from '@/lib/modules/google-digital';
@@ -45,6 +46,7 @@ export interface JobHandlerDependencies {
   monitoring?: ReturnType<typeof getMonitoringService>;
   memory?: ReturnType<typeof getMemoryService>;
   drive?: ReturnType<typeof getDriveService>;
+  email?: EmailIntelligenceService;
   google?: ReturnType<typeof getGoogleIntegrationService>;
   cloud?: ReturnType<typeof getGoogleCloudService>;
   digital?: ReturnType<typeof getGoogleDigitalService>;
@@ -188,7 +190,13 @@ const PERSONAL_JOB_OPERATIONS = PERSONAL_OPERATIONS.map((operation) => ({
   mutating: operation.mutating,
 }));
 
-async function notify(
+async function emailService(deps: JobHandlerDependencies): Promise<EmailIntelligenceService> {
+  if (deps.email) return deps.email;
+  const { getEmailIntelligenceService } = await import('@/lib/modules/email-intelligence/service');
+  return getEmailIntelligenceService();
+}
+
+function notify(
   deps: JobHandlerDependencies,
   input: Parameters<NotificationService['create']>[0],
 ): ReturnType<NotificationService['create']> {
@@ -718,6 +726,89 @@ export function createJobHandlers(
             updatedSourceCount: result.run.updatedSourceCount,
           },
           externalState: 'confirmed',
+        };
+      },
+    },
+    {
+      jobType: 'email.discovery.scan',
+      async execute({ ownerId, job }) {
+        const payload = record(job.payload);
+        const accountId = typeof payload.accountId === 'string' ? payload.accountId : '';
+        const trigger =
+          payload.trigger === 'initial' ||
+          payload.trigger === 'manual' ||
+          payload.trigger === 'scheduled' ||
+          payload.trigger === 'retry'
+            ? payload.trigger
+            : 'scheduled';
+        const mode =
+          payload.mode === 'initial' || payload.mode === 'incremental' || payload.mode === 'full'
+            ? payload.mode
+            : undefined;
+        try {
+          const result = await (
+            await emailService(deps)
+          ).scan(ownerId, accountId, {
+            trigger,
+            ...(mode ? { mode } : {}),
+            jobId: job.id,
+          });
+          if (result.scan.status === 'blocked') {
+            return {
+              status: 'blocked',
+              summary: 'Scheduled email discovery is disabled for this account.',
+              errorCode: 'scheduled_scan_disabled',
+              retryable: false,
+              externalState: 'not_attempted',
+            };
+          }
+          if (result.scan.newServices > 0) {
+            await notify(deps, {
+              ownerId,
+              category: 'google',
+              priority: 'normal',
+              title: 'New services found in your email',
+              message: `${result.scan.newServices} new service association${result.scan.newServices === 1 ? '' : 's'} were discovered. Open Integrations to review them.`,
+              relatedJobId: job.id,
+              actionHref: '/settings/integrations/discovered-accounts',
+              dedupeKey: `job:${job.id}:email-discovery`,
+              metadata: { accountId, scanId: result.scan.id },
+            });
+          }
+          return {
+            status: 'completed',
+            summary: `Gmail discovery scanned ${result.scan.messagesScanned} message(s) and found ${result.scan.servicesFound} service(s).`,
+            output: {
+              accountId,
+              scanId: result.scan.id,
+              messagesScanned: result.scan.messagesScanned,
+              servicesFound: result.scan.servicesFound,
+              newServices: result.scan.newServices,
+              changedServices: result.scan.changedServices,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          if (error instanceof WorkspaceError) {
+            throw new JobExecutionError(error.providerCode, error.publicMessage, error.retryable);
+          }
+          throw new JobExecutionError(
+            'email_discovery_failed',
+            error instanceof Error ? error.message : 'Email discovery scan failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'email.discovery.cleanup',
+      async execute({ ownerId }) {
+        const result = await (await emailService(deps)).cleanup(ownerId);
+        return {
+          status: 'completed',
+          summary: `Email retention cleanup removed ${result.removedEvidence} evidence row(s) and ${result.removedDiscoveries} discovery row(s).`,
+          output: result,
+          externalState: 'not_attempted',
         };
       },
     },

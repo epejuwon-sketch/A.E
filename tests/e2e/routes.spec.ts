@@ -5,6 +5,7 @@ const routes = [
   { path: '/integrations', title: /Integrations/ },
   { path: '/history', title: /History/ },
   { path: '/settings', title: /Settings/ },
+  { path: '/settings/integrations/discovered-accounts', title: /Discovered accounts/ },
   { path: '/caravan', title: /CARAVAN/ },
   { path: '/media', title: /Media/ },
   { path: '/studio', title: /Creative Studio/ },
