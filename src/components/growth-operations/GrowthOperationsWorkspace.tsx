@@ -5,6 +5,8 @@ import { StatusPill } from '@/components/ui/StatusPill';
 import { ApiError, api } from '@/lib/client/api';
 import type {
   GrowthAnalytics,
+  GrowthExternalAnalytics,
+  GrowthExternalSyncRunRecord,
   GrowthCampaignRecord,
   GrowthLeadRecord,
   GrowthOverview,
@@ -18,6 +20,7 @@ const TABS = [
   ['content', 'Content'],
   ['leads', 'Leads'],
   ['experiments', 'Experiments'],
+  ['sources', 'Sources'],
   ['analytics', 'Analytics'],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -87,7 +90,10 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [analytics, setAnalytics] = useState<GrowthAnalytics | null>(null);
+  const [externalAnalytics, setExternalAnalytics] = useState<GrowthExternalAnalytics | null>(null);
+  const [externalLoading, setExternalLoading] = useState(false);
   const [analyticsCampaign, setAnalyticsCampaign] = useState('');
+  const [sourceProvider, setSourceProvider] = useState('google_analytics_4');
   const organisation = overview.organisations[0];
   const orgId = organisation?.id ?? '';
 
@@ -316,6 +322,56 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
       return 'Experiment completed with recorded observations.';
     });
   }
+  async function connectSource(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    await run(async () => {
+      await api.post('/api/growth-integrations/connections', {
+        organisationId: orgId,
+        provider: text(values, 'provider') || sourceProvider,
+        propertyRef: text(values, 'propertyRef'),
+      });
+      form.reset();
+      return 'Source connected after a real provider validation call.';
+    });
+  }
+  async function verifySource(connectionId: string) {
+    await run(async () => {
+      const result = await api.post<{ verification: { verified: boolean; detail: string } }>(
+        `/api/growth-integrations/connections/${connectionId}/verify`,
+        {},
+      );
+      return result.verification.verified
+        ? result.verification.detail
+        : `Validation failed: ${result.verification.detail}`;
+    });
+  }
+  async function disconnectSource(connectionId: string) {
+    await run(async () => {
+      await api.delete(`/api/growth-integrations/connections/${connectionId}`);
+      return 'Source disconnected. The Google OAuth grant remains in Integrations until revoked there.';
+    });
+  }
+  async function syncSource(event: FormEvent<HTMLFormElement>, connectionId: string) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    await run(async () => {
+      const result = await api.post<{ run: GrowthExternalSyncRunRecord }>(
+        `/api/growth-integrations/connections/${connectionId}/sync`,
+        {
+          ...(text(values, 'startDate') ? { startDate: text(values, 'startDate') } : {}),
+          ...(text(values, 'endDate') ? { endDate: text(values, 'endDate') } : {}),
+          mode: 'manual',
+        },
+      );
+      return result.run.status === 'completed'
+        ? `Sync completed: ${result.run.recordsWritten} observation(s) written, ${result.run.recordsDeduplicated} duplicate(s) skipped.`
+        : `Sync ${result.run.status}: ${result.run.errorDetail ?? 'Check the sync history.'}`;
+    });
+  }
+
   async function loadAnalytics() {
     if (!analyticsCampaign) {
       setError('Choose a campaign first.');
@@ -328,6 +384,24 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
       setAnalytics(result.analytics);
       return null;
     });
+  }
+
+  async function loadExternalAnalytics() {
+    if (!orgId) return;
+    setExternalLoading(true);
+    setError(null);
+    try {
+      const result = await api.get<{ external: GrowthExternalAnalytics }>(
+        `/api/growth-integrations/analytics?organisationId=${encodeURIComponent(orgId)}`,
+      );
+      setExternalAnalytics(result.external);
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError ? cause.message : 'Provider analytics could not be loaded.',
+      );
+    } finally {
+      setExternalLoading(false);
+    }
   }
 
   if (!organisation)
@@ -368,7 +442,10 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
               role="tab"
               aria-selected={tab === value}
               className={tab === value ? 'ae-growth__tab is-active' : 'ae-growth__tab'}
-              onClick={() => setTab(value)}
+              onClick={() => {
+                setTab(value);
+                if (value === 'analytics') void loadExternalAnalytics();
+              }}
             >
               {name}
             </button>
@@ -1078,6 +1155,141 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
             ))}
           </div>
         ) : null}
+        {tab === 'sources' ? (
+          <div className="ae-growth__stack">
+            <article className="ae-growth__panel">
+              <h3>Verified analytics sources</h3>
+              <p className="ae-muted">
+                A source is added only after the existing Google connection returns a real GA4 or
+                Search Console report for that property. Read-only scopes are requested. This page
+                never asks for Google credentials and never touches CARAVAN data.
+              </p>
+              <form className="ae-growth__actions" onSubmit={(event) => void connectSource(event)}>
+                <label>
+                  Provider
+                  <select
+                    name="provider"
+                    value={sourceProvider}
+                    onChange={(event) => setSourceProvider(event.target.value)}
+                  >
+                    <option value="google_analytics_4">Google Analytics 4</option>
+                    <option value="google_search_console">Google Search Console</option>
+                  </select>
+                </label>
+                <label>
+                  Property id or site URL
+                  <input name="propertyRef" required placeholder="GA4 ID or Search Console site" />
+                </label>
+                <button type="submit" className="ae-button" disabled={busy}>
+                  Connect and validate
+                </button>
+              </form>
+            </article>
+            {overview.externalSources.length === 0 ? (
+              <p className="ae-muted">
+                No external growth source is connected. Stored metrics remain manual until a source
+                is verified and synced.
+              </p>
+            ) : (
+              overview.externalSources.map((source) => {
+                const connection = source.connection;
+                const runs = overview.externalSyncRuns.filter(
+                  (entry) => entry.connectionId === connection.id,
+                );
+                return (
+                  <article key={connection.id} className="ae-growth__panel">
+                    <div className="ae-growth__actions">
+                      <h3>
+                        {connection.provider === 'google_analytics_4'
+                          ? 'Google Analytics 4'
+                          : 'Google Search Console'}{' '}
+                        · {connection.propertyLabel}
+                      </h3>
+                      <StatusPill
+                        tone={
+                          source.state === 'verified'
+                            ? 'positive'
+                            : source.state === 'stale' || source.state === 'unverified'
+                              ? 'warning'
+                              : 'danger'
+                        }
+                      >
+                        {source.state}
+                      </StatusPill>
+                    </div>
+                    <p className="ae-muted">
+                      {connection.accountLabel} · {connection.propertyRef}
+                    </p>
+                    <p>{source.detail}</p>
+                    <p className="ae-muted">
+                      Last verified: {connection.lastVerifiedAt ?? 'never'} · Last successful sync:{' '}
+                      {connection.lastSuccessAt ?? 'never'} · Freshness:{' '}
+                      {source.freshnessDays === null ? 'unknown' : `${source.freshnessDays} day(s)`}
+                    </p>
+                    <p className="ae-muted">
+                      Scopes: {connection.scopes.join(', ') || 'none recorded'}
+                    </p>
+                    <form
+                      className="ae-growth__actions"
+                      onSubmit={(event) => void syncSource(event, connection.id)}
+                    >
+                      <label>
+                        Start date
+                        <input name="startDate" type="date" />
+                      </label>
+                      <label>
+                        End date
+                        <input name="endDate" type="date" />
+                      </label>
+                      <button type="submit" className="ae-button" disabled={busy}>
+                        Sync now
+                      </button>
+                    </form>
+                    <div className="ae-growth__actions">
+                      <button
+                        type="button"
+                        className="ae-button"
+                        disabled={busy}
+                        onClick={() => void verifySource(connection.id)}
+                      >
+                        Revalidate
+                      </button>
+                      <button
+                        type="button"
+                        className="ae-button"
+                        disabled={busy}
+                        onClick={() => void disconnectSource(connection.id)}
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                    {runs.length > 0 ? (
+                      <details>
+                        <summary>Sync history</summary>
+                        <ul>
+                          {runs.map((run) => (
+                            <li key={run.id} className="ae-muted">
+                              {run.startedAt} · {run.status} · {run.recordsWritten} written ·{' '}
+                              {run.recordsDeduplicated} duplicate(s)
+                              {run.errorDetail ? ` · ${run.errorDetail}` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : null}
+                    <ul>
+                      {source.limitations.map((entry) => (
+                        <li key={entry} className="ae-muted">
+                          {entry}
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                );
+              })
+            )}
+          </div>
+        ) : null}
         {tab === 'analytics' ? (
           <div className="ae-growth__stack">
             <div className="ae-growth__actions">
@@ -1140,6 +1352,63 @@ export function GrowthOperationsWorkspace({ initial }: { initial: GrowthOverview
                 Choose a campaign and load stored measurements. Missing values remain missing.
               </p>
             )}
+            <article className="ae-growth__panel">
+              <h3>External provider analytics</h3>
+              <p className="ae-muted">
+                Provider-reported observations from verified sources. These are kept separate from
+                CRM conversions and are never combined across provider definitions.
+              </p>
+              <button
+                type="button"
+                className="ae-button"
+                disabled={externalLoading}
+                onClick={() => void loadExternalAnalytics()}
+              >
+                {externalLoading ? 'Refreshing…' : 'Refresh provider analytics'}
+              </button>
+              {externalAnalytics ? (
+                externalAnalytics.metrics.length === 0 ? (
+                  <p className="ae-muted">
+                    No external observations are stored for the last 30 days. Connect a source and
+                    run a sync.
+                  </p>
+                ) : (
+                  <div className="ae-growth__metrics">
+                    {externalAnalytics.metrics.map((entry) => (
+                      <div
+                        key={`${entry.provider}:${entry.section}:${entry.metric}:${entry.unit}:${entry.currency ?? ''}`}
+                      >
+                        <strong>{entry.value === null ? 'Unavailable' : entry.value}</strong>
+                        <span>
+                          {entry.provider} · {entry.section.replaceAll('_', ' ')} · {entry.metric} ·{' '}
+                          {entry.unit || 'unitless'}
+                        </span>
+                        <small>
+                          {entry.verification} · {entry.sampleCount} observation(s) ·{' '}
+                          {entry.aggregation}
+                          {entry.currency ? ` · ${entry.currency}` : ''}
+                        </small>
+                      </div>
+                    ))}
+                  </div>
+                )
+              ) : (
+                <p className="ae-muted">
+                  {externalLoading
+                    ? 'Loading provider analytics…'
+                    : 'Provider analytics have not loaded yet.'}
+                </p>
+              )}
+              {externalAnalytics ? (
+                <ul>
+                  {externalAnalytics.limitations.map((entry) => (
+                    <li key={entry} className="ae-muted">
+                      {entry}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </article>
           </div>
         ) : null}
       </div>

@@ -3697,6 +3697,31 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       verification: 'integration',
     },
     {
+      id: 'growth.integrations.analytics',
+      name: 'Verified growth analytics ingestion',
+      description:
+        'Reads GA4 and Search Console through the existing Google OAuth and VAULT-backed connection, normalises observations with provenance, deduplicates repeated syncs and records sync runs. Provider verification is required before data is accepted.',
+      status: growthReady ? 'configured_unverified' : 'unavailable',
+      runnable: growthReady,
+      provider: 'google',
+      requirements: [
+        'Connected Google account with the exact read-only scope',
+        'Verified GA4 property or Search Console site',
+        'Writable growth operations store',
+        'Running durable job worker for scheduled sync',
+      ],
+      evidence: ['tests/unit/growth-integrations-service.test.ts'],
+      permission: 'admin',
+      module: 'growth-operations',
+      inputSchema: '{ organisationId, provider, propertyRef }',
+      outputSchema:
+        'External sources, normalised observations, sync runs and provider-specific analytics',
+      risk: 'low',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'integration',
+    },
+    {
       id: 'operations.organisation.manage',
       name: 'Business organisation and departments',
       description:

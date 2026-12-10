@@ -1850,6 +1850,55 @@ export function createJobHandlers(
       },
     },
     {
+      jobType: 'growth.integration.sync',
+      async execute({ ownerId, job, reportProgress }) {
+        const payload = record(job.payload);
+        const connectionId = stringValue(payload.connectionId);
+        if (!connectionId) {
+          throw new JobExecutionError(
+            'invalid_payload',
+            'A growth integration connection id is required.',
+            false,
+          );
+        }
+        await reportProgress('Synchronising verified growth source.');
+        const { getGrowthOperationsService } = await import('@/lib/modules/growth-operations');
+        const run = await getGrowthOperationsService().syncExternalSource(ownerId, connectionId, {
+          ...(typeof payload.startDate === 'string' ? { startDate: payload.startDate } : {}),
+          ...(typeof payload.endDate === 'string' ? { endDate: payload.endDate } : {}),
+          ...(payload.mode === 'manual' ||
+          payload.mode === 'scheduled' ||
+          payload.mode === 'backfill'
+            ? { mode: payload.mode }
+            : {}),
+        });
+        if (run.status === 'failed') {
+          throw new JobExecutionError(
+            run.errorCode ?? 'growth_sync_failed',
+            run.errorDetail ?? 'The growth provider sync did not complete.',
+            true,
+          );
+        }
+        return {
+          status: 'completed',
+          summary:
+            run.status === 'partial'
+              ? `Growth sync completed partially: ${run.recordsWritten} observation(s) written, ${run.warnings.length} section warning(s).`
+              : `Growth sync completed: ${run.recordsWritten} observation(s) written, ${run.recordsDeduplicated} duplicate(s) skipped.`,
+          output: {
+            connectionId,
+            runId: run.id,
+            status: run.status,
+            recordsRead: run.recordsRead,
+            recordsWritten: run.recordsWritten,
+            recordsDeduplicated: run.recordsDeduplicated,
+            partial: run.partial,
+          },
+          externalState: 'not_attempted',
+        };
+      },
+    },
+    {
       jobType: 'business.execution.run',
       async execute({ ownerId, job, signal, reportProgress }) {
         const executionId = stringValue(record(job.payload).executionId);

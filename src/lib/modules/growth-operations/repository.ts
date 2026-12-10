@@ -15,6 +15,10 @@ import type {
   GrowthExperimentObservationRecord,
   GrowthExperimentRecord,
   GrowthExperimentStatus,
+  GrowthExternalConnectionRecord,
+  GrowthExternalObservationRecord,
+  GrowthExternalProvider,
+  GrowthExternalSyncRunRecord,
   GrowthLeadRecord,
   GrowthMetricRecord,
   GrowthObjectiveRecord,
@@ -251,6 +255,66 @@ const report = (r: Row): GrowthReportRecord => ({
   markdown: req(r.markdown),
   generatedAt: req(r.generated_at),
   createdBy: req(r.created_by),
+});
+const externalConnection = (r: Row): GrowthExternalConnectionRecord => ({
+  id: req(r.id),
+  ownerId: req(r.owner_id),
+  organisationId: req(r.organisation_id),
+  provider: req(r.provider) as GrowthExternalProvider,
+  accountRef: req(r.account_ref),
+  accountLabel: req(r.account_label),
+  propertyRef: req(r.property_ref),
+  propertyLabel: req(r.property_label),
+  status: req(r.status) as GrowthExternalConnectionRecord['status'],
+  scopes: strings(r.scopes_json),
+  lastVerifiedAt: text(r.last_verified_at),
+  lastSyncAt: text(r.last_sync_at),
+  lastSuccessAt: text(r.last_success_at),
+  lastErrorCode: text(r.last_error_code),
+  lastErrorDetail: text(r.last_error_detail),
+  createdAt: req(r.created_at),
+  updatedAt: req(r.updated_at),
+});
+const externalObservation = (r: Row): GrowthExternalObservationRecord => ({
+  id: req(r.id),
+  ownerId: req(r.owner_id),
+  organisationId: req(r.organisation_id),
+  connectionId: req(r.connection_id),
+  provider: req(r.provider) as GrowthExternalProvider,
+  metric: req(r.metric),
+  value: num(r.value),
+  unit: req(r.unit),
+  currency: text(r.currency),
+  dimensions: object<Record<string, string>>(r.dimensions_json, {}),
+  periodStart: req(r.period_start),
+  periodEnd: req(r.period_end),
+  observedAt: req(r.observed_at),
+  providerRef: req(r.provider_ref),
+  verificationStatus: req(r.verification_status) as MetricVerificationStatus,
+  sourceMetadata: object<Record<string, unknown>>(r.source_metadata_json, {}),
+  dedupeKey: req(r.dedupe_key),
+  createdAt: req(r.created_at),
+});
+const externalSyncRun = (r: Row): GrowthExternalSyncRunRecord => ({
+  id: req(r.id),
+  ownerId: req(r.owner_id),
+  organisationId: req(r.organisation_id),
+  connectionId: req(r.connection_id),
+  provider: req(r.provider) as GrowthExternalProvider,
+  mode: req(r.mode) as GrowthExternalSyncRunRecord['mode'],
+  status: req(r.status) as GrowthExternalSyncRunRecord['status'],
+  rangeStart: req(r.range_start),
+  rangeEnd: req(r.range_end),
+  recordsRead: num(r.records_read),
+  recordsWritten: num(r.records_written),
+  recordsDeduplicated: num(r.records_deduplicated),
+  partial: bool(r.partial),
+  errorCode: text(r.error_code),
+  errorDetail: text(r.error_detail),
+  warnings: strings(r.warnings_json),
+  startedAt: req(r.started_at),
+  completedAt: text(r.completed_at),
+  createdAt: req(r.created_at),
 });
 
 export interface GrowthOperationsRepositoryOptions {
@@ -749,6 +813,208 @@ export function createGrowthOperationsRepository(
         'SELECT * FROM growth_reports WHERE owner_id = ? AND organisation_id = ? ORDER BY generated_at DESC',
         [ownerId, organisationId],
       ).map(report);
+    },
+    async createExternalConnection(ownerId, record) {
+      db.prepare(
+        `INSERT INTO growth_external_connections
+           (id, owner_id, organisation_id, provider, account_ref, account_label, property_ref, property_label,
+            status, scopes_json, last_verified_at, last_sync_at, last_success_at, last_error_code,
+            last_error_detail, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.provider,
+        record.accountRef,
+        record.accountLabel,
+        record.propertyRef,
+        record.propertyLabel,
+        record.status,
+        JSON.stringify(record.scopes),
+        record.lastVerifiedAt,
+        record.lastSyncAt,
+        record.lastSuccessAt,
+        record.lastErrorCode,
+        record.lastErrorDetail,
+        record.createdAt,
+        record.updatedAt,
+      );
+      return record;
+    },
+    async updateExternalConnection(ownerId, id, patch) {
+      const { scopes, ...fields } = patch;
+      updateRow('growth_external_connections', ownerId, id, fields, {
+        accountRef: 'account_ref',
+        accountLabel: 'account_label',
+        propertyRef: 'property_ref',
+        propertyLabel: 'property_label',
+        status: 'status',
+        lastVerifiedAt: 'last_verified_at',
+        lastSyncAt: 'last_sync_at',
+        lastSuccessAt: 'last_success_at',
+        lastErrorCode: 'last_error_code',
+        lastErrorDetail: 'last_error_detail',
+      });
+      if (scopes !== undefined)
+        db.prepare(
+          'UPDATE growth_external_connections SET scopes_json = ?, updated_at = ? WHERE owner_id = ? AND id = ?',
+        ).run(JSON.stringify(scopes), now(), ownerId, id);
+      const row = one('SELECT * FROM growth_external_connections WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? externalConnection(row) : null;
+    },
+    async getExternalConnection(ownerId, id) {
+      const row = one('SELECT * FROM growth_external_connections WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? externalConnection(row) : null;
+    },
+    async findExternalConnection(ownerId, organisationId, provider, propertyRef) {
+      const row = one(
+        'SELECT * FROM growth_external_connections WHERE owner_id = ? AND organisation_id = ? AND provider = ? AND property_ref = ?',
+        [ownerId, organisationId, provider, propertyRef],
+      );
+      return row ? externalConnection(row) : null;
+    },
+    async listExternalConnections(ownerId, organisationId) {
+      return all(
+        'SELECT * FROM growth_external_connections WHERE owner_id = ? AND organisation_id = ? ORDER BY provider, created_at DESC',
+        [ownerId, organisationId],
+      ).map(externalConnection);
+    },
+    async insertExternalObservation(ownerId, record) {
+      const result = db
+        .prepare(
+          `INSERT INTO growth_external_observations
+             (id, owner_id, organisation_id, connection_id, provider, metric, value, unit, currency,
+              dimensions_json, period_start, period_end, observed_at, provider_ref, verification_status,
+              source_metadata_json, dedupe_key, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (owner_id, dedupe_key) DO NOTHING`,
+        )
+        .run(
+          record.id,
+          ownerId,
+          record.organisationId,
+          record.connectionId,
+          record.provider,
+          record.metric,
+          record.value,
+          record.unit,
+          record.currency,
+          JSON.stringify(record.dimensions),
+          record.periodStart,
+          record.periodEnd,
+          record.observedAt,
+          record.providerRef,
+          record.verificationStatus,
+          JSON.stringify(record.sourceMetadata),
+          record.dedupeKey,
+          record.createdAt,
+        );
+      return Number(result.changes) > 0;
+    },
+    async listExternalObservations(ownerId, organisationId, connectionId) {
+      return connectionId
+        ? all(
+            'SELECT * FROM growth_external_observations WHERE owner_id = ? AND organisation_id = ? AND connection_id = ? ORDER BY observed_at DESC, period_start DESC',
+            [ownerId, organisationId, connectionId],
+          ).map(externalObservation)
+        : all(
+            'SELECT * FROM growth_external_observations WHERE owner_id = ? AND organisation_id = ? ORDER BY observed_at DESC, period_start DESC',
+            [ownerId, organisationId],
+          ).map(externalObservation);
+    },
+    async createExternalSyncRun(ownerId, record) {
+      db.prepare(
+        `INSERT INTO growth_external_sync_runs
+           (id, owner_id, organisation_id, connection_id, provider, mode, status, range_start, range_end,
+            records_read, records_written, records_deduplicated, partial, error_code, error_detail,
+            warnings_json, started_at, completed_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        record.id,
+        ownerId,
+        record.organisationId,
+        record.connectionId,
+        record.provider,
+        record.mode,
+        record.status,
+        record.rangeStart,
+        record.rangeEnd,
+        record.recordsRead,
+        record.recordsWritten,
+        record.recordsDeduplicated,
+        record.partial ? 1 : 0,
+        record.errorCode,
+        record.errorDetail,
+        JSON.stringify(record.warnings),
+        record.startedAt,
+        record.completedAt,
+        record.createdAt,
+      );
+      return record;
+    },
+    async updateExternalSyncRun(ownerId, id, patch) {
+      const map: Record<string, string> = {
+        status: 'status',
+        recordsRead: 'records_read',
+        recordsWritten: 'records_written',
+        recordsDeduplicated: 'records_deduplicated',
+        partial: 'partial',
+        errorCode: 'error_code',
+        errorDetail: 'error_detail',
+        warnings: 'warnings_json',
+        completedAt: 'completed_at',
+      };
+      const entries = Object.entries(patch).filter(
+        ([key, value]) => value !== undefined && map[key] !== undefined,
+      );
+      if (entries.length > 0) {
+        db.prepare(
+          `UPDATE growth_external_sync_runs SET ${entries.map(([key]) => `${map[key]} = ?`).join(', ')} WHERE owner_id = ? AND id = ?`,
+        ).run(
+          ...(entries.map(([key, value]) =>
+            key === 'warnings'
+              ? JSON.stringify(value)
+              : key === 'partial'
+                ? value
+                  ? 1
+                  : 0
+                : value,
+          ) as never[]),
+          ownerId,
+          id,
+        );
+      }
+      const row = one('SELECT * FROM growth_external_sync_runs WHERE owner_id = ? AND id = ?', [
+        ownerId,
+        id,
+      ]);
+      return row ? externalSyncRun(row) : null;
+    },
+    async listExternalSyncRuns(ownerId, organisationId, connectionId, limit = 50) {
+      const bounded = Math.min(200, Math.max(1, limit));
+      return connectionId
+        ? all(
+            'SELECT * FROM growth_external_sync_runs WHERE owner_id = ? AND organisation_id = ? AND connection_id = ? ORDER BY started_at DESC LIMIT ?',
+            [ownerId, organisationId, connectionId, bounded],
+          ).map(externalSyncRun)
+        : all(
+            'SELECT * FROM growth_external_sync_runs WHERE owner_id = ? AND organisation_id = ? ORDER BY started_at DESC LIMIT ?',
+            [ownerId, organisationId, bounded],
+          ).map(externalSyncRun);
+    },
+    async latestExternalSyncRun(ownerId, connectionId) {
+      const row = one(
+        'SELECT * FROM growth_external_sync_runs WHERE owner_id = ? AND connection_id = ? ORDER BY started_at DESC LIMIT 1',
+        [ownerId, connectionId],
+      );
+      return row ? externalSyncRun(row) : null;
     },
   };
 }

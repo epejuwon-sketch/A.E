@@ -42,6 +42,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Business intelligence                                                | Owner-scoped market research, competitor evidence, customer hypotheses, opportunities, growth plans, reports and monitors                                   |
 | Business operations                                                  | Owner-scoped departments, roles, projects, workflows, CRM, budgets, support, people operations, SOPs, KPIs and management reports                           |
 | Growth operations                                                    | Campaigns, immutable versions, consent-aware audiences, attributed leads, experiments, metric provenance, analytics and reports                             |
+| Growth integrations                                                  | Verified GA4 and Search Console sources, normalised observations, deduplicated sync runs and provider-specific analytics                                    |
 | Knowledge intelligence                                               | Owner-scoped contextual retrieval, freshness, conflicts, entities and optional embeddings                                                                   |
 | Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence                                                                 |
 | Google Workspace                                                     | Search, approved create/update, verification and bounded indexing for Drive, Docs, Sheets, Slides and Forms                                                 |
@@ -186,6 +187,7 @@ Business operations, departments, workflows, KPIs and approval boundaries: [`doc
 Approval-gated business execution, verified outcomes, retries, compensation and audit evidence: [`docs/business-execution.md`](docs/business-execution.md).
 
 Growth campaigns, audiences, consent, attribution, experiments and measured outcomes: [`docs/growth-operations.md`](docs/growth-operations.md).
+Verified GA4 and Search Console ingestion, source verification, deduplication and provider analytics: [`docs/growth-integrations.md`](docs/growth-integrations.md).
 Email intelligence, account discovery, consent and retention: [`docs/email-intelligence.md`](docs/email-intelligence.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).

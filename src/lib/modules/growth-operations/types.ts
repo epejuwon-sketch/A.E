@@ -424,6 +424,118 @@ export interface GrowthReportRecord {
   generatedAt: string;
   createdBy: string;
 }
+export const GROWTH_EXTERNAL_PROVIDERS = ['google_analytics_4', 'google_search_console'] as const;
+export type GrowthExternalProvider = (typeof GROWTH_EXTERNAL_PROVIDERS)[number];
+export const GROWTH_EXTERNAL_CONNECTION_STATUSES = [
+  'connected',
+  'permission_insufficient',
+  'error',
+  'revoked',
+] as const;
+export type GrowthExternalConnectionStatus = (typeof GROWTH_EXTERNAL_CONNECTION_STATUSES)[number];
+export const GROWTH_EXTERNAL_SYNC_STATUSES = [
+  'running',
+  'completed',
+  'partial',
+  'failed',
+  'cancelled',
+] as const;
+export type GrowthExternalSyncStatus = (typeof GROWTH_EXTERNAL_SYNC_STATUSES)[number];
+export type GrowthExternalSyncMode = 'manual' | 'scheduled' | 'backfill';
+
+export interface GrowthExternalConnectionRecord {
+  id: string;
+  ownerId: string;
+  organisationId: string;
+  provider: GrowthExternalProvider;
+  accountRef: string;
+  accountLabel: string;
+  propertyRef: string;
+  propertyLabel: string;
+  status: GrowthExternalConnectionStatus;
+  scopes: string[];
+  lastVerifiedAt: string | null;
+  lastSyncAt: string | null;
+  lastSuccessAt: string | null;
+  lastErrorCode: string | null;
+  lastErrorDetail: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GrowthExternalObservationRecord {
+  id: string;
+  ownerId: string;
+  organisationId: string;
+  connectionId: string;
+  provider: GrowthExternalProvider;
+  metric: string;
+  value: number;
+  unit: string;
+  currency: string | null;
+  dimensions: Record<string, string>;
+  periodStart: string;
+  periodEnd: string;
+  observedAt: string;
+  providerRef: string;
+  verificationStatus: MetricVerificationStatus;
+  sourceMetadata: Record<string, unknown>;
+  dedupeKey: string;
+  createdAt: string;
+}
+
+export interface GrowthExternalSyncRunRecord {
+  id: string;
+  ownerId: string;
+  organisationId: string;
+  connectionId: string;
+  provider: GrowthExternalProvider;
+  mode: GrowthExternalSyncMode;
+  status: GrowthExternalSyncStatus;
+  rangeStart: string;
+  rangeEnd: string;
+  recordsRead: number;
+  recordsWritten: number;
+  recordsDeduplicated: number;
+  partial: boolean;
+  errorCode: string | null;
+  errorDetail: string | null;
+  warnings: string[];
+  startedAt: string;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface GrowthExternalSourceSummary {
+  connection: GrowthExternalConnectionRecord;
+  state: 'verified' | 'stale' | 'error' | 'disconnected' | 'unverified';
+  freshnessDays: number | null;
+  lastRun: GrowthExternalSyncRunRecord | null;
+  detail: string;
+  limitations: string[];
+}
+
+export interface GrowthExternalMetricSummary {
+  provider: GrowthExternalProvider;
+  section: string;
+  metric: string;
+  value: number | null;
+  unit: string;
+  currency: string | null;
+  sampleCount: number;
+  aggregation: 'sum' | 'average' | 'ratio';
+  periodStart: string | null;
+  periodEnd: string | null;
+  verification: MetricVerificationStatus | 'mixed';
+  detail: string;
+}
+
+export interface GrowthExternalAnalytics {
+  sources: GrowthExternalSourceSummary[];
+  metrics: GrowthExternalMetricSummary[];
+  limitations: string[];
+}
+
 export interface GrowthMetricSummary {
   metric: MetricName;
   value: number | null;
@@ -448,6 +560,7 @@ export interface GrowthAnalytics {
     detail: string;
   };
   provenance: GrowthMetricRecord[];
+  external: GrowthExternalAnalytics;
   limitations: string[];
 }
 export interface GrowthRecommendation {
@@ -491,6 +604,8 @@ export interface GrowthOverview {
     sourceId: string | null;
     createdAt: string;
   }>;
+  externalSources: GrowthExternalSourceSummary[];
+  externalSyncRuns: GrowthExternalSyncRunRecord[];
   capabilities: GrowthCapabilityView;
   status: {
     storage: { state: 'ready' | 'error'; detail: string };
@@ -586,6 +701,57 @@ export interface GrowthOperationsRepository {
   ): Promise<GrowthMetricRecord[]>;
   createReport(ownerId: string, record: GrowthReportRecord): Promise<GrowthReportRecord>;
   listReports(ownerId: string, organisationId: string): Promise<GrowthReportRecord[]>;
+  createExternalConnection(
+    ownerId: string,
+    record: GrowthExternalConnectionRecord,
+  ): Promise<GrowthExternalConnectionRecord>;
+  updateExternalConnection(
+    ownerId: string,
+    id: string,
+    patch: Partial<GrowthExternalConnectionRecord>,
+  ): Promise<GrowthExternalConnectionRecord | null>;
+  getExternalConnection(
+    ownerId: string,
+    id: string,
+  ): Promise<GrowthExternalConnectionRecord | null>;
+  findExternalConnection(
+    ownerId: string,
+    organisationId: string,
+    provider: GrowthExternalProvider,
+    propertyRef: string,
+  ): Promise<GrowthExternalConnectionRecord | null>;
+  listExternalConnections(
+    ownerId: string,
+    organisationId: string,
+  ): Promise<GrowthExternalConnectionRecord[]>;
+  insertExternalObservation(
+    ownerId: string,
+    record: GrowthExternalObservationRecord,
+  ): Promise<boolean>;
+  listExternalObservations(
+    ownerId: string,
+    organisationId: string,
+    connectionId?: string | null,
+  ): Promise<GrowthExternalObservationRecord[]>;
+  createExternalSyncRun(
+    ownerId: string,
+    record: GrowthExternalSyncRunRecord,
+  ): Promise<GrowthExternalSyncRunRecord>;
+  updateExternalSyncRun(
+    ownerId: string,
+    id: string,
+    patch: Partial<GrowthExternalSyncRunRecord>,
+  ): Promise<GrowthExternalSyncRunRecord | null>;
+  listExternalSyncRuns(
+    ownerId: string,
+    organisationId: string,
+    connectionId?: string | null,
+    limit?: number,
+  ): Promise<GrowthExternalSyncRunRecord[]>;
+  latestExternalSyncRun(
+    ownerId: string,
+    connectionId: string,
+  ): Promise<GrowthExternalSyncRunRecord | null>;
 }
 export interface GrowthPermissionPort {
   assertPermission(

@@ -206,6 +206,8 @@ Metric observations carry source, period, attribution method and verification st
 
 Growth operations reads CRM contacts through Business Operations and emits Waterflow events. It does not access CARAVAN or any external database directly.
 
+Verified growth integrations are a read-only adapter over the existing Google connection. The module requests only GA4 and Search Console read scopes, validates a property or site before creating a connection, stores normalised provider observations with provenance and deduplicates repeated syncs. It never stores Google credentials, never publishes or spends, and never combines provider definitions with CRM conversions into a single unqualified number. The adapter is documented in [`docs/growth-integrations.md`](growth-integrations.md).
+
 ## CARAVAN separation
 
 CARAVAN owns its repository, database, runtime and deployment. A E holds a base URL and a token and

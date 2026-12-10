@@ -6,9 +6,12 @@ export {
 export type {
   CampaignApprovalRequest,
   CampaignExecutionRequest,
+  CreateExternalConnectionInput,
+  ExternalConnectionVerification,
   GrowthOperationsService,
   GrowthOperationsServiceOptions,
   LeadCreationResult,
+  SyncExternalConnectionInput,
 } from './service';
 export {
   createGrowthOperationsRepository,

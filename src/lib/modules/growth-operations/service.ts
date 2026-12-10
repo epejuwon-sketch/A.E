@@ -8,6 +8,13 @@ import {
   getBusinessOperationsService,
   type BusinessOperationsService,
 } from '@/lib/modules/business-operations';
+import {
+  DIGITAL_SERVICES,
+  getGoogleDigitalService,
+  type AnalyticsReport,
+  type DigitalService,
+  type SearchPerformanceReport,
+} from '@/lib/modules/google-digital';
 import type { GenerateResult, IntelligenceProvider } from '@/lib/modules/intelligence';
 import { getDefaultProvider } from '@/lib/modules/intelligence';
 import {
@@ -23,6 +30,7 @@ import {
   ValidationError,
 } from '@/lib/platform/errors';
 import { getGrowthOperationsRepository } from './repository';
+import { GROWTH_EXTERNAL_PROVIDERS } from './types';
 import type {
   CampaignStatus,
   CampaignVersionPayload,
@@ -43,6 +51,14 @@ import type {
   GrowthCapabilityView,
   GrowthExperimentObservationRecord,
   GrowthExperimentRecord,
+  GrowthExternalAnalytics,
+  GrowthExternalConnectionRecord,
+  GrowthExternalMetricSummary,
+  GrowthExternalObservationRecord,
+  GrowthExternalProvider,
+  GrowthExternalSourceSummary,
+  GrowthExternalSyncMode,
+  GrowthExternalSyncRunRecord,
   GrowthIntelligence,
   GrowthLeadRecord,
   GrowthMetricRecord,
@@ -73,6 +89,37 @@ const transitions: Record<CampaignStatus, CampaignStatus[]> = {
   cancelled: [],
 };
 const verified = new Set(['verified', 'provider_reported']);
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+function compactDate(value: string): string | null {
+  const match = /^(\d{4})(\d{2})(\d{2})$/.exec(value);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : datePattern.test(value) ? value : null;
+}
+function observationSection(observation: GrowthExternalObservationRecord): string {
+  const section = observation.sourceMetadata.section;
+  return typeof section === 'string' && section.length > 0 ? section : 'unknown';
+}
+
+function numeric(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+function externalUnit(provider: GrowthExternalProvider, metric: string): string {
+  if (provider === 'google_search_console') {
+    if (metric === 'clicks') return 'clicks';
+    if (metric === 'impressions') return 'impressions';
+    if (metric === 'ctr') return 'ratio';
+    if (metric === 'position') return 'position';
+    return 'count';
+  }
+  if (metric === 'activeUsers' || metric === 'totalUsers') return 'users';
+  if (metric === 'sessions' || metric === 'engagedSessions') return 'sessions';
+  if (metric === 'screenPageViews') return 'views';
+  if (metric === 'keyEvents') return 'events';
+  if (metric === 'engagementRate') return 'ratio';
+  return 'count';
+}
 
 export interface GrowthOperationsServiceOptions {
   repository?: GrowthOperationsRepository;
@@ -93,6 +140,10 @@ export interface GrowthOperationsServiceOptions {
     'createExecution' | 'startExecution' | 'list' | 'status'
   >;
   provider?: Pick<IntelligenceProvider, 'status' | 'generate'>;
+  digital?: Pick<
+    DigitalService,
+    'status' | 'analyticsProperties' | 'analyticsReport' | 'searchProperties' | 'searchPerformance'
+  >;
   bus?: WaterflowBus;
   now?: () => Date;
 }
@@ -115,6 +166,20 @@ export interface LeadCreationResult {
   contactId: string;
   communicationEligible: boolean;
   detail: string;
+}
+export interface CreateExternalConnectionInput {
+  provider: GrowthExternalProvider;
+  propertyRef: string;
+}
+export interface ExternalConnectionVerification {
+  connection: GrowthExternalConnectionRecord;
+  verified: boolean;
+  detail: string;
+}
+export interface SyncExternalConnectionInput {
+  startDate?: string;
+  endDate?: string;
+  mode?: GrowthExternalSyncMode;
 }
 
 export interface GrowthOperationsService {
@@ -248,6 +313,31 @@ export interface GrowthOperationsService {
     organisationId: string,
     workspaceId?: string | null,
   ): Promise<GrowthIntelligence>;
+  externalSources(ownerId: string, organisationId: string): Promise<GrowthExternalSourceSummary[]>;
+  connectExternalSource(
+    ownerId: string,
+    organisationId: string,
+    input: CreateExternalConnectionInput,
+  ): Promise<GrowthExternalConnectionRecord>;
+  verifyExternalSource(
+    ownerId: string,
+    connectionId: string,
+  ): Promise<ExternalConnectionVerification>;
+  disconnectExternalSource(
+    ownerId: string,
+    connectionId: string,
+  ): Promise<GrowthExternalConnectionRecord>;
+  syncExternalSource(
+    ownerId: string,
+    connectionId: string,
+    input?: SyncExternalConnectionInput,
+  ): Promise<GrowthExternalSyncRunRecord>;
+  externalSyncRuns(
+    ownerId: string,
+    connectionId: string,
+    limit?: number,
+  ): Promise<GrowthExternalSyncRunRecord[]>;
+  externalAnalytics(ownerId: string, organisationId: string): Promise<GrowthExternalAnalytics>;
 }
 
 export function createGrowthOperationsService(
@@ -257,6 +347,7 @@ export function createGrowthOperationsService(
   const operations = options.operations ?? getBusinessOperationsService();
   const business = options.business ?? getBusinessIntelligenceService();
   const provider = options.provider ?? getDefaultProvider();
+  const digital = options.digital ?? getGoogleDigitalService();
   const bus = options.bus ?? waterflow;
   const now = options.now ?? (() => new Date());
   const execution = () => options.execution ?? getBusinessExecutionService();
@@ -415,6 +506,7 @@ export function createGrowthOperationsService(
             : 'Derived values use only stored non-null metrics. Attribution limits still apply.',
       },
       provenance: records,
+      external: { sources: [], metrics: [], limitations: [] },
       limitations,
     };
   }
@@ -445,11 +537,301 @@ export function createGrowthOperationsService(
       `- Customer acquisition cost: ${analytics.derived.customerAcquisitionCost === null ? 'Unavailable' : analytics.derived.customerAcquisitionCost}`,
       `- Return on ad spend: ${analytics.derived.returnOnAdSpend === null ? 'Unavailable' : analytics.derived.returnOnAdSpend}`,
       '',
+      ...(analytics.external.metrics.length > 0
+        ? [
+            '## External provider metrics',
+            '| Provider | Metric | Value | Unit | Verification | Period |',
+            '| --- | --- | ---: | --- | --- | --- |',
+            ...analytics.external.metrics.map(
+              (entry) =>
+                `| ${entry.provider} | ${entry.metric} | ${entry.value === null ? 'Unavailable' : entry.value} | ${entry.unit || '—'} | ${entry.verification} | ${entry.periodStart ?? '—'} to ${entry.periodEnd ?? '—'} |`,
+            ),
+            '',
+          ]
+        : []),
       '## Limitations',
       ...analytics.limitations.map((entry) => `- ${entry}`),
+      ...analytics.external.limitations.map((entry) => `- ${entry}`),
       '',
       'This report is a snapshot of stored measurements. It does not prove causation or guarantee future performance.',
     ].join('\n');
+  }
+
+  const externalDigitalService: Record<GrowthExternalProvider, string> = {
+    google_analytics_4: 'google-analytics',
+    google_search_console: 'google-search-console',
+  };
+  const externalProviderId: Record<GrowthExternalProvider, 'analytics' | 'search-console'> = {
+    google_analytics_4: 'analytics',
+    google_search_console: 'search-console',
+  };
+  const externalLimitations: Record<GrowthExternalProvider, string[]> = {
+    google_analytics_4: [
+      'GA4 values are provider-reported and subject to Google sampling, thresholding and data freshness.',
+      'GA4 key events are not revenue. Revenue is only present when Google returns an authorised revenue metric.',
+      'Sessions and users are not the same measure and are never combined into one number.',
+    ],
+    google_search_console: [
+      'Search impressions are not unique visitors.',
+      'Average position is an average over the selected period, not an exact universal ranking.',
+      'Search Console data is subject to row limits, data freshness and final-data delays.',
+    ],
+  };
+  function safeDetail(error: unknown): string {
+    const message =
+      error instanceof Error ? error.message : 'The provider did not confirm the request.';
+    return message.replace(/\s+/g, ' ').trim().slice(0, 300);
+  }
+  function externalDate(value: string, name: string): string {
+    if (!datePattern.test(value) || Number.isNaN(new Date(`${value}T00:00:00.000Z`).getTime())) {
+      throw new ValidationError(`${name} must be a valid YYYY-MM-DD date.`);
+    }
+    return value;
+  }
+  function offsetDate(value: string, days: number): string {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+  function syncRange(input: SyncExternalConnectionInput = {}) {
+    const endDate = input.endDate
+      ? externalDate(input.endDate, 'endDate')
+      : iso(now()).slice(0, 10);
+    const startDate = input.startDate
+      ? externalDate(input.startDate, 'startDate')
+      : offsetDate(endDate, -6);
+    if (startDate > endDate)
+      throw new ValidationError('The sync start date must not follow the end date.');
+    const days =
+      (new Date(`${endDate}T00:00:00.000Z`).getTime() -
+        new Date(`${startDate}T00:00:00.000Z`).getTime()) /
+      86_400_000;
+    if (days > 366)
+      throw new ValidationError(
+        'A single sync is bounded to 366 days. Use a backfill in smaller ranges.',
+      );
+    return { startDate, endDate };
+  }
+  function externalScopes(provider: GrowthExternalProvider): string[] {
+    const service = DIGITAL_SERVICES.find((entry) => entry.id === externalDigitalService[provider]);
+    return service ? [...service.scopes] : [];
+  }
+  async function assertExternalReady(ownerId: string, provider: GrowthExternalProvider) {
+    const status = await digital.status(ownerId);
+    if (!status.account.connected || status.account.revoked || status.account.expired) {
+      throw new ConflictError(
+        'The Google account is not connected. Reconnect it in Integrations before syncing growth data.',
+      );
+    }
+    const providerStatus = status.providers.find(
+      (entry) => entry.id === externalProviderId[provider],
+    );
+    if (!providerStatus?.verified) {
+      throw new ConflictError(
+        `${providerStatus?.name ?? provider} is not verified. Verify the Google connection in Integrations first.`,
+      );
+    }
+    return providerStatus;
+  }
+  async function discoverExternalSource(
+    ownerId: string,
+    provider: GrowthExternalProvider,
+    propertyRef: string,
+  ) {
+    const range = syncRange();
+    if (provider === 'google_analytics_4') {
+      const normalisedRef = /^\d+$/.test(propertyRef) ? `properties/${propertyRef}` : propertyRef;
+      const items: Awaited<ReturnType<typeof digital.analyticsProperties>>['items'] = [];
+      let pageToken: string | undefined;
+      for (let page = 0; page < 5; page += 1) {
+        const result = await digital.analyticsProperties(ownerId, {
+          pageSize: 200,
+          ...(pageToken ? { pageToken } : {}),
+        });
+        items.push(...result.items);
+        if (!result.nextPageToken) break;
+        pageToken = result.nextPageToken;
+      }
+      const property = items.find((entry) => entry.propertyId === normalisedRef);
+      if (!property)
+        throw new ValidationError(
+          'That GA4 property is not accessible to the connected Google account.',
+        );
+      await digital.analyticsReport(ownerId, {
+        propertyId: property.propertyId,
+        ...range,
+        dimensions: ['date'],
+        metrics: ['sessions'],
+        limit: 1,
+      });
+      return {
+        accountRef: property.propertyId,
+        accountLabel: property.accountName || property.displayName,
+        propertyRef: property.propertyId,
+        propertyLabel: property.displayName || property.propertyId,
+        detail: `GA4 property ${property.displayName || property.propertyId} returned a real Data API report.`,
+      };
+    }
+    const properties = await digital.searchProperties(ownerId);
+    const site = properties.find((entry) => entry.siteUrl === propertyRef);
+    if (!site)
+      throw new ValidationError(
+        'That Search Console property is not accessible to the connected Google account.',
+      );
+    await digital.searchPerformance(ownerId, {
+      siteUrl: site.siteUrl,
+      ...range,
+      dimensions: ['date'],
+      rowLimit: 1,
+    });
+    return {
+      accountRef: site.siteUrl,
+      accountLabel: site.siteUrl,
+      propertyRef: site.siteUrl,
+      propertyLabel: site.siteUrl,
+      detail: `Search Console property ${site.siteUrl} returned a real Search Analytics response.`,
+    };
+  }
+  async function sourceSummaries(
+    ownerId: string,
+    organisationId: string,
+  ): Promise<GrowthExternalSourceSummary[]> {
+    const connections = await repository.listExternalConnections(ownerId, organisationId);
+    return Promise.all(
+      connections.map(async (connection) => {
+        const lastRun = await repository.latestExternalSyncRun(ownerId, connection.id);
+        const freshnessDays = connection.lastSuccessAt
+          ? Math.max(
+              0,
+              Math.floor(
+                (now().getTime() - new Date(connection.lastSuccessAt).getTime()) / 86_400_000,
+              ),
+            )
+          : null;
+        const state: GrowthExternalSourceSummary['state'] =
+          connection.status === 'revoked'
+            ? 'disconnected'
+            : connection.status === 'error' || connection.status === 'permission_insufficient'
+              ? 'error'
+              : connection.lastSuccessAt === null
+                ? 'unverified'
+                : freshnessDays !== null && freshnessDays <= 7
+                  ? 'verified'
+                  : 'stale';
+        return {
+          connection,
+          state,
+          freshnessDays,
+          lastRun,
+          detail:
+            state === 'disconnected'
+              ? 'Disconnected by the owner. This source cannot sync until it is connected again.'
+              : state === 'error'
+                ? (connection.lastErrorDetail ?? 'The last provider validation failed.')
+                : state === 'unverified'
+                  ? 'The connection is verified but no successful sync has completed yet.'
+                  : state === 'stale'
+                    ? `The last successful sync was ${freshnessDays ?? 'unknown'} day(s) ago.`
+                    : 'The connection is verified and recent provider data is stored.',
+          limitations: externalLimitations[connection.provider],
+        };
+      }),
+    );
+  }
+  function externalMetricSummaries(
+    observations: GrowthExternalObservationRecord[],
+  ): GrowthExternalMetricSummary[] {
+    const latest = new Map<string, GrowthExternalObservationRecord>();
+    for (const observation of observations) {
+      const section = observationSection(observation);
+      const key = `${observation.provider}|${section}|${observation.providerRef}|${observation.metric}`;
+      if (!latest.has(key)) latest.set(key, observation);
+    }
+    const rows = [...latest.values()];
+    const totals = new Map<string, number>();
+    for (const row of rows) {
+      const section = observationSection(row);
+      const key = `${row.provider}|${section}|${row.metric}`;
+      totals.set(key, (totals.get(key) ?? 0) + row.value);
+    }
+    const groups = new Map<string, GrowthExternalObservationRecord[]>();
+    for (const row of rows) {
+      const section = observationSection(row);
+      const key = `${row.provider}|${section}|${row.metric}|${row.unit}|${row.currency ?? ''}`;
+      const group = groups.get(key) ?? [];
+      group.push(row);
+      groups.set(key, group);
+    }
+    return [...groups.entries()].map(([key, group]) => {
+      const first = group[0]!;
+      const [provider = '', section = '', metric = '', unit = '', currency = ''] = key.split('|');
+      const average = group.reduce((sum, row) => sum + row.value, 0) / group.length;
+      const clicks = totals.get(`${first.provider}|${section}|clicks`);
+      const impressions = totals.get(`${first.provider}|${section}|impressions`);
+      let value = average;
+      let aggregation: GrowthExternalMetricSummary['aggregation'] = 'average';
+      if (
+        metric === 'ctr' &&
+        clicks !== undefined &&
+        impressions !== undefined &&
+        impressions > 0
+      ) {
+        value = clicks / impressions;
+        aggregation = 'ratio';
+      } else if (metric === 'position') {
+        value = average;
+        aggregation = 'average';
+      } else if (!['position', 'engagementRate'].includes(metric)) {
+        value = totals.get(`${first.provider}|${section}|${metric}`) ?? average;
+        aggregation = 'sum';
+      }
+      const verifications = [...new Set(group.map((row) => row.verificationStatus))];
+      const starts = group.map((row) => row.periodStart).sort();
+      const ends = group.map((row) => row.periodEnd).sort();
+      return {
+        provider: provider as GrowthExternalProvider,
+        section,
+        metric,
+        value: Number(value.toFixed(6)),
+        unit,
+        currency: currency || null,
+        sampleCount: group.length,
+        aggregation,
+        periodStart: starts[0] ?? null,
+        periodEnd: ends.at(-1) ?? null,
+        verification: verifications.length === 1 ? verifications[0]! : 'mixed',
+        detail:
+          aggregation === 'sum'
+            ? 'Summed within this provider section from deduplicated observations. Sections overlap and are never added together.'
+            : aggregation === 'ratio'
+              ? 'Derived from provider-reported clicks and impressions in the same section and period.'
+              : 'Averaged within this provider section. A simple average may not equal a weighted provider total.',
+      };
+    });
+  }
+
+  async function externalAnalyticsFor(
+    ownerId: string,
+    organisationId: string,
+  ): Promise<GrowthExternalAnalytics> {
+    const [sources, allObservations] = await Promise.all([
+      sourceSummaries(ownerId, organisationId),
+      repository.listExternalObservations(ownerId, organisationId),
+    ]);
+    const since = offsetDate(iso(now()).slice(0, 10), -30);
+    const observations = allObservations.filter((entry) => entry.periodEnd >= since);
+    return {
+      sources,
+      metrics: externalMetricSummaries(observations),
+      limitations: [
+        'Provider-reported values are not internally verified business results.',
+        'Cross-provider definitions are not combined. GA4 sessions, Search Console impressions and CRM leads remain separate.',
+        'Provider sections can overlap. Values from different sections are displayed separately and are never added together.',
+        'No currency conversion is performed. Original currency is preserved where the provider supplies it.',
+        'A missing provider metric is not zero; it means the provider did not return a value.',
+        'Attribution between provider metrics and CRM conversions requires a documented method and is not inferred here.',
+      ],
+    };
   }
 
   return {
@@ -503,6 +885,8 @@ export function createGrowthOperationsService(
           metrics: [],
           reports: [],
           executions: [],
+          externalSources: [],
+          externalSyncRuns: [],
           capabilities: await capabilityView(ownerId),
           status: {
             storage: await repository.describe(ownerId),
@@ -523,6 +907,8 @@ export function createGrowthOperationsService(
         metrics,
         reports,
         executions,
+        externalSources,
+        externalSyncRuns,
       ] = await Promise.all([
         repository.listObjectives(ownerId, selected.id),
         repository.listSegments(ownerId, selected.id),
@@ -533,6 +919,8 @@ export function createGrowthOperationsService(
         repository.listMetrics(ownerId, selected.id),
         repository.listReports(ownerId, selected.id),
         execution().list(ownerId, { organisationId: selected.id, limit: 50 }),
+        sourceSummaries(ownerId, selected.id),
+        repository.listExternalSyncRuns(ownerId, selected.id, null, 20),
       ]);
       return {
         organisations: organisations.map((entry) => ({
@@ -562,6 +950,8 @@ export function createGrowthOperationsService(
             sourceId: entry.sourceId,
             createdAt: entry.createdAt,
           })),
+        externalSources,
+        externalSyncRuns,
         capabilities: await capabilityView(ownerId),
         status: {
           storage: await repository.describe(ownerId),
@@ -1378,8 +1768,14 @@ export function createGrowthOperationsService(
     },
     async analytics(ownerId, organisationId, campaignId) {
       await orgOrThrow(ownerId, organisationId);
-      const metrics = await repository.listMetrics(ownerId, organisationId, campaignId ?? null);
-      return analyticsFrom(metrics, campaignId ?? null, iso(now()));
+      const [metrics, external] = await Promise.all([
+        repository.listMetrics(ownerId, organisationId, campaignId ?? null),
+        externalAnalyticsFor(ownerId, organisationId),
+      ]);
+      return {
+        ...analyticsFrom(metrics, campaignId ?? null, iso(now())),
+        external,
+      };
     },
     async generateReport(ownerId, organisationId, input) {
       await orgOrThrow(ownerId, organisationId);
@@ -1460,7 +1856,504 @@ export function createGrowthOperationsService(
       }
       return { workspaceId: workspaceId ?? null, recommendations, opportunities, limitations };
     },
+    async externalSources(ownerId, organisationId) {
+      await orgOrThrow(ownerId, organisationId);
+      return sourceSummaries(ownerId, organisationId);
+    },
+    async connectExternalSource(ownerId, organisationId, input) {
+      await orgOrThrow(ownerId, organisationId);
+      await permit(ownerId, organisationId, 'report.generate');
+      if (!GROWTH_EXTERNAL_PROVIDERS.includes(input.provider))
+        throw new ValidationError('Unsupported growth external provider.');
+      const propertyRef = input.propertyRef.trim();
+      if (!propertyRef) throw new ValidationError('A property or site identifier is required.');
+      await assertExternalReady(ownerId, input.provider);
+      const discovered = await discoverExternalSource(ownerId, input.provider, propertyRef);
+      const at = iso(now());
+      const existing = await repository.findExternalConnection(
+        ownerId,
+        organisationId,
+        input.provider,
+        discovered.propertyRef,
+      );
+      if (existing) {
+        const updated = await repository.updateExternalConnection(ownerId, existing.id, {
+          accountRef: discovered.accountRef,
+          accountLabel: discovered.accountLabel,
+          propertyLabel: discovered.propertyLabel,
+          status: 'connected',
+          scopes: externalScopes(input.provider),
+          lastVerifiedAt: at,
+          lastErrorCode: null,
+          lastErrorDetail: null,
+          updatedAt: at,
+        });
+        if (!updated) throw new NotFoundError('Growth external connection not found.');
+        publish(WATERFLOW_TOPICS.growthExternalConnected, {
+          connectionId: updated.id,
+          organisationId,
+          provider: updated.provider,
+          reconnected: true,
+        });
+        return updated;
+      }
+      const record = await repository.createExternalConnection(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId,
+        provider: input.provider,
+        accountRef: discovered.accountRef,
+        accountLabel: discovered.accountLabel,
+        propertyRef: discovered.propertyRef,
+        propertyLabel: discovered.propertyLabel,
+        status: 'connected',
+        scopes: externalScopes(input.provider),
+        lastVerifiedAt: at,
+        lastSyncAt: null,
+        lastSuccessAt: null,
+        lastErrorCode: null,
+        lastErrorDetail: null,
+        createdAt: at,
+        updatedAt: at,
+      });
+      publish(WATERFLOW_TOPICS.growthExternalConnected, {
+        connectionId: record.id,
+        organisationId,
+        provider: record.provider,
+        reconnected: false,
+      });
+      return record;
+    },
+    async verifyExternalSource(ownerId, connectionId) {
+      const connection = await repository.getExternalConnection(ownerId, connectionId);
+      if (!connection) throw new NotFoundError('Growth external connection not found.');
+      const at = iso(now());
+      try {
+        await assertExternalReady(ownerId, connection.provider);
+        const discovered = await discoverExternalSource(
+          ownerId,
+          connection.provider,
+          connection.propertyRef,
+        );
+        const updated = await repository.updateExternalConnection(ownerId, connection.id, {
+          accountRef: discovered.accountRef,
+          accountLabel: discovered.accountLabel,
+          propertyLabel: discovered.propertyLabel,
+          status: 'connected',
+          lastVerifiedAt: at,
+          lastErrorCode: null,
+          lastErrorDetail: null,
+          updatedAt: at,
+        });
+        publish(WATERFLOW_TOPICS.growthExternalVerified, {
+          connectionId: connection.id,
+          organisationId: connection.organisationId,
+          provider: connection.provider,
+          verified: true,
+        });
+        return {
+          connection: updated ?? connection,
+          verified: true,
+          detail: discovered.detail,
+        };
+      } catch (error) {
+        const detail = safeDetail(error);
+        const status = error instanceof ConflictError ? 'permission_insufficient' : 'error';
+        const updated = await repository.updateExternalConnection(ownerId, connection.id, {
+          status,
+          lastErrorCode: 'verification_failed',
+          lastErrorDetail: detail,
+          updatedAt: at,
+        });
+        publish(WATERFLOW_TOPICS.growthExternalVerified, {
+          connectionId: connection.id,
+          organisationId: connection.organisationId,
+          provider: connection.provider,
+          verified: false,
+          detail,
+        });
+        return { connection: updated ?? connection, verified: false, detail };
+      }
+    },
+    async disconnectExternalSource(ownerId, connectionId) {
+      const connection = await repository.getExternalConnection(ownerId, connectionId);
+      if (!connection) throw new NotFoundError('Growth external connection not found.');
+      const at = iso(now());
+      const updated = await repository.updateExternalConnection(ownerId, connection.id, {
+        status: 'revoked',
+        lastErrorCode: null,
+        lastErrorDetail: null,
+        updatedAt: at,
+      });
+      if (!updated) throw new NotFoundError('Growth external connection not found.');
+      publish(WATERFLOW_TOPICS.growthExternalDisconnected, {
+        connectionId: connection.id,
+        organisationId: connection.organisationId,
+        provider: connection.provider,
+        googleOAuthGrantRetained: true,
+      });
+      return updated;
+    },
+    async syncExternalSource(ownerId, connectionId, input = {}) {
+      const connection = await repository.getExternalConnection(ownerId, connectionId);
+      if (!connection) throw new NotFoundError('Growth external connection not found.');
+      if (connection.status === 'revoked')
+        throw new ConflictError('This growth source is disconnected. Reconnect it before syncing.');
+      const range = syncRange(input);
+      const mode = input.mode ?? 'manual';
+      const at = iso(now());
+      try {
+        await assertExternalReady(ownerId, connection.provider);
+      } catch (error) {
+        await repository.updateExternalConnection(ownerId, connection.id, {
+          status: 'permission_insufficient',
+          lastErrorCode: 'permission_insufficient',
+          lastErrorDetail: safeDetail(error),
+          updatedAt: at,
+        });
+        throw error;
+      }
+      const run = await repository.createExternalSyncRun(ownerId, {
+        id: randomUUID(),
+        ownerId,
+        organisationId: connection.organisationId,
+        connectionId: connection.id,
+        provider: connection.provider,
+        mode,
+        status: 'running',
+        rangeStart: range.startDate,
+        rangeEnd: range.endDate,
+        recordsRead: 0,
+        recordsWritten: 0,
+        recordsDeduplicated: 0,
+        partial: false,
+        errorCode: null,
+        errorDetail: null,
+        warnings: [],
+        startedAt: at,
+        completedAt: null,
+        createdAt: at,
+      });
+      publish(WATERFLOW_TOPICS.growthExternalSyncStarted, {
+        connectionId: connection.id,
+        organisationId: connection.organisationId,
+        provider: connection.provider,
+        mode,
+        rangeStart: range.startDate,
+        rangeEnd: range.endDate,
+        runId: run.id,
+      });
+      const sections =
+        connection.provider === 'google_analytics_4'
+          ? [
+              {
+                name: 'traffic',
+                load: () =>
+                  digital.analyticsReport(ownerId, {
+                    propertyId: connection.propertyRef,
+                    ...range,
+                    dimensions: ['date'],
+                    metrics: [
+                      'activeUsers',
+                      'totalUsers',
+                      'sessions',
+                      'engagedSessions',
+                      'engagementRate',
+                      'screenPageViews',
+                      'keyEvents',
+                    ],
+                    limit: 1_000,
+                  }),
+              },
+              {
+                name: 'acquisition',
+                load: () =>
+                  digital.analyticsReport(ownerId, {
+                    propertyId: connection.propertyRef,
+                    ...range,
+                    dimensions: ['date', 'sessionDefaultChannelGroup'],
+                    metrics: ['sessions', 'activeUsers', 'keyEvents'],
+                    limit: 1_000,
+                  }),
+              },
+              {
+                name: 'landing_pages',
+                load: () =>
+                  digital.analyticsReport(ownerId, {
+                    propertyId: connection.propertyRef,
+                    ...range,
+                    dimensions: ['date', 'landingPagePlusQueryString'],
+                    metrics: ['sessions', 'keyEvents'],
+                    limit: 1_000,
+                  }),
+              },
+            ]
+          : [
+              {
+                name: 'search_totals',
+                load: () =>
+                  digital.searchPerformance(ownerId, {
+                    siteUrl: connection.propertyRef,
+                    ...range,
+                    dimensions: ['date'],
+                    rowLimit: 1_000,
+                  }),
+              },
+              {
+                name: 'search_queries',
+                load: () =>
+                  digital.searchPerformance(ownerId, {
+                    siteUrl: connection.propertyRef,
+                    ...range,
+                    dimensions: ['date', 'query'],
+                    rowLimit: 1_000,
+                  }),
+              },
+              {
+                name: 'search_pages',
+                load: () =>
+                  digital.searchPerformance(ownerId, {
+                    siteUrl: connection.propertyRef,
+                    ...range,
+                    dimensions: ['date', 'page'],
+                    rowLimit: 1_000,
+                  }),
+              },
+              {
+                name: 'search_countries',
+                load: () =>
+                  digital.searchPerformance(ownerId, {
+                    siteUrl: connection.propertyRef,
+                    ...range,
+                    dimensions: ['date', 'country'],
+                    rowLimit: 1_000,
+                  }),
+              },
+              {
+                name: 'search_devices',
+                load: () =>
+                  digital.searchPerformance(ownerId, {
+                    siteUrl: connection.propertyRef,
+                    ...range,
+                    dimensions: ['date', 'device'],
+                    rowLimit: 1_000,
+                  }),
+              },
+            ];
+      let recordsRead = 0;
+      let recordsWritten = 0;
+      let recordsDeduplicated = 0;
+      let succeeded = 0;
+      const warnings: string[] = [];
+      for (const section of sections) {
+        try {
+          const report = await section.load();
+          const observations =
+            connection.provider === 'google_analytics_4'
+              ? ga4Observations(report as AnalyticsReport, connection, section.name, at)
+              : searchObservations(report as SearchPerformanceReport, connection, section.name, at);
+          recordsRead += observations.length;
+          for (const observation of observations) {
+            const inserted = await repository.insertExternalObservation(ownerId, observation);
+            if (inserted) recordsWritten += 1;
+            else recordsDeduplicated += 1;
+          }
+          succeeded += 1;
+        } catch (error) {
+          warnings.push(`${section.name}: ${safeDetail(error)}`);
+        }
+      }
+      const completedAt = iso(now());
+      const status: GrowthExternalSyncRunRecord['status'] =
+        succeeded === 0 ? 'failed' : warnings.length > 0 ? 'partial' : 'completed';
+      const detail =
+        status === 'failed'
+          ? warnings.join(' | ') || 'Every provider section failed.'
+          : status === 'partial'
+            ? warnings.join(' | ')
+            : null;
+      const updatedRun = await repository.updateExternalSyncRun(ownerId, run.id, {
+        status,
+        recordsRead,
+        recordsWritten,
+        recordsDeduplicated,
+        partial: status === 'partial',
+        errorCode: status === 'failed' ? 'provider_sync_failed' : null,
+        errorDetail: detail,
+        warnings,
+        completedAt,
+      });
+      await repository.updateExternalConnection(ownerId, connection.id, {
+        status: status === 'failed' ? 'error' : 'connected',
+        lastSyncAt: completedAt,
+        ...(succeeded > 0 ? { lastSuccessAt: completedAt } : {}),
+        lastErrorCode:
+          status === 'failed'
+            ? 'provider_sync_failed'
+            : status === 'partial'
+              ? 'partial_sync'
+              : null,
+        lastErrorDetail: detail,
+        updatedAt: completedAt,
+      });
+      publish(
+        status === 'failed'
+          ? WATERFLOW_TOPICS.growthExternalSyncFailed
+          : WATERFLOW_TOPICS.growthExternalSyncCompleted,
+        {
+          connectionId: connection.id,
+          organisationId: connection.organisationId,
+          provider: connection.provider,
+          runId: run.id,
+          status,
+          recordsRead,
+          recordsWritten,
+          recordsDeduplicated,
+          partial: status === 'partial',
+        },
+      );
+      return updatedRun ?? run;
+    },
+    async externalSyncRuns(ownerId, connectionId, limit) {
+      const connection = await repository.getExternalConnection(ownerId, connectionId);
+      if (!connection) throw new NotFoundError('Growth external connection not found.');
+      return repository.listExternalSyncRuns(
+        ownerId,
+        connection.organisationId,
+        connection.id,
+        limit,
+      );
+    },
+    async externalAnalytics(ownerId, organisationId) {
+      await orgOrThrow(ownerId, organisationId);
+      return externalAnalyticsFor(ownerId, organisationId);
+    },
   };
+}
+
+function ga4Observations(
+  report: AnalyticsReport,
+  connection: GrowthExternalConnectionRecord,
+  section: string,
+  at: string,
+): GrowthExternalObservationRecord[] {
+  const observations: GrowthExternalObservationRecord[] = [];
+  for (const row of report.rows) {
+    const date = compactDate(String(row.date ?? ''));
+    if (!date) continue;
+    const dimensions: Record<string, string> = {};
+    for (const dimension of report.dimensions) {
+      const value = row[dimension];
+      if (value !== undefined && value !== null) dimensions[dimension] = String(value);
+    }
+    for (const metric of report.metrics) {
+      const value = numeric(row[metric]);
+      if (value === null) continue;
+      const providerRef = `ga4:${connection.propertyRef}:${section}:${date}:${hash(dimensions).slice(0, 16)}`;
+      const currency = /revenue|cost|value/i.test(metric) ? report.currencyCode : null;
+      observations.push({
+        id: randomUUID(),
+        ownerId: connection.ownerId,
+        organisationId: connection.organisationId,
+        connectionId: connection.id,
+        provider: connection.provider,
+        metric,
+        value,
+        unit: externalUnit(connection.provider, metric),
+        currency,
+        dimensions,
+        periodStart: date,
+        periodEnd: date,
+        observedAt: report.observedAt,
+        providerRef,
+        verificationStatus: 'provider_reported',
+        sourceMetadata: {
+          section,
+          propertyId: report.propertyId,
+          dataFreshness: report.dataFreshness,
+          sampling: report.sampling,
+          rowCount: report.rowCount,
+          timeZone: report.timeZone,
+          currencyCode: report.currencyCode,
+          limitations: report.limitations,
+        },
+        dedupeKey: hash({
+          connectionId: connection.id,
+          provider: connection.provider,
+          metric,
+          periodStart: date,
+          periodEnd: date,
+          dimensions,
+          providerRef,
+        }),
+        createdAt: at,
+      });
+    }
+  }
+  return observations;
+}
+
+function searchObservations(
+  report: SearchPerformanceReport,
+  connection: GrowthExternalConnectionRecord,
+  section: string,
+  at: string,
+): GrowthExternalObservationRecord[] {
+  const observations: GrowthExternalObservationRecord[] = [];
+  for (const row of report.rows) {
+    const date = compactDate(row.keys[0] ?? '');
+    if (!date) continue;
+    const dimensions: Record<string, string> = {};
+    report.dimensions.forEach((dimension, index) => {
+      const value = row.keys[index];
+      if (value !== undefined) dimensions[dimension] = value;
+    });
+    const metrics: Array<[string, number]> = [
+      ['clicks', row.clicks],
+      ['impressions', row.impressions],
+      ['ctr', row.ctr],
+      ['position', row.position],
+    ];
+    for (const [metric, value] of metrics) {
+      if (!Number.isFinite(value)) continue;
+      const providerRef = `gsc:${connection.propertyRef}:${section}:${date}:${hash(dimensions).slice(0, 16)}`;
+      observations.push({
+        id: randomUUID(),
+        ownerId: connection.ownerId,
+        organisationId: connection.organisationId,
+        connectionId: connection.id,
+        provider: connection.provider,
+        metric,
+        value,
+        unit: externalUnit(connection.provider, metric),
+        currency: null,
+        dimensions,
+        periodStart: date,
+        periodEnd: date,
+        observedAt: report.observedAt,
+        providerRef,
+        verificationStatus: 'provider_reported',
+        sourceMetadata: {
+          section,
+          siteUrl: report.siteUrl,
+          responseAggregationType: report.responseAggregationType,
+          dimensions: report.dimensions,
+          limitations: report.limitations,
+        },
+        dedupeKey: hash({
+          connectionId: connection.id,
+          provider: connection.provider,
+          metric,
+          periodStart: date,
+          periodEnd: date,
+          dimensions,
+          providerRef,
+        }),
+        createdAt: at,
+      });
+    }
+  }
+  return observations;
 }
 
 function validateCriteria(criteria: SegmentCriteria[]): void {

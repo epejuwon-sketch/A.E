@@ -4194,6 +4194,80 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX growth_reports_owner_idx ON growth_reports (owner_id, organisation_id, generated_at DESC);
     `,
   },
+  {
+    version: 33,
+    name: 'growth_external_integrations_observations_and_sync_runs',
+    sql: `
+      CREATE TABLE growth_external_connections (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        provider TEXT NOT NULL CHECK (provider IN ('google_analytics_4','google_search_console')),
+        account_ref TEXT NOT NULL,
+        account_label TEXT NOT NULL DEFAULT '',
+        property_ref TEXT NOT NULL,
+        property_label TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('connected','permission_insufficient','error','revoked')),
+        scopes_json TEXT NOT NULL DEFAULT '[]',
+        last_verified_at TEXT,
+        last_sync_at TEXT,
+        last_success_at TEXT,
+        last_error_code TEXT,
+        last_error_detail TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, organisation_id, provider, property_ref)
+      );
+      CREATE INDEX growth_external_connections_owner_idx ON growth_external_connections (owner_id, organisation_id, provider, status);
+
+      CREATE TABLE growth_external_observations (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        connection_id TEXT NOT NULL REFERENCES growth_external_connections (id) ON DELETE CASCADE,
+        provider TEXT NOT NULL CHECK (provider IN ('google_analytics_4','google_search_console')),
+        metric TEXT NOT NULL,
+        value REAL NOT NULL,
+        unit TEXT NOT NULL DEFAULT '',
+        currency TEXT,
+        dimensions_json TEXT NOT NULL DEFAULT '{}',
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        observed_at TEXT NOT NULL,
+        provider_ref TEXT NOT NULL,
+        verification_status TEXT NOT NULL CHECK (verification_status IN ('unverified','manual','provider_reported','verified','estimated')),
+        source_metadata_json TEXT NOT NULL DEFAULT '{}',
+        dedupe_key TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, dedupe_key)
+      );
+      CREATE INDEX growth_external_observations_owner_idx ON growth_external_observations (owner_id, organisation_id, connection_id, metric, period_start DESC);
+      CREATE INDEX growth_external_observations_provider_idx ON growth_external_observations (owner_id, provider, metric, observed_at DESC);
+
+      CREATE TABLE growth_external_sync_runs (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        connection_id TEXT NOT NULL REFERENCES growth_external_connections (id) ON DELETE CASCADE,
+        provider TEXT NOT NULL CHECK (provider IN ('google_analytics_4','google_search_console')),
+        mode TEXT NOT NULL CHECK (mode IN ('manual','scheduled','backfill')),
+        status TEXT NOT NULL CHECK (status IN ('running','completed','partial','failed','cancelled')),
+        range_start TEXT NOT NULL,
+        range_end TEXT NOT NULL,
+        records_read INTEGER NOT NULL DEFAULT 0,
+        records_written INTEGER NOT NULL DEFAULT 0,
+        records_deduplicated INTEGER NOT NULL DEFAULT 0,
+        partial INTEGER NOT NULL DEFAULT 0 CHECK (partial IN (0,1)),
+        error_code TEXT,
+        error_detail TEXT,
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        started_at TEXT NOT NULL,
+        completed_at TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_external_sync_runs_owner_idx ON growth_external_sync_runs (owner_id, organisation_id, connection_id, started_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {
