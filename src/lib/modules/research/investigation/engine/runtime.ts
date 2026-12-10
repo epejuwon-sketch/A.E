@@ -4,6 +4,7 @@ import type { WaterflowTopic } from '@/lib/modules/waterflow/events';
 
 import type { FetchedPage } from '../../fetch';
 import type { SearchProvider } from '../../providers';
+import type { ResearchSynthesizer } from '../../synthesis';
 import type {
   ResearchBudgetRecord,
   ResearchProjectRecord,
@@ -28,6 +29,7 @@ export interface InvestigationEngineInput {
   knowledge: Pick<KnowledgeService, 'search'>;
   searchProvider: SearchProvider;
   pageFetcher: PageFetcher;
+  synthesizer?: ResearchSynthesizer;
   env: Env;
   searchStatus: SearchStatus;
   budget: InvestigationBudget;

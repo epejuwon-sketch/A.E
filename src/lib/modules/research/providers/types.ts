@@ -28,9 +28,17 @@ export interface SearchResultItem {
   publisher: string | null;
 }
 
+export const SEARCH_TOPICS = ['general', 'news'] as const;
+export type SearchTopic = (typeof SEARCH_TOPICS)[number];
+
 export interface SearchOptions {
   maxResults: number;
   signal?: AbortSignal;
+  topic?: SearchTopic;
+  days?: number | null;
+  includeDomains?: string[];
+  excludeDomains?: string[];
+  searchDepth?: 'basic' | 'advanced';
 }
 
 export interface SearchProvider {

@@ -10,6 +10,7 @@ import { ApiError, api } from '@/lib/client/api';
 import type {
   ResearchDetail,
   ResearchStatus,
+  ResearchTaskConversion,
   ResearchVersionComparison,
 } from '@/lib/modules/research';
 
@@ -63,6 +64,7 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
   );
   const [comparison, setComparison] = useState<ResearchVersionComparison | null>(null);
   const [comparing, setComparing] = useState(false);
+  const [taskConversion, setTaskConversion] = useState<ResearchTaskConversion | null>(null);
 
   const running = research.status === 'running';
   const selectedReport = useMemo(
@@ -94,6 +96,22 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
       window.clearInterval(timer);
     };
   }, [research.id, running]);
+
+  async function createTasks() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.post<{ conversion: ResearchTaskConversion }>(
+        `/api/research/${research.id}/tasks`,
+      );
+      setTaskConversion(result.conversion);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'The tasks could not be created.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function action(path: string, method: 'post' | 'delete' = 'post') {
     if (busy) return;
@@ -279,12 +297,28 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
             </button>
           ) : null}
           {research.latestReport ? (
-            <a
-              className="ae-button ae-button--quiet"
-              href={`/api/research/${research.id}/export?format=markdown`}
-            >
-              Export Markdown
-            </a>
+            <>
+              <a
+                className="ae-button ae-button--quiet"
+                href={`/api/research/${research.id}/export?format=markdown`}
+              >
+                Export Markdown
+              </a>
+              <a
+                className="ae-button ae-button--quiet"
+                href={`/api/research/${research.id}/export?format=txt`}
+              >
+                Export text
+              </a>
+              <button
+                type="button"
+                className="ae-button ae-button--quiet"
+                onClick={() => void createTasks()}
+                disabled={busy}
+              >
+                Create review tasks
+              </button>
+            </>
           ) : null}
           {canFollowUp ? (
             <button
@@ -305,6 +339,28 @@ export function ResearchDetailView({ initialResearch }: { initialResearch: Resea
             Delete
           </button>
         </div>
+
+        {taskConversion ? (
+          <div className="ae-card" role="status" style={{ marginTop: '1rem' }}>
+            <div className="ae-inline" style={{ justifyContent: 'space-between' }}>
+              <strong>Review plan created</strong>
+              <StatusPill tone="warning">
+                {taskConversion.planStatus.replaceAll('_', ' ')}
+              </StatusPill>
+            </div>
+            <p className="ae-fineprint">{taskConversion.summary}</p>
+            <p className="ae-fineprint">{taskConversion.disclaimer}</p>
+            <div className="ae-inline">
+              <Link href="/chat" className="ae-button ae-button--sm ae-button--quiet">
+                Open chat
+              </Link>
+              <span className="ae-fineprint">
+                {taskConversion.tasks.length} tasks · {taskConversion.approvalsRequired} approvals
+                required
+              </span>
+            </div>
+          </div>
+        ) : null}
 
         {confirmDelete ? (
           <div className="ae-confirm" role="alertdialog" aria-label="Delete research">

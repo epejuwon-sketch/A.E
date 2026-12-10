@@ -5,6 +5,7 @@ import { logger } from '@/lib/platform/logger';
 
 import {
   SearchProviderError,
+  type SearchOptions,
   type SearchProvider,
   type SearchProviderStatus,
   type SearchResultItem,
@@ -105,13 +106,7 @@ export function createTavilySearchProvider(options: TavilyProviderOptions = {}):
     });
   }
 
-  async function search(
-    query: string,
-    searchOptions: {
-      maxResults: number;
-      signal?: AbortSignal;
-    },
-  ): Promise<SearchResultItem[]> {
+  async function search(query: string, searchOptions: SearchOptions): Promise<SearchResultItem[]> {
     if (!apiKey) {
       throw new SearchProviderError('search_unconfigured', 'TAVILY_API_KEY is not set.');
     }
@@ -124,22 +119,31 @@ export function createTavilySearchProvider(options: TavilyProviderOptions = {}):
     const abort = () => controller.abort(searchOptions.signal?.reason);
     searchOptions.signal?.addEventListener('abort', abort, { once: true });
     try {
+      const body: Record<string, unknown> = {
+        query,
+        max_results: Math.min(
+          env.A_E_RESEARCH_MAX_RESULTS_PER_QUERY,
+          Math.max(1, searchOptions.maxResults),
+        ),
+        search_depth: searchOptions.searchDepth ?? 'basic',
+        include_answer: false,
+        include_raw_content: false,
+      };
+      if (searchOptions.topic) body.topic = searchOptions.topic;
+      if (searchOptions.days && searchOptions.days > 0) body.days = searchOptions.days;
+      if (searchOptions.includeDomains?.length) {
+        body.include_domains = searchOptions.includeDomains.slice(0, 20);
+      }
+      if (searchOptions.excludeDomains?.length) {
+        body.exclude_domains = searchOptions.excludeDomains.slice(0, 20);
+      }
       const response = await fetcher(baseUrl, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${apiKey}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify({
-          query,
-          max_results: Math.min(
-            env.A_E_RESEARCH_MAX_RESULTS_PER_QUERY,
-            Math.max(1, searchOptions.maxResults),
-          ),
-          search_depth: 'basic',
-          include_answer: false,
-          include_raw_content: false,
-        }),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
       if (!response.ok) {

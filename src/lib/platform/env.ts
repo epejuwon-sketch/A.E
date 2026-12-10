@@ -163,6 +163,7 @@ const envSchema = z.object({
   A_E_RESEARCH_MAX_RETRIES: integer(0, 3, 1),
   A_E_RESEARCH_STALE_DAYS: integer(30, 3_650, 365),
   A_E_RESEARCH_RATE_LIMIT: integer(1, 120, 10),
+  A_E_RESEARCH_MAX_MONITORS: integer(1, 100, 20),
   A_E_INVESTIGATION_MAX_STAGES: integer(2, 12, 8),
   A_E_INVESTIGATION_MAX_QUERIES: integer(1, 40, 16),
   A_E_INVESTIGATION_MAX_SOURCES: integer(1, 60, 24),

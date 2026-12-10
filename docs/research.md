@@ -96,6 +96,45 @@ connection.
 9. `cancel`, `archive` and soft `delete` are explicit owner actions. Running work can be cancelled;
    completed reports remain readable.
 
+## Web intelligence and continuous monitoring
+
+An objective is classified into a discovery kind (`news`, `company`, `market`, `competitor`,
+`funding`, `documentation`, `technical`, `academic`, `regulatory` and related kinds). The search
+adapter receives topic, recency, optional domain filters and depth constraints. Classification is
+deterministic and does not claim that a source was found.
+
+A monitor is an owner-scoped topic that runs the same bounded investigation on demand or through the
+existing durable job scheduler (`research.monitor`). Each run records:
+
+- the research report and its citations;
+- every retrieved source, with a stable source key and content hash;
+- whether the source is **new**, **changed** or **unchanged** since earlier runs;
+- only evidence and findings attributable to a new or changed source.
+
+A failed or blocked run records zero change. It never turns a new report row into a claimed market
+event. A monitor is paused, resumed or archived explicitly; an unavailable scheduler is reported as
+an error rather than silently ignored.
+
+## Grounded AI synthesis
+
+The report remains deterministic. When Gemini is connected and verified, an optional analytical
+synthesis is requested from the recorded evidence packet. The synthesis:
+
+- is labelled as analysis, not a quotation or an independent source;
+- must cite `[S#]` labels that exist in the report's source order;
+- is discarded if it contains an invalid label, no labels or less than a meaningful body;
+- is omitted with an explicit limitation when Gemini is unconfigured, unverified or unavailable.
+
+There is no silent provider fallback. The report and citations remain valid without synthesis.
+
+## Research to tasks
+
+`createTasks` converts a report with evidence-backed findings into a planning record. The generated
+plan contains a review step, an uncertainty-resolution step, a bounded planning step, an
+approval-gated execution step and a verification step. Execution remains `awaiting_approval`; the
+existing approval hash, expiry and owner policy apply. Research findings never grant execution
+permission. The conversion is idempotent for one research version.
+
 ## Boundaries
 
 | Boundary            | Location                              | Responsibility                                                                       |
@@ -108,6 +147,10 @@ connection.
 | Investigation       | `investigation/`                      | Stages, gaps, independence, confidence, budgets and version comparison               |
 | Extraction          | `extract.ts`                          | Readable text, metadata, source assessment, evidence, comparison                     |
 | Report              | `report.ts`                           | Deterministic Markdown, citations, conflicts, limitations                            |
+| AI synthesis        | `synthesis.ts`                        | Optional, citation-validated Gemini analysis of recorded evidence                    |
+| Discovery           | `discovery.ts`                        | Discovery kind, recency and provider search options                                  |
+| Monitoring          | `monitoring/`                         | Monitors, runs, source-change comparison and discovery log                           |
+| Task bridge         | `tasks.ts`                            | Approval-gated planning records from evidence-backed findings                        |
 | Storage             | `sqlite-repository.ts`                | Owner-scoped SQLite records and progress summaries                                   |
 | Internal knowledge  | `knowledge/`                          | Approved memory, projects, documents, Drive text and conversations                   |
 | Inter-module events | `waterflow/events.ts`                 | Research lifecycle topics and progress payloads                                      |
@@ -143,10 +186,22 @@ All endpoints require an owner session. Mutating requests also require a same-or
 | GET    | `/api/research/[id]/budget`                 | Investigation budget usage                   |
 | GET    | `/api/research/[id]/compare?from=&to=`      | Compare two report versions                  |
 | GET    | `/api/research/[id]/export?format=markdown` | Markdown download                            |
+| GET    | `/api/research/[id]/export?format=txt`      | Plain-text download                          |
+| POST   | `/api/research/[id]/tasks`                  | Create an approval-gated review plan         |
+| GET    | `/api/research/monitors`                    | List monitors and monitor status             |
+| POST   | `/api/research/monitors`                    | Create a monitor                             |
+| GET    | `/api/research/monitors/[id]`               | Monitor detail with runs and discoveries     |
+| PATCH  | `/api/research/monitors/[id]`               | Edit a monitor                               |
+| DELETE | `/api/research/monitors/[id]`               | Archive a monitor                            |
+| POST   | `/api/research/monitors/[id]/run`           | Run one monitored investigation              |
+| POST   | `/api/research/monitors/[id]/pause`         | Pause a monitor and its schedule             |
+| POST   | `/api/research/monitors/[id]/resume`        | Resume a monitor and its schedule            |
+| GET    | `/api/research/monitors/[id]/discoveries`   | Run history and discovery log                |
 | GET    | `/api/research/providers`                   | Provider status                              |
 | POST   | `/api/research/providers/verify`            | One bounded live provider verification       |
 
-Only Markdown export is implemented. PDF and DOCX return an honest `not_implemented` response.
+Markdown and plain-text export are implemented. PDF and DOCX return an honest `not_implemented`
+response.
 
 ## Security
 
@@ -161,10 +216,10 @@ Only Markdown export is implemented. PDF and DOCX return an honest `not_implemen
 - The report is deterministic and citation-checked; the model is not asked to invent quotes,
   statistics or sources.
 
-Known limitation: DNS is checked before the request, but the fetch is not pinned to the resolved
-address, so a hostile DNS server could rebind between the check and the request. A later hardening
-pass should connect to the validated address while preserving TLS SNI. This is documented rather
-than hidden.
+The fetcher validates the hostname once and connects through a pinned lookup, so the DNS-rebinding
+window between validation and connection is closed. Redirects repeat the full validation. The
+remaining limitation is that the provider itself controls what public results it returns; A E
+records the provider name, retrieval time and content hash so the provenance remains auditable.
 
 ## Configuration
 
@@ -176,7 +231,9 @@ TAVILY_API_KEY=...
 ```
 
 Leave both unset for internal-only research. Retrieval bounds, question limits, source limits,
-stale-source age and the per-owner rate limit are configurable.
+stale-source age, the per-owner rate limit and `A_E_RESEARCH_MAX_MONITORS` are configurable. A
+monitor with `cadence=manual` creates no schedule; recurring monitors use the job scheduler and the
+owner time zone.
 
 ## Tests
 
@@ -186,6 +243,10 @@ npx vitest run tests/unit/research-planning.test.ts \
   tests/unit/research-fetch.test.ts \
   tests/unit/research-report.test.ts \
   tests/unit/research-provider.test.ts \
-  tests/unit/research-service.test.ts
+  tests/unit/research-service.test.ts \
+  tests/unit/research-discovery.test.ts \
+  tests/unit/research-synthesis.test.ts \
+  tests/unit/research-monitor.test.ts \
+  tests/unit/research-tasks.test.ts
 npx playwright test tests/e2e/research.spec.ts
 ```

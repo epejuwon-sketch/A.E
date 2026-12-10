@@ -8,14 +8,16 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–28 of 30: the completed core foundation and post-core feature expansion**, including durable
+This repository contains **Prompts 01–31 of 40: the completed core foundation and post-core feature expansion**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
 automation, multimodal attachments, research and investigations, contextual knowledge
 intelligence, the owner account experience, the unified Google ecosystem integration hub, controlled Skillforge capability development, VIGIL security observability, real multimodal image generation, image versioning, browser voice playback, the Creative Studio
 visual workspace with versioned compositions and verified exports, Video Studio with versioned
 timelines, motion design, audio mixing and browser-verified video exports, and 3D Studio with
-procedural scenes, interactive WebGL previews and real GLB/glTF/OBJ/JSON exports. The interface,
+procedural scenes, interactive WebGL previews and real GLB/glTF/OBJ/JSON exports, plus advanced
+web intelligence, autonomous research, continuous market monitoring, grounded AI synthesis and
+research-to-task planning. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -144,7 +146,7 @@ src/
 │  │  ├─ google-drive/     OAuth, encrypted tokens, verification and metadata
 │  │  ├─ knowledge/        Unified owner-scoped knowledge search and source registry
 │  │  ├─ multimodal/       Image generation/editing orchestration, versions and media queries
-│  │  ├─ research/         Research planning, safe retrieval, evidence, sources and reports
+│  │  ├─ research/         Research planning, discovery, safe retrieval, evidence, monitors, reports
 │  │  ├─ studio/           Creative Studio projects, compositions, versions and exports
 │  │  ├─ video/            Video Studio timelines, narration, derived media and exports
 │  │  ├─ three/            Procedural DSL, isolated-vm compiler, scene schema, versions and exports

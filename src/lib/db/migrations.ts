@@ -2903,6 +2903,96 @@ export const MIGRATIONS: readonly Migration[] = [
         ON vault_provider_validations (owner_id, checked_at DESC);
     `,
   },
+  {
+    version: 27,
+    name: 'research_monitoring_topics_runs_and_discoveries',
+    sql: `
+      CREATE TABLE research_monitors (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        research_type TEXT NOT NULL,
+        discovery_kind TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('internal', 'hybrid')),
+        scope_json TEXT NOT NULL DEFAULT '{}',
+        cadence TEXT NOT NULL CHECK (cadence IN (
+          'manual', 'hourly', 'daily', 'weekly', 'monthly', 'interval'
+        )),
+        schedule_id TEXT,
+        status TEXT NOT NULL CHECK (status IN ('active', 'paused', 'error', 'archived')),
+        last_run_at TEXT,
+        next_run_at TEXT,
+        last_research_id TEXT,
+        last_change_summary TEXT,
+        consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_failures >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        archived_at TEXT
+      );
+
+      CREATE INDEX research_monitors_owner_idx
+        ON research_monitors (owner_id, status, updated_at DESC)
+        WHERE archived_at IS NULL;
+      CREATE INDEX research_monitors_schedule_idx
+        ON research_monitors (owner_id, schedule_id)
+        WHERE schedule_id IS NOT NULL;
+
+      CREATE TABLE research_monitor_runs (
+        id TEXT PRIMARY KEY,
+        monitor_id TEXT NOT NULL REFERENCES research_monitors (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        research_id TEXT REFERENCES research_projects (id) ON DELETE SET NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'running', 'completed', 'blocked', 'failed', 'skipped'
+        )),
+        trigger TEXT NOT NULL CHECK (trigger IN ('manual', 'schedule')),
+        job_id TEXT,
+        known_source_count INTEGER NOT NULL DEFAULT 0 CHECK (known_source_count >= 0),
+        new_source_count INTEGER NOT NULL DEFAULT 0 CHECK (new_source_count >= 0),
+        updated_source_count INTEGER NOT NULL DEFAULT 0 CHECK (updated_source_count >= 0),
+        new_evidence_count INTEGER NOT NULL DEFAULT 0 CHECK (new_evidence_count >= 0),
+        new_finding_count INTEGER NOT NULL DEFAULT 0 CHECK (new_finding_count >= 0),
+        change_summary TEXT NOT NULL DEFAULT '',
+        error_code TEXT,
+        started_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+
+      CREATE INDEX research_monitor_runs_monitor_idx
+        ON research_monitor_runs (owner_id, monitor_id, started_at DESC);
+
+      CREATE TABLE research_discoveries (
+        id TEXT PRIMARY KEY,
+        monitor_id TEXT NOT NULL REFERENCES research_monitors (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        run_id TEXT NOT NULL REFERENCES research_monitor_runs (id) ON DELETE CASCADE,
+        research_id TEXT NOT NULL,
+        source_id TEXT REFERENCES research_sources (id) ON DELETE SET NULL,
+        source_key TEXT NOT NULL,
+        canonical_url TEXT,
+        title TEXT NOT NULL,
+        publisher TEXT,
+        published_at TEXT,
+        first_seen_at TEXT NOT NULL,
+        content_hash TEXT,
+        change_kind TEXT NOT NULL CHECK (change_kind IN (
+          'new_source', 'updated_source', 'unchanged'
+        )),
+        is_new INTEGER NOT NULL DEFAULT 0 CHECK (is_new IN (0, 1)),
+        summary TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX research_discoveries_monitor_idx
+        ON research_discoveries (owner_id, monitor_id, created_at DESC);
+      CREATE INDEX research_discoveries_url_idx
+        ON research_discoveries (owner_id, monitor_id, canonical_url)
+        WHERE canonical_url IS NOT NULL;
+      CREATE INDEX research_discoveries_key_idx
+        ON research_discoveries (owner_id, monitor_id, source_key, created_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

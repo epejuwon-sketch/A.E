@@ -293,3 +293,14 @@ npm run check:env
   and activate no capability. CARAVAN remains configuration-only. Reuse the existing identity,
   approval, job and VIGIL boundaries; do not create parallel AEGIS/ARGON services. See
   `docs/credentials.md`.
+
+- Advanced web intelligence (Prompt 31) lives in `src/lib/modules/research`, with owner-only routes
+  under `/api/research/monitors` and the monitor UI on `/research`. Discovery kind classification is
+  deterministic; Tavily receives topic, recency, domain and depth constraints. Continuous monitors
+  reuse the durable `research.monitor` job, compare recorded source keys and content hashes, and
+  count evidence/findings only when a source is new or changed. An unchanged run reports no new
+  information. Optional Gemini synthesis is labelled analysis, must cite existing `[S#]` labels and
+  is discarded with an explicit limitation when invalid or unavailable; there is no fallback.
+  Research-to-task conversion creates an approval-gated plan and never grants execution permission.
+  Migration head is 27 (`research_monitors`, `research_monitor_runs`, `research_discoveries`). See
+  `docs/research.md`.

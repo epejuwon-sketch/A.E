@@ -21,6 +21,8 @@ import { fetchReadablePage, type FetchedPage } from './fetch';
 import { assertResearchRateLimit } from './limits';
 import { getSearchProvider, type SearchProvider } from './providers';
 import { detailFor, getResearchRepository } from './sqlite-repository';
+import { createGeminiResearchSynthesizer, type ResearchSynthesizer } from './synthesis';
+import { createTasksFromResearch, type ResearchTaskBridgeOptions } from './tasks';
 import type {
   CreateResearchInput,
   ResearchDetail,
@@ -32,6 +34,7 @@ import type {
   ResearchScope,
   ResearchStatusSummary,
   ResearchStatus,
+  ResearchTaskConversion,
   ResearchVersionComparison,
   UpdateResearchInput,
 } from './types';
@@ -67,6 +70,12 @@ export interface ResearchService {
   providerStatus(): Promise<Awaited<ReturnType<SearchProvider['status']>>>;
   verifySearchProvider(ownerId: string): Promise<Awaited<ReturnType<SearchProvider['status']>>>;
   exportMarkdown(ownerId: string, researchId: string): Promise<ResearchExport>;
+  exportText(ownerId: string, researchId: string): Promise<ResearchExport>;
+  createTasks(
+    ownerId: string,
+    researchId: string,
+    options?: ResearchTaskBridgeOptions,
+  ): Promise<ResearchTaskConversion>;
   status(ownerId: string): Promise<ResearchStatusSummary>;
 }
 
@@ -75,6 +84,7 @@ export interface ResearchServiceOptions {
   knowledge?: Pick<KnowledgeService, 'search'>;
   searchProvider?: SearchProvider;
   pageFetcher?: ResearchPageFetcher;
+  synthesizer?: ResearchSynthesizer;
   bus?: WaterflowBus;
   now?: () => Date;
 }
@@ -98,6 +108,21 @@ function isTerminal(status: ResearchStatus): boolean {
 
 function unique(values: readonly string[]): string[] {
   return [...new Set(values.filter((value) => value.trim().length > 0))];
+}
+
+function markdownToText(markdown: string): string {
+  return markdown
+    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '- ')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function slug(value: string): string {
@@ -151,6 +176,7 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
   const searchProvider = options.searchProvider ?? getSearchProvider();
   const pageFetcher: ResearchPageFetcher =
     options.pageFetcher ?? ((url, fetchOptions) => fetchReadablePage(url, fetchOptions));
+  const synthesizer = options.synthesizer ?? createGeminiResearchSynthesizer();
   const bus = options.bus ?? waterflow;
   const now = options.now ?? (() => new Date());
   const env = getServerEnv();
@@ -257,6 +283,7 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
         knowledge,
         searchProvider,
         pageFetcher,
+        synthesizer,
         env,
         searchStatus: await searchStatusDetail(),
         budget,
@@ -384,6 +411,7 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
     const plan = buildResearchPlan(objective);
     if (input.mode) plan.mode = input.mode;
     if (input.scope) plan.scope = mergeScope(plan.scope, input.scope);
+    if (input.discoveryKind) plan.discoveryKind = input.discoveryKind;
     if (input.title?.trim()) plan.title = input.title.trim().slice(0, 200);
     const searchStatus = await searchStatusDetail();
     const limitations = unique([
@@ -799,7 +827,26 @@ export function createResearchService(options: ResearchServiceOptions = {}): Res
       return {
         filename: `${slug(detail.title)}-v${detail.latestReport.version}.md`,
         markdown: detail.latestReport.markdown,
+        format: 'markdown',
       };
+    },
+
+    async exportText(ownerId, researchId) {
+      const detail = await detailOrThrow(ownerId, researchId);
+      if (!detail.latestReport)
+        throw new NotFoundError('No research report has been generated yet.');
+      return {
+        filename: `${slug(detail.title)}-v${detail.latestReport.version}.txt`,
+        markdown: detail.latestReport.markdown,
+        format: 'txt',
+        text: markdownToText(detail.latestReport.markdown),
+      };
+    },
+
+    async createTasks(ownerId, researchId, bridgeOptions) {
+      assertResearchRateLimit(ownerId);
+      const detail = await detailOrThrow(ownerId, researchId);
+      return createTasksFromResearch(ownerId, detail, bridgeOptions);
     },
 
     async status(ownerId) {

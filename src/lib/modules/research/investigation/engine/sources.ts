@@ -3,6 +3,7 @@ import type { WaterflowTopic } from '@/lib/modules/waterflow/events';
 
 import { assessSource, extractEvidence, sourceConfidence } from '../../extract';
 import { validateHttpUrl } from '../../fetch';
+import { discoverySearchOptions } from '../../discovery';
 import type { SearchProvider } from '../../providers';
 import type {
   ResearchProjectRecord,
@@ -135,10 +136,15 @@ export async function runExternalSearch(input: {
   let attempts = 0;
   for (;;) {
     try {
-      results = await searchProvider.search(question.question, {
-        maxResults: env.A_E_RESEARCH_MAX_RESULTS_PER_QUERY,
-        signal: controller.signal,
-      });
+      results = await searchProvider.search(
+        question.question,
+        discoverySearchOptions({
+          project,
+          maxResults: env.A_E_RESEARCH_MAX_RESULTS_PER_QUERY,
+          signal: controller.signal,
+          now: now(),
+        }),
+      );
       await repository.updateSearch(project.ownerId, search.id, {
         status: 'completed',
         resultCount: results.length,

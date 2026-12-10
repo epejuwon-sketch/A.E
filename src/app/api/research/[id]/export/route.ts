@@ -17,14 +17,28 @@ export async function GET(request: Request, context: RouteContext) {
     const session = await requireSession();
     const { id: researchId } = await context.params;
     const format = new URL(request.url).searchParams.get('format') ?? 'markdown';
-    if (format !== 'markdown') {
+    if (format !== 'markdown' && format !== 'txt') {
       return noStoreJson(
         {
-          error: { code: 'not_implemented', message: 'Only Markdown export is available.' },
+          error: {
+            code: 'invalid_format',
+            message: 'Export format must be markdown or txt.',
+          },
           requestId: id,
         },
-        { status: 501 },
+        { status: 400 },
       );
+    }
+    if (format === 'txt') {
+      const exported = await getResearchService().exportText(session.subject, researchId);
+      return new Response(exported.text ?? exported.markdown, {
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'content-disposition': `attachment; filename="${exported.filename}"`,
+          'cache-control': 'no-store, max-age=0',
+          'x-request-id': id,
+        },
+      });
     }
     const exported = await getResearchService().exportMarkdown(session.subject, researchId);
     return new Response(exported.markdown, {

@@ -1,4 +1,5 @@
 import { generateResearchReport, validateReportCitations } from '../../report';
+import type { ResearchSynthesizer } from '../../synthesis';
 import type { ResearchProjectRecord, ResearchStatus } from '../../types';
 import type { InvestigationBudget } from '../budget';
 import { iso, unique, type InvestigationEngineInput, type SearchStatus } from './runtime';
@@ -11,6 +12,8 @@ export async function synthesize(input: {
   budget: InvestigationBudget;
   stageId: string;
   searchStatus: SearchStatus;
+  synthesizer?: ResearchSynthesizer;
+  signal?: AbortSignal;
   now: () => Date;
   record: InvestigationEngineInput['record'];
   updateProgress: InvestigationEngineInput['updateProgress'];
@@ -24,6 +27,8 @@ export async function synthesize(input: {
     budget,
     stageId,
     searchStatus,
+    synthesizer,
+    signal,
     now,
     record,
     updateProgress,
@@ -62,7 +67,7 @@ export async function synthesize(input: {
       : allInsufficient
         ? 'needs_review'
         : 'completed';
-  const generated = generateResearchReport({
+  let generated = generateResearchReport({
     project: { ...project, status: finalStatus },
     plan: project.plan,
     questions,
@@ -78,6 +83,48 @@ export async function synthesize(input: {
     budget: budget.snapshot(),
     budgetLimits: budget.limits,
   });
+  let synthesis: {
+    markdown: string;
+    provider: string;
+    model: string | null;
+  } | null = null;
+  let synthesisLimitation: string | null = null;
+  if (
+    synthesizer &&
+    evidence.length > 0 &&
+    findings.some((finding) => finding.status !== 'insufficient')
+  ) {
+    const outcome = await synthesizer.synthesize({
+      project,
+      plan: project.plan,
+      questions,
+      findings,
+      evidence,
+      sourceOrder: generated.sourceOrder,
+      signal,
+    });
+    synthesis = outcome.contribution;
+    synthesisLimitation = outcome.limitation;
+    if (synthesisLimitation) limitations.push(synthesisLimitation);
+    generated = generateResearchReport({
+      project: { ...project, status: finalStatus },
+      plan: project.plan,
+      questions,
+      findings,
+      sources,
+      evidence,
+      generatedAt: iso(now()),
+      searchProviderDetail: `${searchStatus.displayName} (${searchStatus.state})`,
+      blocker,
+      limitations,
+      stages,
+      gaps,
+      budget: budget.snapshot(),
+      budgetLimits: budget.limits,
+      synthesis,
+      synthesisLimitation,
+    });
+  }
   const validation = validateReportCitations(generated.markdown, generated.sourceOrder);
   if (!validation.ok) {
     throw new Error(`Report contains invalid citations: ${validation.invalid.join(', ')}`);
@@ -114,6 +161,8 @@ export async function synthesize(input: {
     stage: finalStatus === 'blocked' ? 'blocked' : 'completed',
     reportVersion: version,
     limitations,
+    provider: synthesis?.provider ?? project.provider,
+    model: synthesis?.model ?? project.model,
     completedAt: iso(now()),
     errorCode: blocker || budgetReason ? 'search_unavailable' : null,
     errorDetail: blocker ?? budgetReason,
@@ -138,6 +187,7 @@ export async function synthesize(input: {
     status: finalStatus,
     sourceCount: generated.sourceOrder.length,
     findingCount: findings.length,
+    aiSynthesis: Boolean(synthesis),
   });
   await record(finalProject, 'research.investigation.synthesis.completed', 'completed', {
     reportVersion: version,

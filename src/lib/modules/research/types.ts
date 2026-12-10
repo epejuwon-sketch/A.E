@@ -18,6 +18,23 @@ export const RESEARCH_TYPES = [
 ] as const;
 export type ResearchType = (typeof RESEARCH_TYPES)[number];
 
+export const RESEARCH_DISCOVERY_KINDS = [
+  'general',
+  'news',
+  'company',
+  'industry',
+  'product',
+  'technology',
+  'competitor',
+  'market',
+  'documentation',
+  'funding',
+  'technical',
+  'academic',
+  'regulatory',
+] as const;
+export type ResearchDiscoveryKind = (typeof RESEARCH_DISCOVERY_KINDS)[number];
+
 export const RESEARCH_MODES = ['internal', 'hybrid'] as const;
 export type ResearchMode = (typeof RESEARCH_MODES)[number];
 
@@ -236,6 +253,7 @@ export interface ResearchPlan {
   objective: string;
   title: string;
   researchType: ResearchType;
+  discoveryKind?: ResearchDiscoveryKind;
   mode: ResearchMode;
   scope: ResearchScope;
   questions: Array<{
@@ -582,6 +600,7 @@ export interface CreateResearchInput {
   title?: string;
   objective: string;
   mode?: ResearchMode;
+  discoveryKind?: ResearchDiscoveryKind;
   scope?: Partial<ResearchScope>;
   idempotencyKey?: string;
   parentResearchId?: string;
@@ -931,7 +950,169 @@ export interface ResearchStatusSummary {
   total: number;
 }
 
+export const RESEARCH_MONITOR_STATUSES = ['active', 'paused', 'error', 'archived'] as const;
+export type ResearchMonitorStatus = (typeof RESEARCH_MONITOR_STATUSES)[number];
+
+export const RESEARCH_MONITOR_RUN_STATUSES = [
+  'running',
+  'completed',
+  'blocked',
+  'failed',
+  'skipped',
+] as const;
+export type ResearchMonitorRunStatus = (typeof RESEARCH_MONITOR_RUN_STATUSES)[number];
+
+export const RESEARCH_DISCOVERY_CHANGE_KINDS = [
+  'new_source',
+  'updated_source',
+  'unchanged',
+] as const;
+export type ResearchDiscoveryChangeKind = (typeof RESEARCH_DISCOVERY_CHANGE_KINDS)[number];
+
+export const RESEARCH_MONITOR_CADENCES = [
+  'manual',
+  'hourly',
+  'daily',
+  'weekly',
+  'monthly',
+  'interval',
+] as const;
+export type ResearchMonitorCadence = (typeof RESEARCH_MONITOR_CADENCES)[number];
+
+export interface ResearchMonitorScheduleInput {
+  cadence: ResearchMonitorCadence;
+  intervalMinutes?: number | null;
+  timeOfDay?: string | null;
+  dayOfWeek?: number | null;
+  dayOfMonth?: number | null;
+  timezone?: string | null;
+  startAt?: string | null;
+  endAt?: string | null;
+}
+
+export interface ResearchMonitor {
+  id: string;
+  ownerId: string;
+  title: string;
+  objective: string;
+  researchType: ResearchType;
+  discoveryKind: ResearchDiscoveryKind;
+  mode: ResearchMode;
+  scope: ResearchScope;
+  cadence: ResearchMonitorCadence;
+  scheduleId: string | null;
+  status: ResearchMonitorStatus;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  lastResearchId: string | null;
+  lastChangeSummary: string | null;
+  consecutiveFailures: number;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export interface ResearchMonitorRun {
+  id: string;
+  monitorId: string;
+  ownerId: string;
+  researchId: string | null;
+  status: ResearchMonitorRunStatus;
+  trigger: 'manual' | 'schedule';
+  jobId: string | null;
+  knownSourceCount: number;
+  newSourceCount: number;
+  updatedSourceCount: number;
+  newEvidenceCount: number;
+  newFindingCount: number;
+  changeSummary: string;
+  errorCode: string | null;
+  startedAt: string;
+  completedAt: string | null;
+}
+
+export interface ResearchDiscovery {
+  id: string;
+  monitorId: string;
+  ownerId: string;
+  runId: string;
+  researchId: string;
+  sourceId: string;
+  sourceKey: string;
+  canonicalUrl: string | null;
+  title: string;
+  publisher: string | null;
+  publishedAt: string | null;
+  firstSeenAt: string;
+  contentHash: string | null;
+  changeKind: ResearchDiscoveryChangeKind;
+  isNew: boolean;
+  summary: string;
+  createdAt: string;
+}
+
+export interface ResearchMonitorDetail extends ResearchMonitor {
+  runs: ResearchMonitorRun[];
+  discoveries: ResearchDiscovery[];
+}
+
+export interface CreateResearchMonitorInput {
+  title?: string;
+  objective: string;
+  mode?: ResearchMode;
+  scope?: Partial<ResearchScope>;
+  schedule?: ResearchMonitorScheduleInput;
+}
+
+export interface UpdateResearchMonitorInput {
+  title?: string;
+  objective?: string;
+  mode?: ResearchMode;
+  scope?: Partial<ResearchScope>;
+  schedule?: ResearchMonitorScheduleInput;
+}
+
+export interface ResearchMonitorListResult {
+  items: ResearchMonitor[];
+  total: number;
+}
+
+export interface ResearchMonitorRunResult {
+  monitor: ResearchMonitor;
+  run: ResearchMonitorRun;
+  research: ResearchDetail | null;
+}
+
+export interface ResearchTaskDraft {
+  id: string;
+  key: string;
+  title: string;
+  description: string;
+  kind: string;
+  risk: string;
+  approvalRequired: boolean;
+  capabilities: string[];
+  dependsOn: string[];
+  expectedOutputs: string[];
+  evidenceIds: string[];
+}
+
+export interface ResearchTaskConversion {
+  researchId: string;
+  planId: string;
+  planStatus: string;
+  intendedOutcome: string;
+  summary: string;
+  tasks: ResearchTaskDraft[];
+  approvalsRequired: number;
+  disclaimer: string;
+}
+
+export type ResearchExportFormat = 'markdown' | 'txt';
+
 export interface ResearchExport {
   filename: string;
   markdown: string;
+  format?: ResearchExportFormat;
+  text?: string;
 }

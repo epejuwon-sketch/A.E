@@ -32,13 +32,15 @@ export function resetSearchProviderForTests(): void {
 }
 
 export { createNoneSearchProvider, createTavilySearchProvider };
-export type { SearchProvider } from './types';
 export {
+  SEARCH_TOPICS,
   SearchProviderError,
+  type SearchOptions,
+  type SearchProvider,
   type SearchProviderId,
   type SearchProviderLimits,
   type SearchProviderState,
   type SearchProviderStatus,
-  type SearchOptions,
   type SearchResultItem,
+  type SearchTopic,
 } from './types';

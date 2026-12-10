@@ -11,7 +11,7 @@ import { getDefaultProvider } from '@/lib/modules/intelligence';
 import { getMemoryService } from '@/lib/modules/memory';
 import { getNotificationService, type NotificationService } from '@/lib/modules/notifications';
 import { getPlanningService } from '@/lib/modules/planning';
-import { getResearchService } from '@/lib/modules/research';
+import { getMonitoringService, getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { getMultimodalService } from '@/lib/modules/multimodal';
 import { analyseAttachment } from '@/lib/modules/attachments';
@@ -42,6 +42,7 @@ export interface JobHandlerDependencies {
   jobs?: Pick<JobRepository, 'listJobs' | 'prune'>;
   notifications?: Pick<NotificationService, 'create' | 'unreadCount' | 'prune'>;
   research?: ReturnType<typeof getResearchService>;
+  monitoring?: ReturnType<typeof getMonitoringService>;
   memory?: ReturnType<typeof getMemoryService>;
   drive?: ReturnType<typeof getDriveService>;
   google?: ReturnType<typeof getGoogleIntegrationService>;
@@ -252,6 +253,7 @@ export function createJobHandlers(
     jobs: dependencies.jobs ?? getJobRepository(),
     notifications: dependencies.notifications ?? getNotificationService(),
     research: dependencies.research ?? getResearchService(),
+    monitoring: dependencies.monitoring ?? getMonitoringService(),
     memory: dependencies.memory ?? getMemoryService(),
     drive: dependencies.drive ?? getDriveService(),
     google: dependencies.google ?? getGoogleIntegrationService(),
@@ -671,6 +673,50 @@ export function createJobHandlers(
           status: 'completed',
           summary: `Research completed: ${detail.title}.`,
           output: { researchId, status: detail.status },
+          externalState: 'confirmed',
+        };
+      },
+    },
+    {
+      jobType: 'research.monitor',
+      async execute({ ownerId, job }) {
+        const monitorIdValue = record(job.payload).monitorId;
+        const monitorId = typeof monitorIdValue === 'string' ? monitorIdValue : '';
+        const result = await deps.monitoring!.run(ownerId, monitorId, {
+          trigger: 'schedule',
+          jobId: job.id,
+        });
+        await notify(deps, {
+          ownerId,
+          category: 'research',
+          priority: result.run.status === 'completed' ? 'normal' : 'high',
+          title:
+            result.run.newSourceCount > 0
+              ? 'Monitoring found new information'
+              : 'Monitoring checked',
+          message: result.run.changeSummary,
+          relatedJobId: job.id,
+          actionHref: result.run.researchId ? `/research/${result.run.researchId}` : '/research',
+          dedupeKey: `job:${job.id}:research-monitor`,
+          metadata: {
+            monitorId,
+            runId: result.run.id,
+            newSourceCount: result.run.newSourceCount,
+          },
+        });
+        if (result.run.status === 'failed') {
+          throw new JobExecutionError('research_monitor_failed', result.run.changeSummary, false);
+        }
+        return {
+          status: 'completed',
+          summary: result.run.changeSummary,
+          output: {
+            monitorId,
+            runId: result.run.id,
+            researchId: result.run.researchId,
+            newSourceCount: result.run.newSourceCount,
+            updatedSourceCount: result.run.updatedSourceCount,
+          },
           externalState: 'confirmed',
         };
       },

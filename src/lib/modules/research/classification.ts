@@ -1,5 +1,6 @@
 import { getServerEnv } from '@/lib/platform/env';
 
+import { discoveryKindFor } from './discovery';
 import type {
   ResearchFreshness,
   ResearchMode,
@@ -45,6 +46,22 @@ export function classifyResearchType(objective: string): ResearchType {
   ) {
     return 'funding';
   }
+  if (
+    has(
+      text,
+      /\bdocumentation|\bdocs\b|\bapi reference|\bmanual\b|\bguide\b|\bchangelog\b|\brelease notes\b/,
+    )
+  ) {
+    return 'technical';
+  }
+  if (
+    has(
+      text,
+      /\bacademic|paper|journal|peer.review|preprint|conference proceedings|systematic review\b/,
+    )
+  ) {
+    return 'scientific';
+  }
   if (has(text, /due diligence|background check|ownership structure|legal risk|financial risk/)) {
     return 'due_diligence';
   }
@@ -89,6 +106,14 @@ export function classifyResearchType(objective: string): ResearchType {
     )
   ) {
     return 'technical';
+  }
+  if (
+    has(
+      text,
+      /\bnews\b|\blatest\b|\brecent\b|\bannouncement\b|\bheadline\b|\bbreaking\b|\bdevelopments?\b/,
+    )
+  ) {
+    return 'factual';
   }
   if (has(text, /^what|^who|^when|^where|^how many|^how much|fact|current\b/)) {
     return 'factual';
@@ -764,6 +789,7 @@ export function buildResearchPlan(objective: string): ResearchPlan {
     objective: cleaned,
     title: titleFromObjective(cleaned),
     researchType: type,
+    discoveryKind: discoveryKindFor(cleaned, type),
     mode,
     scope,
     questions,

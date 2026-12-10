@@ -6,6 +6,13 @@ export {
   detectTimeRange,
 } from './classification';
 export {
+  discoveryKindFor,
+  discoveryKindLabel,
+  discoverySearchOptions,
+  searchDaysFor,
+  searchTopicFor,
+} from './discovery';
+export {
   assessSource,
   compareEvidence,
   extractEvidence,
@@ -54,6 +61,30 @@ export {
   type SearchResultItem,
 } from './providers';
 export { generateResearchReport, validateReportCitations } from './report';
+export {
+  createGeminiResearchSynthesizer,
+  type ResearchSynthesisContribution,
+  type ResearchSynthesisInput,
+  type ResearchSynthesisOutcome,
+  type ResearchSynthesizer,
+} from './synthesis';
+export { createTasksFromResearch, type ResearchTaskBridgeOptions } from './tasks';
+export {
+  createMonitoringRepository,
+  getMonitoringRepository,
+  resetMonitoringRepositoryForTests,
+  type MonitoringRepository,
+} from './monitoring/repository';
+export {
+  createMonitoringService,
+  getMonitoringService,
+  resetMonitoringServiceForTests,
+  type MonitoringJobsPort,
+  type MonitoringResearchPort,
+  type MonitoringService,
+  type MonitoringServiceOptions,
+  type RunMonitorOptions,
+} from './monitoring/service';
 export { ensureStages, resetStagesForRun, runInvestigation } from './investigation/engine';
 export {
   analyzeEvidenceGaps,
@@ -93,6 +124,11 @@ export {
   RESEARCH_GAP_STATUSES,
   RESEARCH_INDEPENDENCE_RELATIONS,
   RESEARCH_CONFIDENCE_LABELS,
+  RESEARCH_DISCOVERY_KINDS,
+  RESEARCH_MONITOR_STATUSES,
+  RESEARCH_MONITOR_RUN_STATUSES,
+  RESEARCH_MONITOR_CADENCES,
+  RESEARCH_DISCOVERY_CHANGE_KINDS,
 } from './types';
 export type {
   CreateResearchInput,
@@ -139,5 +175,21 @@ export type {
   ResearchFindingAssessment,
   ResearchConfidenceLabel,
   ResearchIndependenceRelation,
+  ResearchDiscoveryKind,
+  ResearchMonitor,
+  ResearchMonitorDetail,
+  ResearchMonitorRun,
+  ResearchMonitorRunResult,
+  ResearchMonitorListResult,
+  ResearchMonitorStatus,
+  ResearchMonitorCadence,
+  ResearchMonitorScheduleInput,
+  ResearchDiscovery,
+  ResearchDiscoveryChangeKind,
+  ResearchTaskConversion,
+  ResearchTaskDraft,
+  ResearchExportFormat,
+  CreateResearchMonitorInput,
+  UpdateResearchMonitorInput,
   UpdateResearchInput,
 } from './types';

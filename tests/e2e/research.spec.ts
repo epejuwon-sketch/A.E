@@ -133,3 +133,63 @@ test('research plans, runs and reports honestly without an external provider', a
   await expect(page.locator('h1.ae-title')).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
+
+test('research monitors keep an auditable discovery log', async ({ page, request }) => {
+  const login = await request.post('/api/auth/login', {
+    data: { passphrase: 'ae-test-owner-passphrase' },
+  });
+  expect(login.status()).toBe(201);
+
+  const created = await request.post('/api/research/monitors', {
+    data: {
+      objective: `Track public project status changes ${Date.now()}.`,
+      schedule: { cadence: 'manual' },
+    },
+  });
+  expect(created.status()).toBe(201);
+  const createdBody = (await created.json()) as {
+    monitor: { id: string; status: string; cadence: string; scheduleId: string | null };
+  };
+  expect(createdBody.monitor.status).toBe('active');
+  expect(createdBody.monitor.cadence).toBe('manual');
+  expect(createdBody.monitor.scheduleId).toBeNull();
+
+  const list = await request.get('/api/research/monitors');
+  expect(list.status()).toBe(200);
+  const listBody = (await list.json()) as {
+    items: { id: string }[];
+    status: { total: number; active: number };
+  };
+  expect(listBody.items.some((item) => item.id === createdBody.monitor.id)).toBe(true);
+  expect(listBody.status.total).toBeGreaterThan(0);
+
+  const run = await request.post(`/api/research/monitors/${createdBody.monitor.id}/run`);
+  expect(run.status()).toBe(202);
+  const runBody = (await run.json()) as {
+    run: { status: string; changeSummary: string; researchId: string | null };
+    monitor: { lastRunAt: string | null };
+  };
+  expect(['completed', 'blocked', 'failed']).toContain(runBody.run.status);
+  expect(runBody.run.changeSummary.length).toBeGreaterThan(0);
+  expect(runBody.monitor.lastRunAt).not.toBeNull();
+
+  const discoveries = await request.get(
+    `/api/research/monitors/${createdBody.monitor.id}/discoveries`,
+  );
+  expect(discoveries.status()).toBe(200);
+  const discoveryBody = (await discoveries.json()) as {
+    discoveries: unknown[];
+    runs: unknown[];
+  };
+  expect(discoveryBody.runs).toHaveLength(1);
+  expect(Array.isArray(discoveryBody.discoveries)).toBe(true);
+
+  await signIn(page);
+  await page.goto(`/research/monitors/${createdBody.monitor.id}`);
+  await expect(page.locator('h1.ae-title')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Discovery log', exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  const archived = await request.delete(`/api/research/monitors/${createdBody.monitor.id}`);
+  expect(archived.status()).toBe(200);
+});

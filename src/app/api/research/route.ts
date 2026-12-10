@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireSession } from '@/lib/identity/request-session';
 import {
   getResearchService,
+  RESEARCH_DISCOVERY_KINDS,
   RESEARCH_FRESHNESS,
   RESEARCH_MODES,
   RESEARCH_SOURCE_CATEGORIES,
@@ -27,6 +28,7 @@ const createSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   objective: z.string().trim().min(3).max(2_000),
   mode: z.enum(RESEARCH_MODES).optional(),
+  discoveryKind: z.enum(RESEARCH_DISCOVERY_KINDS).optional(),
   scope: scopeSchema.optional(),
   idempotencyKey: z.uuid().optional(),
 });

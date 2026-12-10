@@ -36,6 +36,10 @@ const researchSchema = z.object({
   researchId: z.string().trim().min(1).max(128),
 });
 
+const researchMonitorSchema = z.object({
+  monitorId: z.string().trim().min(1).max(128),
+});
+
 const gameBuildSchema = z
   .object({
     projectId: z.uuid(),
@@ -262,6 +266,22 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
     notifyOnComplete: true,
     capabilityIds: ['research.execute'],
     payloadSchema: researchSchema,
+  }),
+  definition({
+    id: 'research.monitor',
+    name: 'Scheduled research monitoring',
+    description:
+      'Runs one monitored research topic, records new and changed sources, and preserves provenance.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['research.execute'],
+    defaultTimeoutMs: 300_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: true,
+    capabilityIds: ['research.monitor.run'],
+    payloadSchema: researchMonitorSchema,
   }),
   definition({
     id: 'research.continue',
