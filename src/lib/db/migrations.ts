@@ -2721,6 +2721,95 @@ export const MIGRATIONS: readonly Migration[] = [
         ON three_exports (owner_id, project_id, created_at DESC);
     `,
   },
+  {
+    version: 25,
+    name: 'game_studio_projects_versions_assets_and_builds',
+    sql: `
+      CREATE TABLE game_projects (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE RESTRICT,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        brief TEXT NOT NULL DEFAULT '',
+        template_id TEXT NOT NULL DEFAULT 'blank',
+        genre TEXT NOT NULL,
+        dimension TEXT NOT NULL CHECK (dimension IN ('2d', '3d')),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+        current_version INTEGER NOT NULL DEFAULT 1 CHECK (current_version >= 1),
+        project_json TEXT NOT NULL,
+        metrics_json TEXT NOT NULL,
+        source_asset_ids_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        archived_at TEXT,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX game_projects_owner_updated_idx
+        ON game_projects (owner_id, updated_at DESC)
+        WHERE deleted_at IS NULL;
+      CREATE INDEX game_projects_owner_status_idx
+        ON game_projects (owner_id, status, updated_at DESC)
+        WHERE deleted_at IS NULL;
+
+      CREATE TABLE game_project_versions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES game_projects (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK (version >= 1),
+        project_json TEXT NOT NULL,
+        source_asset_ids_json TEXT NOT NULL DEFAULT '[]',
+        metrics_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, version)
+      );
+
+      CREATE INDEX game_project_versions_idx
+        ON game_project_versions (owner_id, project_id, version DESC);
+
+      CREATE TABLE game_project_assets (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES game_projects (id) ON DELETE CASCADE,
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('model', 'texture', 'audio', 'image', 'reference')),
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, attachment_id)
+      );
+
+      CREATE INDEX game_project_assets_project_idx
+        ON game_project_assets (owner_id, project_id, created_at DESC);
+      CREATE INDEX game_project_assets_attachment_idx
+        ON game_project_assets (owner_id, attachment_id);
+
+      CREATE TABLE game_builds (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES game_projects (id) ON DELETE CASCADE,
+        project_version INTEGER NOT NULL CHECK (project_version >= 1),
+        job_id TEXT,
+        status TEXT NOT NULL DEFAULT 'queued'
+          CHECK (status IN ('queued', 'building', 'completed', 'failed', 'cancelled')),
+        format TEXT NOT NULL DEFAULT 'html' CHECK (format IN ('html')),
+        runtime_version TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
+        sha256 TEXT,
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        error_code TEXT,
+        error_detail TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        output_html TEXT,
+        created_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+
+      CREATE INDEX game_builds_project_idx
+        ON game_builds (owner_id, project_id, created_at DESC);
+      CREATE INDEX game_builds_status_idx
+        ON game_builds (owner_id, status, created_at ASC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

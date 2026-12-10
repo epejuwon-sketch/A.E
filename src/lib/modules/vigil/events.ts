@@ -35,6 +35,7 @@ const SECURITY_TOPIC_PREFIXES = [
   'multimodal.',
   'studio.',
   'video.',
+  'game.',
 ];
 
 const EVENT_LABELS: Record<string, string> = {
@@ -122,6 +123,24 @@ const EVENT_LABELS: Record<string, string> = {
   'three.assistant.patched': '3D assistant applied a validated scene patch',
   'three.assistant.failed': '3D assistant operation failed',
   'video.filmstrip.frame.created': 'Owner extracted a filmstrip frame',
+  'game.project.created': 'Owner created a Game Studio project',
+  'game.project.updated': 'Owner updated a Game Studio project',
+  'game.project.archived': 'Owner archived a Game Studio project',
+  'game.project.duplicated': 'Owner duplicated a Game Studio project',
+  'game.version.saved': 'Owner saved a game version',
+  'game.version.restored': 'Owner restored a game version',
+  'game.validation.failed': 'Game project validation failed',
+  'game.asset.linked': 'Owner linked an asset into a game project',
+  'game.asset.unlinked': 'Owner unlinked an asset from a game project',
+  'game.build.queued': 'Owner queued a game build',
+  'game.build.started': 'Game build started',
+  'game.build.completed': 'Game build completed',
+  'game.build.failed': 'Game build failed',
+  'game.build.cancelled': 'Game build cancelled',
+  'game.assistant.completed': 'Game assistant produced an editable project',
+  'game.assistant.patched': 'Game assistant applied a validated project patch',
+  'game.assistant.failed': 'Game assistant operation failed',
+  'game.three.scene.imported': 'Owner imported a 3D Studio scene into a game level',
 };
 
 function isCategory(value: unknown): value is SecurityEventCategory {
@@ -158,6 +177,7 @@ function sourceModuleFor(eventType: string): string {
   if (eventType.startsWith('studio.')) return 'studio';
   if (eventType.startsWith('video.')) return 'video';
   if (eventType.startsWith('three.')) return 'three';
+  if (eventType.startsWith('game.')) return 'game';
   if (eventType.startsWith('vigil.')) return 'vigil';
   return eventType.split('.')[0] || 'system';
 }
@@ -191,7 +211,8 @@ export function categoryFor(eventType: string): SecurityEventCategory {
   if (
     eventType.startsWith('development.') ||
     eventType.startsWith('video.') ||
-    eventType.startsWith('three.')
+    eventType.startsWith('three.') ||
+    eventType.startsWith('game.')
   ) {
     return 'workspace';
   }

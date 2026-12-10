@@ -5,8 +5,11 @@ export const ADMIN_PASSPHRASE = 'ae-test-admin-passphrase';
 
 export async function signIn(page: Page, passphrase: string = OWNER_PASSPHRASE): Promise<void> {
   await page.goto('/chat');
+  await page.waitForLoadState('networkidle');
+  const submit = page.getByRole('button', { name: 'Sign in with passphrase' });
   await page.getByLabel('Passphrase').fill(passphrase);
-  await page.getByRole('button', { name: 'Sign in with passphrase' }).click();
+  await expect(submit).toBeEnabled();
+  await submit.click();
   await expect(page.getByLabel('Message A E')).toBeVisible();
 }
 

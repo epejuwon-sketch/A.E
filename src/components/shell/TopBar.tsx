@@ -27,11 +27,13 @@ export function TopBar({
       ? 'SKILLFORGE'
       : pathname.startsWith('/3d-studio')
         ? '3D Studio'
-        : pathname.startsWith('/studio')
-          ? 'Creative Studio'
-          : pathname.startsWith('/video-studio')
-            ? 'Video Studio'
-            : current?.label;
+        : pathname.startsWith('/game-studio')
+          ? 'Game Studio'
+          : pathname.startsWith('/studio')
+            ? 'Creative Studio'
+            : pathname.startsWith('/video-studio')
+              ? 'Video Studio'
+              : current?.label;
 
   return (
     <header className="ae-topbar">
@@ -44,6 +46,9 @@ export function TopBar({
       <div className="ae-topbar__actions">
         <Link href="/3d-studio" className="ae-topbar__link" aria-label="Open 3D Studio">
           3D
+        </Link>
+        <Link href="/game-studio" className="ae-topbar__link" aria-label="Open Game Studio">
+          Games
         </Link>
         <Link href="/video-studio" className="ae-topbar__link" aria-label="Open Video Studio">
           Video

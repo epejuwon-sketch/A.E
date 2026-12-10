@@ -85,6 +85,11 @@ export interface CapabilityContext {
     storageReady: boolean;
     providerUsable: boolean;
   };
+  game?: {
+    storageReady: boolean;
+    providerUsable: boolean;
+    bundleReady: boolean;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -192,6 +197,14 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
     ? 'operational'
     : 'unavailable';
   const threeStatus: CapabilityStatus = context.three?.storageReady ? 'operational' : 'unavailable';
+  const gameStatus: CapabilityStatus = context.game?.storageReady ? 'operational' : 'unavailable';
+  const gameAssistantStatus: CapabilityStatus = !context.game?.storageReady
+    ? 'unavailable'
+    : context.game.providerUsable
+      ? 'operational'
+      : 'configured_unverified';
+  const gameBuildStatus: CapabilityStatus =
+    context.game?.storageReady && context.game.bundleReady ? 'operational' : 'unavailable';
   const threeAssistantStatus: CapabilityStatus = !context.three?.storageReady
     ? 'unavailable'
     : context.three.providerUsable
@@ -3040,6 +3053,85 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       module: 'three',
       inputSchema: 'GLB, glTF, OBJ or JSON attachment matching a saved version',
       outputSchema: 'Owner-scoped downloadable asset with recorded version provenance',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'game.playable_creation',
+      name: 'Playable game creation',
+      description:
+        'Creates owner-scoped 2D and 3D games from validated templates, with entities, behaviours, objectives, levels, NPC dialogue and touch controls in an isolated runtime.',
+      status: gameStatus,
+      runnable: gameStatus === 'operational',
+      provider: 'internal',
+      requirements: ['An owner game project', 'A WebGL-capable browser for 3D levels'],
+      evidence: ['tests/unit/game-service.test.ts', 'tests/e2e/game-studio.spec.ts'],
+      permission: 'member',
+      module: 'game',
+      inputSchema: 'Validated game project document or supported template',
+      outputSchema: 'Versioned game project with a playable preview',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'e2e',
+    },
+    {
+      id: 'game.assistant',
+      name: 'AI game design and patching',
+      description:
+        'Asks the verified Gemini provider for a complete validated game draft or a small allowlisted project patch.',
+      status: gameAssistantStatus,
+      runnable: gameAssistantStatus === 'operational',
+      provider: 'gemini',
+      requirements: ['Verified Gemini connection', 'A validated game project'],
+      evidence: ['tests/unit/game-service.test.ts'],
+      permission: 'member',
+      module: 'game',
+      inputSchema: 'Game brief or targeted instruction with the expected project version',
+      outputSchema: 'Unsaved generated draft or a new validated game version',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'game.build_pipeline',
+      name: 'Game build pipeline',
+      description:
+        'Queues a durable build job, embeds referenced assets and produces a self-contained HTML game with a recorded hash and size.',
+      status: gameBuildStatus,
+      runnable: gameBuildStatus === 'operational',
+      provider: 'internal',
+      requirements: ['Built game runtime bundle', 'A saved game version', 'Durable job worker'],
+      evidence: ['tests/unit/game-service.test.ts', 'tests/e2e/game-studio.spec.ts'],
+      permission: 'member',
+      module: 'game',
+      inputSchema: 'Saved project version',
+      outputSchema: 'Owner-scoped downloadable HTML build with provenance',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'e2e',
+    },
+    {
+      id: 'game.three_integration',
+      name: '3D Studio scene import',
+      description:
+        'Imports an owner 3D Studio scene version into a game level and records its exact source version.',
+      status:
+        gameStatus === 'operational' && threeStatus === 'operational'
+          ? 'operational'
+          : 'unavailable',
+      runnable: gameStatus === 'operational' && threeStatus === 'operational',
+      provider: 'internal',
+      requirements: ['A game project', 'A saved 3D Studio project'],
+      evidence: ['tests/unit/game-service.test.ts'],
+      permission: 'member',
+      module: 'game',
+      inputSchema: 'Game level id and 3D Studio project id',
+      outputSchema: 'New game version containing the 3D scene snapshot',
       risk: 'low',
       executionSupport: 'internal',
       approvalPolicy: 'none',

@@ -3,6 +3,7 @@
 @import '../design/components.css';
 @import '../design/video.css';
 @import '../design/three.css';
+@import '../design/game.css';
 
 @theme inline {
   --color-void: var(--ae-void);

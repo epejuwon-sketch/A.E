@@ -2,7 +2,6 @@ import type { NextConfig } from 'next';
 
 const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   {
     key: 'Permissions-Policy',
@@ -40,6 +39,10 @@ const nextConfig: NextConfig = {
         // The preview document runs in a sandboxed opaque origin, so its own
         // subresources need cross-origin CORP even though they are same-host.
         source: '/api/preview/:path*',
+        headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
+      },
+      {
+        source: '/game-runtime/:path*',
         headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
       },
     ];

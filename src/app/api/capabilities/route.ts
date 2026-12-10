@@ -20,6 +20,7 @@ import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { getVideoService } from '@/lib/modules/video';
 import { getThreeService } from '@/lib/modules/three';
+import { getGameService } from '@/lib/modules/game';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
@@ -50,6 +51,7 @@ export async function GET(request: Request) {
       skillContext,
       videoStatus,
       threeStatus,
+      gameStatus,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -70,6 +72,7 @@ export async function GET(request: Request) {
         .catch(() => null),
       getVideoService().status(session.subject),
       getThreeService().status(session.subject),
+      getGameService().status(session.subject),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
@@ -113,6 +116,11 @@ export async function GET(request: Request) {
         three: {
           storageReady: threeStatus.storage.ready,
           providerUsable: threeStatus.provider.usable,
+        },
+        game: {
+          storageReady: gameStatus.storage.ready,
+          providerUsable: gameStatus.provider.usable,
+          bundleReady: gameStatus.runtime.bundleReady,
         },
         knowledge: {
           semanticState: knowledge.state,

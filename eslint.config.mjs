@@ -15,6 +15,7 @@ export default tseslint.config(
       'next-env.d.ts',
       'eslint.config.mjs',
       '.agent_tmp/**',
+      'public/game-runtime/**',
     ],
   },
   js.configs.recommended,

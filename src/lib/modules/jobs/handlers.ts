@@ -15,6 +15,7 @@ import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { getMultimodalService } from '@/lib/modules/multimodal';
 import { analyseAttachment } from '@/lib/modules/attachments';
+import { getGameService } from '@/lib/modules/game';
 import { getVideoService } from '@/lib/modules/video';
 import { getVigilService } from '@/lib/modules/vigil';
 import { getOutboxRepository, type OutboxRepository } from '@/lib/modules/waterflow';
@@ -53,6 +54,7 @@ export interface JobHandlerDependencies {
   vigil?: ReturnType<typeof getVigilService>;
   multimodal?: ReturnType<typeof getMultimodalService>;
   video?: ReturnType<typeof getVideoService>;
+  game?: ReturnType<typeof getGameService>;
   analyseAttachment?: typeof analyseAttachment;
   provider?: ReturnType<typeof getDefaultProvider>;
   outbox?: Pick<OutboxRepository, 'prune' | 'describe'>;
@@ -261,6 +263,7 @@ export function createJobHandlers(
     vigil: dependencies.vigil ?? getVigilService(),
     multimodal: dependencies.multimodal ?? getMultimodalService(),
     video: dependencies.video ?? getVideoService(),
+    game: dependencies.game ?? getGameService(),
     analyseAttachment: dependencies.analyseAttachment ?? analyseAttachment,
     provider: dependencies.provider ?? getDefaultProvider(),
     outbox: dependencies.outbox ?? getOutboxRepository(),
@@ -1620,6 +1623,47 @@ export function createJobHandlers(
           throw new JobExecutionError(
             signal.aborted ? 'cancelled' : 'video_narration_generation_failed',
             error instanceof Error ? error.message : 'Narration audio generation failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'game.build',
+      async execute({ ownerId, job, signal, reportProgress }) {
+        const payload = record(job.payload);
+        const projectId = stringValue(payload.projectId);
+        const buildId = stringValue(payload.buildId);
+        if (!projectId || !buildId) {
+          throw new JobExecutionError(
+            'invalid_payload',
+            'A game project and build id are required.',
+            false,
+          );
+        }
+        if (signal.aborted) {
+          throw new JobExecutionError('cancelled', 'The game build was cancelled.', false);
+        }
+        await reportProgress('Validating the saved game version and embedding assets.', {
+          stage: 'game_build',
+        });
+        try {
+          const build = await deps.game!.runBuild(ownerId, projectId, buildId);
+          return {
+            status: 'completed',
+            summary: `Game build completed (${Math.round(build.sizeBytes / 1024)} KiB).`,
+            output: {
+              projectId,
+              buildId,
+              sizeBytes: build.sizeBytes,
+              sha256: build.sha256,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            signal.aborted ? 'cancelled' : 'game_build_failed',
+            error instanceof Error ? error.message : 'The game build failed.',
             false,
           );
         }

@@ -15,6 +15,9 @@ function createNonce(): string {
 export function middleware(request: NextRequest): NextResponse {
   const nonce = createNonce();
   const isDevelopment = process.env.NODE_ENV !== 'production';
+  const isGamePreview = /^\/api\/game-studio\/projects\/[^/]+\/preview$/.test(
+    request.nextUrl.pathname,
+  );
 
   const policy = [
     "default-src 'self'",
@@ -43,6 +46,13 @@ export function middleware(request: NextRequest): NextResponse {
     suppliedRequestId && /^[A-Za-z0-9._-]{8,128}$/.test(suppliedRequestId)
       ? suppliedRequestId
       : crypto.randomUUID();
+
+  if (isGamePreview) {
+    const response = NextResponse.next();
+    response.headers.set('content-security-policy', "frame-ancestors 'self'");
+    response.headers.set('x-request-id', requestId);
+    return response;
+  }
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('content-security-policy', policy);

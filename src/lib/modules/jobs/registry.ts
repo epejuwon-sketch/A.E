@@ -36,6 +36,14 @@ const researchSchema = z.object({
   researchId: z.string().trim().min(1).max(128),
 });
 
+const gameBuildSchema = z
+  .object({
+    projectId: z.uuid(),
+    buildId: z.uuid(),
+    projectVersion: z.number().int().min(1),
+  })
+  .strict();
+
 const emptySchema = z.object({}).strict();
 
 const driveMaintenanceSchema = z.object({
@@ -631,6 +639,22 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
     notifyOnComplete: true,
     capabilityIds: ['google.workspace.verify'],
     payloadSchema: workspaceVerifySchema,
+  }),
+  definition({
+    id: 'game.build',
+    name: 'Game build',
+    description:
+      'Validates a saved game version, embeds its assets and produces a self-contained HTML build.',
+    implementationState: 'implemented',
+    runnable: true,
+    reason: null,
+    approvalPolicy: 'none',
+    requiredPermissions: ['game.build'],
+    defaultTimeoutMs: 120_000,
+    defaultMaxRetries: 1,
+    notifyOnComplete: true,
+    capabilityIds: ['game.build_pipeline'],
+    payloadSchema: gameBuildSchema,
   }),
   ...PERSONAL_JOB_TYPES,
   ...CLOUD_JOB_TYPES,
