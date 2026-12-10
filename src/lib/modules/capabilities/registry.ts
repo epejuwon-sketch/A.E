@@ -113,6 +113,7 @@ export interface CapabilityContext {
   };
   operations?: { storageReady: boolean };
   execution?: { storageReady: boolean; enabledActions: number; workerState: string };
+  growth?: { storageReady: boolean; campaignCount: number; externalChannelsAvailable: number };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -263,6 +264,7 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
   const businessReady = context.business?.storageReady === true;
   const operationsReady = context.operations?.storageReady === true;
   const executionReady = context.execution?.storageReady === true;
+  const growthReady = context.growth?.storageReady === true;
   const executionOperational = executionReady && context.execution?.workerState === 'running';
   const businessResearchStatus: CapabilityStatus =
     businessReady && context.business?.researchAvailable === true
@@ -3668,6 +3670,28 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       inputSchema: '{ organisationId, objective, sourceType?, sourceId?, steps? }',
       outputSchema: 'ExecutionView with steps, attempts, verifications and events',
       risk: 'high',
+      executionSupport: 'adapter',
+      approvalPolicy: 'task',
+      verification: 'integration',
+    },
+    {
+      id: 'growth.campaign.manage',
+      name: 'Growth campaigns and measured acquisition',
+      description:
+        'Plans campaigns, versions content, records attributed leads, runs experiments and stores performance metrics with provenance. External publishing, sending and spend remain unavailable without a connected provider and exact approval.',
+      status: growthReady ? 'operational' : 'unavailable',
+      runnable: growthReady,
+      provider: 'internal',
+      requirements: [
+        'Writable growth operations store',
+        'Enabled growth execution actions for internal actions',
+      ],
+      evidence: ['tests/unit/growth-operations-service.test.ts'],
+      permission: 'admin',
+      module: 'growth-operations',
+      inputSchema: '{ organisationId, campaignId?, segmentId?, metrics? }',
+      outputSchema: 'GrowthOverview, campaign versions, leads, experiments, analytics and reports',
+      risk: 'medium',
       executionSupport: 'adapter',
       approvalPolicy: 'task',
       verification: 'integration',

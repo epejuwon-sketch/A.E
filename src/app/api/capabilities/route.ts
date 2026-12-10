@@ -19,6 +19,7 @@ import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/g
 import { getBusinessIntelligenceService } from '@/lib/modules/business-intelligence';
 import { getBusinessOperationsService } from '@/lib/modules/business-operations';
 import { getBusinessExecutionService } from '@/lib/modules/business-execution';
+import { getGrowthOperationsService } from '@/lib/modules/growth-operations';
 import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { getVideoService } from '@/lib/modules/video';
@@ -58,6 +59,7 @@ export async function GET(request: Request) {
       businessStatus,
       operationsStatus,
       executionStatus,
+      growthStatus,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -82,6 +84,7 @@ export async function GET(request: Request) {
       getBusinessIntelligenceService().status(session.subject),
       getBusinessOperationsService().status(session.subject),
       getBusinessExecutionService().status(session.subject),
+      getGrowthOperationsService().status(session.subject),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
@@ -142,6 +145,11 @@ export async function GET(request: Request) {
           storageReady: executionStatus.storage.state === 'ready',
           enabledActions: executionStatus.enabledCapabilities,
           workerState: executionStatus.jobsWorker === 'disabled' ? 'disabled' : 'running',
+        },
+        growth: {
+          storageReady: growthStatus.storage.state === 'ready',
+          campaignCount: growthStatus.campaigns,
+          externalChannelsAvailable: 0,
         },
         knowledge: {
           semanticState: knowledge.state,

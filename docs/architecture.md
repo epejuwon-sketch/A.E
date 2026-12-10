@@ -194,6 +194,18 @@ validation → draft version. Validation is explicit. Activation, rollback and e
 durable jobs with exact-payload approval; the handler rechecks the validation hash before activation.
 Execution routes through `executeSkillManifest`, never through generated code.
 
+## Growth operations boundary
+
+Growth operations is an owner-scoped business module, not a general marketing automation service. It stores objectives, audience definitions, campaign drafts, immutable campaign versions, content drafts, leads, experiments, metric observations and reports. It never owns a channel account, a mailbox, an advertising budget or a payment credential.
+
+Campaign activation is approval-gated through the existing Business Execution boundary. The approval plan binds a campaign version id and content hash. A later version invalidates the earlier approval. Internal status changes use the durable execution engine; external publishing, sending and spend remain unavailable until a later prompt adds a connected, verified provider.
+
+Audience membership is computed from stored CRM records. Consent is explicit and unknown or withdrawn consent is never treated as granted. Lead creation never contacts the person. Conversions are recorded against CRM opportunities, not invented revenue.
+
+Metric observations carry source, period, attribution method and verification status. Analytics return null when a metric is missing and never coerce missing data to zero. Reports state their limitations and do not claim causation.
+
+Growth operations reads CRM contacts through Business Operations and emits Waterflow events. It does not access CARAVAN or any external database directly.
+
 ## CARAVAN separation
 
 CARAVAN owns its repository, database, runtime and deployment. A E holds a base URL and a token and

@@ -2,6 +2,7 @@ import { getBusinessExecutionService } from '@/lib/modules/business-execution';
 import { getBusinessIntelligenceService } from '@/lib/modules/business-intelligence';
 import { getBusinessOperationsService } from '@/lib/modules/business-operations';
 import { getConversationRepository } from '@/lib/modules/conversation';
+import { getGrowthOperationsService } from '@/lib/modules/growth-operations';
 import { getDocumentRepository } from '@/lib/modules/documents';
 import { buildDocumentContext } from '@/lib/modules/documents/context';
 import { buildConversationContext } from '@/lib/modules/intelligence/context';
@@ -23,6 +24,7 @@ export interface PlanningContextDependencies {
   business?: Pick<ReturnType<typeof getBusinessIntelligenceService>, 'contextFor'> | null;
   operations?: Pick<ReturnType<typeof getBusinessOperationsService>, 'contextFor'> | null;
   execution?: Pick<ReturnType<typeof getBusinessExecutionService>, 'contextFor'> | null;
+  growth?: Pick<ReturnType<typeof getGrowthOperationsService>, 'contextFor'> | null;
 }
 
 function bounded(value: string, limit: number): string {
@@ -43,6 +45,7 @@ export async function retrievePlanningContext(
   const business = dependencies.business ?? getBusinessIntelligenceService();
   const operations = dependencies.operations ?? getBusinessOperationsService();
   const execution = dependencies.execution ?? getBusinessExecutionService();
+  const growth = dependencies.growth ?? getGrowthOperationsService();
 
   const [
     memoryResult,
@@ -51,6 +54,7 @@ export async function retrievePlanningContext(
     businessResult,
     operationsResult,
     executionResult,
+    growthResult,
   ] = await Promise.allSettled([
     memory.retrieve(ownerId, request, {
       limit: env.MEMORY_RETRIEVAL_LIMIT,
@@ -61,6 +65,7 @@ export async function retrievePlanningContext(
     business.contextFor(ownerId, request),
     operations.contextFor(ownerId, request),
     execution.contextFor(ownerId, request),
+    growth.contextFor(ownerId, request),
   ]);
 
   const memoryValue = memoryResult.status === 'fulfilled' ? memoryResult.value : null;
@@ -76,6 +81,7 @@ export async function retrievePlanningContext(
   const businessValue = businessResult.status === 'fulfilled' ? businessResult.value : '';
   const operationsValue = operationsResult.status === 'fulfilled' ? operationsResult.value : '';
   const executionValue = executionResult.status === 'fulfilled' ? executionResult.value : '';
+  const growthValue = growthResult.status === 'fulfilled' ? growthResult.value : '';
 
   const sections: string[] = [];
   if (memoryValue) {
@@ -88,6 +94,7 @@ export async function retrievePlanningContext(
   if (businessValue) sections.push(businessValue);
   if (operationsValue) sections.push(operationsValue);
   if (executionValue) sections.push(executionValue);
+  if (growthValue) sections.push(growthValue);
   if (messages.length > 0) {
     sections.push(
       [
@@ -108,6 +115,7 @@ export async function retrievePlanningContext(
   if (businessValue) sources.push('business');
   if (operationsValue) sources.push('business_operations');
   if (executionValue) sources.push('business_execution');
+  if (growthValue) sources.push('growth_operations');
 
   return {
     summary: {

@@ -9,6 +9,7 @@
 @import '../design/business.css';
 @import '../design/operations.css';
 @import '../design/execution.css';
+@import '../design/growth.css';
 
 @theme inline {
   --color-void: var(--ae-void);

@@ -195,6 +195,90 @@ const monitorCreate = z
   .strict();
 const summaryInput = z.object({}).strict();
 
+const growthCampaignActivate = z
+  .object({
+    campaignId: z.uuid(),
+    versionId: z.uuid(),
+    versionHash: z
+      .string()
+      .trim()
+      .regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+const growthCampaignStatus = z
+  .object({
+    campaignId: z.uuid(),
+    status: z.enum(['scheduled', 'running', 'paused', 'completed', 'failed', 'cancelled']),
+  })
+  .strict();
+const growthCampaignVersionCreate = z
+  .object({ campaignId: z.uuid(), contentAssetIds: z.array(z.uuid()).max(50).optional() })
+  .strict();
+const growthContentDraftCreate = z
+  .object({
+    campaignId: z.uuid().nullable().optional(),
+    kind: z.enum([
+      'campaign_brief',
+      'social_post',
+      'email',
+      'landing_page',
+      'product_announcement',
+      'article',
+      'advertising_copy',
+      'onboarding',
+      'follow_up',
+    ]),
+    title: z.string().trim().min(1).max(300),
+    body: z.string().trim().min(1).max(100_000),
+    sourceRefs: z.array(z.string().trim().min(1).max(2_000)).max(30).optional(),
+    brandVoice: optionalText(500),
+  })
+  .strict();
+const growthLeadCreate = z
+  .object({
+    campaignId: z.uuid().nullable().optional(),
+    contactId: z.uuid().nullable().optional(),
+    name: optionalText(200),
+    email: z.email().max(320).nullable().optional(),
+    phone: nullableText(50),
+    company: nullableText(200),
+    source: optionalText(200),
+    attributionMethod: z
+      .enum(['none', 'manual', 'first_touch', 'last_touch', 'utm', 'provider_reported'])
+      .optional(),
+    qualification: optionalText(2_000),
+    consentStatus: z.enum(['unknown', 'granted', 'withdrawn', 'not_required']).optional(),
+    consentSource: optionalText(500),
+    followUpDueAt: nullableText(40),
+  })
+  .strict();
+const growthObservationCreate = z
+  .object({
+    experimentId: z.uuid(),
+    metric: z.enum([
+      'impressions',
+      'reach',
+      'clicks',
+      'website_visits',
+      'leads',
+      'qualified_leads',
+      'conversions',
+      'revenue',
+      'cost',
+    ]),
+    value: z.number().finite().nullable(),
+    unit: z.string().trim().min(1).max(50),
+    source: z.string().trim().min(1).max(500),
+    periodStart: z.string().trim().min(1).max(40),
+    periodEnd: z.string().trim().min(1).max(40),
+    verificationStatus: z
+      .enum(['unverified', 'manual', 'provider_reported', 'verified', 'estimated'])
+      .optional(),
+    note: optionalText(2_000),
+  })
+  .strict();
+const growthReportCreate = z.object({ campaignId: z.uuid().nullable().optional() }).strict();
+
 function definition(
   capabilityId: string,
   name: string,
@@ -347,6 +431,88 @@ export const BUSINESS_ACTION_DEFINITIONS: readonly BusinessActionDefinition[] = 
     {
       retrySafe: true,
       verificationStrategy: 'Recompute the summary from the same stored records.',
+    },
+  ),
+  definition(
+    'growth.campaign.activate',
+    'Approve and activate an exact campaign version',
+    'Activates a campaign only when the approved version hash still matches the stored campaign version.',
+    'project.manage',
+    growthCampaignActivate,
+    {
+      risk: 'medium',
+      approvalRequired: true,
+      retrySafe: true,
+      supportsCompensation: true,
+      verificationStrategy: 'Read the campaign back and confirm the approved version hash.',
+    },
+  ),
+  definition(
+    'growth.campaign.status.update',
+    'Update a campaign lifecycle status',
+    'Moves an approved campaign to scheduled, running, paused, completed, failed or cancelled through the execution boundary.',
+    'project.manage',
+    growthCampaignStatus,
+    {
+      retrySafe: true,
+      verificationStrategy: 'Read the campaign status back from growth operations storage.',
+    },
+  ),
+  definition(
+    'growth.campaign.version.create',
+    'Create a campaign version',
+    'Snapshots the current campaign configuration and selected content assets into an immutable version.',
+    'project.manage',
+    growthCampaignVersionCreate,
+    {
+      retrySafe: false,
+      verificationStrategy: 'Read the campaign version back and compare its content hash.',
+    },
+  ),
+  definition(
+    'growth.content.draft.create',
+    'Create a content draft',
+    'Creates an owner-approved content draft. It does not publish or send anything.',
+    'project.manage',
+    growthContentDraftCreate,
+    {
+      retrySafe: false,
+      verificationStrategy: 'Read the draft back from growth operations storage.',
+    },
+  ),
+  definition(
+    'growth.lead.create',
+    'Create an attributed CRM lead',
+    'Creates a CRM contact and growth lead with source and consent status. It never contacts the person.',
+    'crm.write',
+    growthLeadCreate,
+    {
+      risk: 'medium',
+      retrySafe: false,
+      verificationStrategy:
+        'Read the lead and CRM contact back and compare attribution and consent.',
+    },
+  ),
+  definition(
+    'growth.experiment.observation.record',
+    'Record an experiment observation',
+    'Records a metric observation with source, period and verification status. Null remains missing, not zero.',
+    'kpi.write',
+    growthObservationCreate,
+    {
+      retrySafe: true,
+      verificationStrategy: 'Read the observation back from growth operations storage.',
+    },
+  ),
+  definition(
+    'growth.campaign.report.generate',
+    'Generate a campaign performance report',
+    'Builds a report from stored measurements with provenance and attribution limitations.',
+    'report.generate',
+    growthReportCreate,
+    {
+      retrySafe: true,
+      verificationStrategy: 'Read the generated report back and confirm its metric provenance.',
     },
   ),
 ];

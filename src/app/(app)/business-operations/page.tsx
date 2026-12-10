@@ -3,10 +3,12 @@ import type { Metadata } from 'next';
 import { SignInPanel } from '@/components/auth/SignInPanel';
 import { BusinessExecutionWorkspace } from '@/components/business-execution/BusinessExecutionWorkspace';
 import { BusinessOperationsWorkspace } from '@/components/business-operations/BusinessOperationsWorkspace';
+import { GrowthOperationsWorkspace } from '@/components/growth-operations/GrowthOperationsWorkspace';
 import { getPageAuth } from '@/lib/identity/page-auth';
 import { OWNER_ID } from '@/lib/modules/account';
 import { getBusinessExecutionService } from '@/lib/modules/business-execution';
 import { getBusinessOperationsService } from '@/lib/modules/business-operations';
+import { getGrowthOperationsService } from '@/lib/modules/growth-operations';
 
 export const metadata: Metadata = { title: 'Business Operations' };
 export const dynamic = 'force-dynamic';
@@ -44,12 +46,14 @@ export default async function BusinessOperationsPage() {
     );
   }
 
-  const [initial, executionInitial] = await Promise.all([
+  const [initial, executionInitial, growthInitial] = await Promise.all([
     getBusinessOperationsService().overview(auth.session.subject),
     getBusinessExecutionService().overview(auth.session.subject),
+    getGrowthOperationsService().overview(auth.session.subject),
   ]);
   return (
     <BusinessOperationsWorkspace initial={initial}>
+      <GrowthOperationsWorkspace initial={growthInitial} />
       <BusinessExecutionWorkspace initial={executionInitial} />
     </BusinessOperationsWorkspace>
   );

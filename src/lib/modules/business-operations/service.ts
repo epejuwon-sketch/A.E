@@ -73,6 +73,7 @@ import type {
   CreateTrainingInput,
   CreateWorkflowInput,
   CrmContactRecord,
+  CrmInteractionRecord,
   KpiDefinitionRecord,
   KpiResult,
   OperationalReportRecord,
@@ -194,6 +195,9 @@ export interface BusinessOperationsService {
     ownerId: string,
     sopId: string,
   ): Promise<Awaited<ReturnType<BusinessOperationsRepository['listSopVersions']>>>;
+  listContacts(ownerId: string, organisationId: string): Promise<CrmContactRecord[]>;
+  getContact(ownerId: string, contactId: string): Promise<CrmContactRecord | null>;
+  listInteractions(ownerId: string, organisationId: string): Promise<CrmInteractionRecord[]>;
   createContact(
     ownerId: string,
     organisationId: string,
@@ -1282,6 +1286,17 @@ export function createBusinessOperationsService(
       const sop = await repository.getSop(ownerId, sopId);
       if (!sop) throw new NotFoundError('SOP not found.');
       return repository.listSopVersions(ownerId, sopId);
+    },
+    async listContacts(ownerId, organisationId) {
+      await organisationOrThrow(ownerId, organisationId);
+      return repository.listContacts(ownerId, organisationId);
+    },
+    async getContact(ownerId, contactId) {
+      return repository.getContact(ownerId, contactId);
+    },
+    async listInteractions(ownerId, organisationId) {
+      await organisationOrThrow(ownerId, organisationId);
+      return repository.listInteractions(ownerId, organisationId);
     },
     async createContact(ownerId, organisationId, input) {
       await organisationOrThrow(ownerId, organisationId);

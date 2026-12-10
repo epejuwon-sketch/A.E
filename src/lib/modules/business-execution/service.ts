@@ -362,6 +362,17 @@ export function createBusinessExecutionService(
         throw new NotFoundError('The source business plan was not found.');
       return;
     }
+    if (sourceType === 'growth_campaign' || sourceType === 'growth_experiment') {
+      const { getGrowthOperationsService } = await import('@/lib/modules/growth-operations');
+      const growth = getGrowthOperationsService();
+      const overview = await growth.overview(ownerId, organisationId);
+      const exists =
+        sourceType === 'growth_campaign'
+          ? overview.campaigns.some((entry) => entry.id === sourceId)
+          : overview.experiments.some((entry) => entry.id === sourceId);
+      if (!exists) throw new NotFoundError('The growth source was not found in this organisation.');
+      return;
+    }
     const overview = await operations.overview(ownerId, organisationId);
     const exists =
       sourceType === 'project'

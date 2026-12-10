@@ -65,6 +65,8 @@ export const EXECUTION_SOURCE_TYPES = [
   'support_ticket',
   'report',
   'business_plan',
+  'growth_campaign',
+  'growth_experiment',
 ] as const;
 export type ExecutionSourceType = (typeof EXECUTION_SOURCE_TYPES)[number];
 

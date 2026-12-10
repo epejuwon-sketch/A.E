@@ -22,6 +22,8 @@ export const createExecutionSchema = z
         'support_ticket',
         'report',
         'business_plan',
+        'growth_campaign',
+        'growth_experiment',
       ])
       .nullable()
       .optional(),

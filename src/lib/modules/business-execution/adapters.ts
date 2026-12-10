@@ -6,6 +6,7 @@ import type { ResearchService } from '@/lib/modules/research/service';
 import { AuthorizationError, ConflictError, NotFoundError } from '@/lib/platform/errors';
 
 import { getActionDefinition, type BusinessActionDefinition } from './catalog';
+import { createGrowthActionAdapters } from './growth-adapters';
 import type { CompensationStatus, ExecutionVerificationRecord, VerificationStatus } from './types';
 
 export interface BusinessActionDependencies {
@@ -148,6 +149,7 @@ export function createBusinessActionAdapters(
   }
 
   return new Map<string, BusinessActionAdapter>([
+    ...createGrowthActionAdapters(),
     [
       'business.project.create',
       adapter(

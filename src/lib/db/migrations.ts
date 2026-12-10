@@ -3982,6 +3982,218 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 32,
+    name: 'growth_operations_campaigns_content_leads_experiments_metrics',
+    sql: `
+      CREATE TABLE growth_objectives (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        baseline_value REAL,
+        target_value REAL,
+        unit TEXT NOT NULL DEFAULT '',
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('draft','active','paused','achieved','missed','cancelled')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_objectives_owner_idx ON growth_objectives (owner_id, organisation_id, created_at DESC);
+
+      CREATE TABLE growth_segments (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        criteria_json TEXT NOT NULL DEFAULT '[]',
+        manual_include_json TEXT NOT NULL DEFAULT '[]',
+        manual_exclude_json TEXT NOT NULL DEFAULT '[]',
+        consent_required INTEGER NOT NULL DEFAULT 1 CHECK (consent_required IN (0,1)),
+        source TEXT NOT NULL DEFAULT 'owner',
+        data_freshness TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_segments_owner_idx ON growth_segments (owner_id, organisation_id, created_at DESC);
+
+      CREATE TABLE growth_campaigns (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        objective_id TEXT REFERENCES growth_objectives (id) ON DELETE SET NULL,
+        segment_id TEXT REFERENCES growth_segments (id) ON DELETE SET NULL,
+        business_workspace_id TEXT,
+        title TEXT NOT NULL,
+        objective TEXT NOT NULL,
+        value_proposition TEXT NOT NULL,
+        channel TEXT NOT NULL CHECK (channel IN ('email','organic_social','search','website','product_announcement','customer_education','referral','partnership','event','retention')),
+        status TEXT NOT NULL CHECK (status IN ('draft','ready_for_approval','approved','scheduled','running','paused','completed','failed','cancelled')),
+        current_version_id TEXT,
+        budget_estimate_minor INTEGER,
+        currency TEXT NOT NULL DEFAULT 'NGN',
+        planned_start_at TEXT,
+        planned_end_at TEXT,
+        success_metrics_json TEXT NOT NULL DEFAULT '[]',
+        measurement_source TEXT NOT NULL DEFAULT '',
+        required_approvals_json TEXT NOT NULL DEFAULT '[]',
+        approved_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_campaigns_owner_idx ON growth_campaigns (owner_id, organisation_id, status, created_at DESC);
+
+      CREATE TABLE growth_campaign_versions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        campaign_id TEXT NOT NULL REFERENCES growth_campaigns (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        payload_json TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, campaign_id, version)
+      );
+      CREATE INDEX growth_campaign_versions_owner_idx ON growth_campaign_versions (owner_id, campaign_id, version DESC);
+
+      CREATE TABLE growth_content_assets (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        campaign_id TEXT REFERENCES growth_campaigns (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('campaign_brief','social_post','email','landing_page','product_announcement','article','advertising_copy','onboarding','follow_up')),
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        source_refs_json TEXT NOT NULL DEFAULT '[]',
+        brand_voice TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('draft','approved','archived')),
+        version INTEGER NOT NULL DEFAULT 1,
+        generated_by TEXT NOT NULL CHECK (generated_by IN ('owner','provider')),
+        provider_model TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_content_assets_owner_idx ON growth_content_assets (owner_id, organisation_id, campaign_id, created_at DESC);
+
+      CREATE TABLE growth_content_versions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        content_asset_id TEXT NOT NULL REFERENCES growth_content_assets (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        source_refs_json TEXT NOT NULL DEFAULT '[]',
+        brand_voice TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('draft','approved','archived')),
+        generated_by TEXT NOT NULL CHECK (generated_by IN ('owner','provider')),
+        provider_model TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, content_asset_id, version)
+      );
+      CREATE INDEX growth_content_versions_owner_idx ON growth_content_versions (owner_id, content_asset_id, version DESC);
+
+      CREATE TABLE growth_leads (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        campaign_id TEXT REFERENCES growth_campaigns (id) ON DELETE SET NULL,
+        contact_id TEXT NOT NULL REFERENCES business_crm_contacts (id) ON DELETE CASCADE,
+        source TEXT NOT NULL,
+        attribution_method TEXT NOT NULL CHECK (attribution_method IN ('none','manual','first_touch','last_touch','utm','provider_reported')),
+        status TEXT NOT NULL CHECK (status IN ('new','qualified','contacted','converted','disqualified','suppressed')),
+        qualification TEXT NOT NULL DEFAULT '',
+        consent_status TEXT NOT NULL CHECK (consent_status IN ('unknown','granted','withdrawn','not_required')),
+        consent_source TEXT NOT NULL DEFAULT '',
+        suppression_reason TEXT,
+        opportunity_id TEXT REFERENCES business_sales_opportunities (id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, organisation_id, campaign_id, contact_id)
+      );
+      CREATE INDEX growth_leads_owner_idx ON growth_leads (owner_id, organisation_id, campaign_id, status, created_at DESC);
+
+      CREATE TABLE growth_experiments (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        campaign_id TEXT REFERENCES growth_campaigns (id) ON DELETE SET NULL,
+        segment_id TEXT REFERENCES growth_segments (id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        hypothesis TEXT NOT NULL,
+        intervention TEXT NOT NULL,
+        control_method TEXT NOT NULL DEFAULT '',
+        primary_metric TEXT NOT NULL,
+        secondary_metrics_json TEXT NOT NULL DEFAULT '[]',
+        start_at TEXT,
+        end_at TEXT,
+        sample_size_limitations TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('planned','running','completed','cancelled')),
+        result TEXT NOT NULL DEFAULT '',
+        decision TEXT NOT NULL DEFAULT '',
+        completed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_experiments_owner_idx ON growth_experiments (owner_id, organisation_id, campaign_id, status, created_at DESC);
+
+      CREATE TABLE growth_experiment_observations (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        experiment_id TEXT NOT NULL REFERENCES growth_experiments (id) ON DELETE CASCADE,
+        metric TEXT NOT NULL,
+        value REAL,
+        unit TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        collected_at TEXT NOT NULL,
+        verification_status TEXT NOT NULL CHECK (verification_status IN ('unverified','manual','provider_reported','verified','estimated')),
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_experiment_observations_owner_idx ON growth_experiment_observations (owner_id, experiment_id, collected_at DESC);
+
+      CREATE TABLE growth_metrics (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        campaign_id TEXT REFERENCES growth_campaigns (id) ON DELETE SET NULL,
+        experiment_id TEXT REFERENCES growth_experiments (id) ON DELETE SET NULL,
+        metric TEXT NOT NULL,
+        value REAL,
+        unit TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        collected_at TEXT NOT NULL,
+        verification_status TEXT NOT NULL CHECK (verification_status IN ('unverified','manual','provider_reported','verified','estimated')),
+        attribution_method TEXT NOT NULL CHECK (attribution_method IN ('none','manual','first_touch','last_touch','utm','provider_reported')),
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX growth_metrics_owner_idx ON growth_metrics (owner_id, organisation_id, campaign_id, metric, collected_at DESC);
+
+      CREATE TABLE growth_reports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        campaign_id TEXT REFERENCES growth_campaigns (id) ON DELETE SET NULL,
+        report_type TEXT NOT NULL CHECK (report_type IN ('campaign_performance','growth_summary','experiment_result')),
+        title TEXT NOT NULL,
+        markdown TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        created_by TEXT NOT NULL
+      );
+      CREATE INDEX growth_reports_owner_idx ON growth_reports (owner_id, organisation_id, generated_at DESC);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {
