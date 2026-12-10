@@ -2479,6 +2479,117 @@ export const MIGRATIONS: readonly Migration[] = [
         ON video_exports (owner_id, attachment_id);
     `,
   },
+  {
+    version: 23,
+    name: 'video_narration_derived_media_and_export_profiles',
+    sql: `
+      CREATE TABLE video_project_settings (
+        project_id TEXT PRIMARY KEY REFERENCES video_projects (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        narration_required INTEGER NOT NULL DEFAULT 0 CHECK (narration_required IN (0, 1)),
+        updated_at TEXT NOT NULL
+      );
+
+      INSERT INTO video_project_settings (project_id, owner_id, narration_required, updated_at)
+      SELECT id, owner_id, 0, updated_at FROM video_projects;
+
+      CREATE TABLE video_narration_scripts (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES video_projects (id) ON DELETE CASCADE,
+        scene_clip_id TEXT,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'accepted', 'archived')),
+        current_version INTEGER NOT NULL DEFAULT 1 CHECK (current_version >= 1),
+        estimated_seconds REAL NOT NULL DEFAULT 0 CHECK (estimated_seconds >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX video_narration_scripts_project_idx
+        ON video_narration_scripts (owner_id, project_id, created_at ASC)
+        WHERE deleted_at IS NULL;
+      CREATE UNIQUE INDEX video_narration_scripts_scene_idx
+        ON video_narration_scripts (owner_id, project_id, scene_clip_id)
+        WHERE scene_clip_id IS NOT NULL AND deleted_at IS NULL;
+
+      CREATE TABLE video_narration_versions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        script_id TEXT NOT NULL REFERENCES video_narration_scripts (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL CHECK (version >= 1),
+        body TEXT NOT NULL,
+        estimated_seconds REAL NOT NULL DEFAULT 0 CHECK (estimated_seconds >= 0),
+        source TEXT NOT NULL DEFAULT 'owner' CHECK (source IN ('owner', 'gemini')),
+        provider TEXT,
+        model TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (script_id, version)
+      );
+
+      CREATE INDEX video_narration_versions_idx
+        ON video_narration_versions (script_id, version DESC);
+
+      CREATE TABLE video_narration_audio (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES video_projects (id) ON DELETE CASCADE,
+        script_id TEXT REFERENCES video_narration_scripts (id) ON DELETE SET NULL,
+        scene_clip_id TEXT,
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE RESTRICT,
+        kind TEXT NOT NULL CHECK (kind IN ('imported', 'generated')),
+        provider TEXT,
+        model TEXT,
+        voice TEXT,
+        language TEXT,
+        format TEXT NOT NULL,
+        duration_seconds REAL,
+        job_id TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, attachment_id)
+      );
+
+      CREATE INDEX video_narration_audio_project_idx
+        ON video_narration_audio (owner_id, project_id, created_at DESC);
+      CREATE INDEX video_narration_audio_script_idx
+        ON video_narration_audio (script_id, created_at DESC);
+      CREATE INDEX video_narration_audio_job_idx
+        ON video_narration_audio (owner_id, job_id)
+        WHERE job_id IS NOT NULL;
+
+      CREATE TABLE video_derived_assets (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES video_projects (id) ON DELETE CASCADE,
+        source_attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE CASCADE,
+        attachment_id TEXT NOT NULL REFERENCES attachments (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('thumbnail', 'filmstrip_frame')),
+        time_seconds REAL NOT NULL CHECK (time_seconds >= 0),
+        frame_index INTEGER,
+        width INTEGER NOT NULL CHECK (width > 0),
+        height INTEGER NOT NULL CHECK (height > 0),
+        method TEXT NOT NULL DEFAULT 'browser_canvas',
+        selected INTEGER NOT NULL DEFAULT 0 CHECK (selected IN (0, 1)),
+        created_at TEXT NOT NULL,
+        UNIQUE (attachment_id)
+      );
+
+      CREATE INDEX video_derived_assets_project_idx
+        ON video_derived_assets (owner_id, project_id, created_at DESC);
+      CREATE INDEX video_derived_assets_source_idx
+        ON video_derived_assets (project_id, source_attachment_id, kind, created_at DESC);
+
+      CREATE TABLE video_export_profiles (
+        export_id TEXT PRIMARY KEY REFERENCES video_exports (id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        preset_id TEXT,
+        video_bits_per_second INTEGER,
+        audio_bits_per_second INTEGER,
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

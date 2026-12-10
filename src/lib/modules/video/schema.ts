@@ -271,6 +271,7 @@ export const videoProjectUpdateSchema = z
     studioProjectId: resourceId.nullable().optional(),
     status: z.enum(['active', 'archived']).optional(),
     timeline: videoTimelineSchema.optional(),
+    narrationRequired: z.boolean().optional(),
     expectedVersion: z.number().int().min(1).optional(),
   })
   .strict()
@@ -293,13 +294,108 @@ export const videoExportRecordSchema = z
     height: evenDimension,
     fps,
     durationSeconds: seconds,
+    presetId: z.string().trim().max(80).nullable().optional(),
+    videoBitsPerSecond: z.number().int().min(100_000).max(50_000_000).optional(),
+    audioBitsPerSecond: z.number().int().min(16_000).max(512_000).optional(),
   })
   .strict();
 
+const narrationStatus = z.enum(['draft', 'accepted', 'archived']);
+
+export const videoNarrationCreateSchema = z
+  .object({
+    sceneClipId: resourceId.nullable().optional(),
+    title: z.string().trim().min(1).max(200),
+    body: z.string().trim().max(10_000).default(''),
+    source: z.enum(['owner', 'gemini']).default('owner'),
+    provider: z.string().trim().max(80).nullable().optional(),
+    model: z.string().trim().max(120).nullable().optional(),
+  })
+  .strict();
+
+export const videoNarrationUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    body: z.string().trim().max(10_000).optional(),
+    sceneClipId: resourceId.nullable().optional(),
+    status: narrationStatus.optional(),
+    source: z.enum(['owner', 'gemini']).optional(),
+    provider: z.string().trim().max(80).nullable().optional(),
+    model: z.string().trim().max(120).nullable().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, 'Provide at least one change.');
+
+export const videoNarrationImportSchema = z
+  .object({
+    attachmentId: resourceId,
+    scriptId: resourceId.nullable().optional(),
+    sceneClipId: resourceId.nullable().optional(),
+  })
+  .strict();
+
+export const videoNarrationGenerateSchema = z
+  .object({
+    voice: z.string().trim().min(1).max(80),
+    language: z.string().trim().max(24).optional(),
+  })
+  .strict();
+
+export const videoDerivedCreateSchema = z
+  .object({
+    sourceAttachmentId: resourceId,
+    attachmentId: resourceId,
+    kind: z.enum(['thumbnail', 'filmstrip_frame']),
+    timeSeconds: z.number().finite().min(0).max(VIDEO_MAX_DURATION),
+    frameIndex: z.number().int().min(0).max(15).nullable().optional(),
+    width: z.number().int().min(16).max(3_840),
+    height: z.number().int().min(16).max(3_840),
+    selected: z.boolean().optional(),
+  })
+  .strict();
+
+export const videoDerivedSelectSchema = z.object({ selected: z.boolean() }).strict();
+
 export const videoAssistSchema = z
   .object({
-    mode: z.enum(['outline', 'titles', 'narration']),
+    mode: z.enum(['outline', 'titles', 'narration', 'narration_plan', 'production']),
     brief: z.string().trim().max(4_000).optional(),
+  })
+  .strict();
+
+export const videoNarrationPlanSchema = z
+  .object({
+    scenes: z
+      .array(
+        z
+          .object({
+            sceneTitle: z.string().trim().min(1).max(200),
+            text: z.string().trim().min(1).max(10_000),
+            durationSeconds: z.number().finite().min(0.5).max(600),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();
+
+export const videoProductionReviewSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(2_000),
+    checklist: z.array(z.string().trim().min(1).max(500)).max(20),
+    thumbnailMoments: z
+      .array(
+        z
+          .object({
+            sceneTitle: z.string().trim().min(1).max(200),
+            timeSeconds: z.number().finite().min(0).max(VIDEO_MAX_DURATION),
+          })
+          .strict(),
+      )
+      .max(20),
+    recommendedPresetId: z.string().trim().max(80).nullable(),
+    limitations: z.array(z.string().trim().min(1).max(500)).max(10),
   })
   .strict();
 

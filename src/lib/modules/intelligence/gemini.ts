@@ -21,6 +21,8 @@ import type {
   ProviderModalityStatus,
   ProviderStatus,
   ProviderStreamEvent,
+  SpeechGenerationRequest,
+  SpeechGenerationResult,
   VerifyResult,
 } from './types';
 
@@ -39,6 +41,9 @@ export interface GeminiConfig {
   imageEditModel: string | null;
   imageTimeoutMs: number;
   imageMaxOutputs: number;
+  ttsModel: string | null;
+  ttsTimeoutMs: number;
+  ttsMaxChars: number;
   maxOutputTokens: number;
   thinkingLevel: 'minimal' | 'low' | 'medium' | 'high';
 }
@@ -57,6 +62,7 @@ interface RuntimeState {
   lastFailure: ProviderFailure | null;
   keyFingerprint: string | null;
   imageVerifiedAt: string | null;
+  ttsVerifiedAt: string | null;
 }
 
 function readConfig(): GeminiConfig {
@@ -71,6 +77,9 @@ function readConfig(): GeminiConfig {
     imageEditModel: env.GEMINI_IMAGE_EDIT_MODEL ?? null,
     imageTimeoutMs: env.GEMINI_IMAGE_TIMEOUT_MS,
     imageMaxOutputs: env.GEMINI_IMAGE_MAX_OUTPUTS,
+    ttsModel: env.GEMINI_TTS_MODEL ?? null,
+    ttsTimeoutMs: env.GEMINI_TTS_TIMEOUT_MS,
+    ttsMaxChars: env.GEMINI_TTS_MAX_CHARS,
     maxOutputTokens: env.GEMINI_MAX_OUTPUT_TOKENS,
     thinkingLevel: env.GEMINI_THINKING_LEVEL,
   };
@@ -102,6 +111,7 @@ function buildModalities(
   state: ProviderConnectionState,
   configValue: GeminiConfig,
   imageVerifiedAt: string | null,
+  ttsVerifiedAt: string | null,
 ): ProviderModalityStatus[] {
   const env = getServerEnv();
   const configured = Boolean(configValue.apiKey);
@@ -116,6 +126,17 @@ function buildModalities(
       : imageVerifiedAt
         ? 'verified'
         : 'configured';
+  const ttsSupported = Boolean(configValue.ttsModel);
+  const ttsConfigured = configured && ttsSupported;
+  const speechOutputState: ProviderModalityStatus['state'] = !ttsSupported
+    ? 'blocked'
+    : !configured
+      ? 'implemented'
+      : ttsVerifiedAt
+        ? 'verified'
+        : live
+          ? 'configured'
+          : 'implemented';
 
   return [
     {
@@ -221,16 +242,20 @@ function buildModalities(
     {
       modality: 'audio',
       direction: 'output',
-      state: 'blocked',
-      providerSupported: false,
-      configured,
-      available: false,
-      formats: [],
-      maxBytes: null,
-      maxDurationSeconds: null,
-      permissions: [],
+      state: speechOutputState,
+      providerSupported: ttsSupported,
+      configured: ttsConfigured,
+      available: ttsConfigured && live && Boolean(ttsVerifiedAt),
+      formats: ttsSupported ? ['audio/wav'] : [],
+      maxBytes: env.A_E_ATTACHMENT_MAX_AUDIO_BYTES,
+      maxDurationSeconds: env.A_E_AUDIO_MAX_SOURCE_SECONDS,
+      permissions: ['owner-only speech generation'],
       limitations: [
-        `Speech generation is not enabled for ${configValue.model}. No TTS model is configured, so A E does not simulate speech.`,
+        configValue.ttsModel
+          ? `Speech generation uses ${configValue.ttsModel}. It stays unverified until a real audio artifact is returned.`
+          : 'Speech generation is not configured. Set GEMINI_TTS_MODEL to enable genuine provider speech output.',
+        'Browser SpeechSynthesis is separate and never creates a downloadable audio file.',
+        'Generated speech is stored only after the returned PCM audio is wrapped in a validated WAV container.',
       ],
     },
   ];
@@ -299,6 +324,163 @@ function mapSdkError(error: unknown): IntelligenceProviderError {
   return new IntelligenceProviderError('unavailable', { cause: error });
 }
 
+const SPEECH_MAX_SECONDS = 600;
+
+function writeAscii(target: Uint8Array, offset: number, value: string): void {
+  for (let index = 0; index < value.length; index += 1) {
+    target[offset + index] = value.charCodeAt(index);
+  }
+}
+
+function writeUint16(target: Uint8Array, offset: number, value: number): void {
+  target[offset] = value & 0xff;
+  target[offset + 1] = (value >> 8) & 0xff;
+}
+
+function writeUint32(target: Uint8Array, offset: number, value: number): void {
+  target[offset] = value & 0xff;
+  target[offset + 1] = (value >> 8) & 0xff;
+  target[offset + 2] = (value >> 16) & 0xff;
+  target[offset + 3] = (value >> 24) & 0xff;
+}
+
+function wavFromPcm(pcm: Uint8Array, sampleRate: number, channels: number): Uint8Array {
+  const bytes = new Uint8Array(44 + pcm.length);
+  writeAscii(bytes, 0, 'RIFF');
+  writeUint32(bytes, 4, 36 + pcm.length);
+  writeAscii(bytes, 8, 'WAVE');
+  writeAscii(bytes, 12, 'fmt ');
+  writeUint32(bytes, 16, 16);
+  writeUint16(bytes, 20, 1);
+  writeUint16(bytes, 22, channels);
+  writeUint32(bytes, 24, sampleRate);
+  writeUint32(bytes, 28, sampleRate * channels * 2);
+  writeUint16(bytes, 32, channels * 2);
+  writeUint16(bytes, 34, 16);
+  writeAscii(bytes, 36, 'data');
+  writeUint32(bytes, 40, pcm.length);
+  bytes.set(pcm, 44);
+  return bytes;
+}
+
+function pcmMime(value: string): { sampleRate: number; channels: number } | null {
+  const lower = value.toLowerCase();
+  // Gemini speech returns signed 16-bit little-endian PCM. Other bit depths are rejected.
+  if (!lower.startsWith('audio/l16')) return null;
+  const rate = /rate=(\d+)/.exec(lower)?.[1];
+  const channels = /channels=(\d+)/.exec(lower)?.[1];
+  const sampleRate = rate ? Number(rate) : 24_000;
+  const count = channels ? Number(channels) : 1;
+  if (!Number.isInteger(sampleRate) || sampleRate < 8_000 || sampleRate > 192_000) return null;
+  if (!Number.isInteger(count) || count < 1 || count > 2) return null;
+  return { sampleRate, channels: count };
+}
+
+function wavDetails(bytes: Uint8Array): {
+  durationSeconds: number;
+  sampleRate: number;
+  channels: number;
+} | null {
+  if (bytes.length < 44) return null;
+  const text = String.fromCharCode(...bytes.subarray(0, 12));
+  if (!text.startsWith('RIFF') || !text.includes('WAVE')) return null;
+  let offset = 12;
+  let byteRate = 0;
+  let sampleRate = 0;
+  let channels = 0;
+  let dataSize = 0;
+  while (offset + 8 <= bytes.length) {
+    const id = String.fromCharCode(...bytes.subarray(offset, offset + 4));
+    const size =
+      bytes[offset + 4]! +
+      bytes[offset + 5]! * 256 +
+      bytes[offset + 6]! * 65_536 +
+      bytes[offset + 7]! * 16_777_216;
+    if (id === 'fmt ' && offset + 16 <= bytes.length) {
+      channels = bytes[offset + 10]! + bytes[offset + 11]! * 256;
+      sampleRate =
+        bytes[offset + 12]! +
+        bytes[offset + 13]! * 256 +
+        bytes[offset + 14]! * 65_536 +
+        bytes[offset + 15]! * 16_777_216;
+      byteRate =
+        bytes[offset + 16]! +
+        bytes[offset + 17]! * 256 +
+        bytes[offset + 18]! * 65_536 +
+        bytes[offset + 19]! * 16_777_216;
+    }
+    if (id === 'data') {
+      dataSize = Math.min(size, bytes.length - offset - 8);
+      break;
+    }
+    offset += 8 + size + (size % 2);
+  }
+  if (byteRate <= 0 || dataSize <= 0 || sampleRate <= 0 || channels <= 0) return null;
+  return { durationSeconds: dataSize / byteRate, sampleRate, channels };
+}
+
+function speechResult(
+  response: unknown,
+  voice: string,
+  language: string | null,
+  model: string,
+): SpeechGenerationResult {
+  const root = isRecord(response) ? response : {};
+  const candidates = Array.isArray(root.candidates) ? (root.candidates as unknown[]) : [];
+  const candidate = candidates.find(isRecord);
+  const content = candidate && isRecord(candidate.content) ? candidate.content : null;
+  const parts = content && Array.isArray(content.parts) ? (content.parts as unknown[]) : [];
+  for (const part of parts) {
+    if (!isRecord(part)) continue;
+    const inline = isRecord(part.inlineData) ? part.inlineData : null;
+    if (!inline || typeof inline.data !== 'string' || typeof inline.mimeType !== 'string') {
+      continue;
+    }
+    const decoded = Buffer.from(inline.data, 'base64');
+    if (decoded.length === 0) continue;
+    if (inline.mimeType.toLowerCase() === 'audio/wav') {
+      const details = wavDetails(decoded);
+      if (!details || details.durationSeconds > SPEECH_MAX_SECONDS) continue;
+      return {
+        provider: 'gemini',
+        model,
+        speech: {
+          mimeType: 'audio/wav',
+          data: decoded.toString('base64'),
+          format: 'wav',
+          sampleRate: details.sampleRate,
+          channels: details.channels,
+          durationSeconds: details.durationSeconds,
+          voice,
+          language,
+        },
+      };
+    }
+    const pcm = pcmMime(inline.mimeType);
+    if (!pcm || decoded.length % (2 * pcm.channels) !== 0) continue;
+    const duration = decoded.length / (pcm.sampleRate * pcm.channels * 2);
+    if (duration <= 0 || duration > SPEECH_MAX_SECONDS) continue;
+    const wav = wavFromPcm(decoded, pcm.sampleRate, pcm.channels);
+    return {
+      provider: 'gemini',
+      model,
+      speech: {
+        mimeType: 'audio/wav',
+        data: Buffer.from(wav).toString('base64'),
+        format: 'wav',
+        sampleRate: pcm.sampleRate,
+        channels: pcm.channels,
+        durationSeconds: duration,
+        voice,
+        language,
+      },
+    };
+  }
+  throw new IntelligenceProviderError('invalid_response', {
+    message: 'Gemini returned no usable audio artifact.',
+  });
+}
+
 export function createGeminiProvider(options: GeminiProviderOptions = {}): IntelligenceProvider {
   const now = options.now ?? (() => new Date());
   let client: GeminiClient | null = options.client ?? null;
@@ -309,6 +491,7 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
     lastFailure: null,
     keyFingerprint: null,
     imageVerifiedAt: null,
+    ttsVerifiedAt: null,
   };
   let publishedState: ProviderConnectionState | null = null;
   let publishedAudioBlocked = false;
@@ -337,6 +520,7 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
         lastFailure: null,
         keyFingerprint: currentFingerprint,
         imageVerifiedAt: null,
+        ttsVerifiedAt: null,
       };
       client = options.client ?? null;
     }
@@ -357,12 +541,21 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
       checkedAt: runtimeState.checkedAt,
       lastVerifiedAt: runtimeState.lastVerifiedAt,
       lastFailure: runtimeState.lastFailure,
-      modalities: buildModalities(state, configValue, runtimeState.imageVerifiedAt),
+      modalities: buildModalities(
+        state,
+        configValue,
+        runtimeState.imageVerifiedAt,
+        runtimeState.ttsVerifiedAt,
+      ),
     };
   }
 
   function publish(status: ProviderStatus): void {
-    if (!publishedAudioBlocked) {
+    const speechConfigured =
+      status.modalities?.some(
+        (entry) => entry.modality === 'audio' && entry.direction === 'output' && entry.configured,
+      ) === true;
+    if (!publishedAudioBlocked && !speechConfigured) {
       publishedAudioBlocked = true;
       void waterflow.publish(
         createEnvelope(WATERFLOW_TOPICS.multimodalAudioOutputBlocked, 'intelligence.gemini', {
@@ -826,6 +1019,69 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
     }
   }
 
+  async function generateSpeech(request: SpeechGenerationRequest): Promise<SpeechGenerationResult> {
+    const current = config();
+    syncRuntime(current);
+    if (!current.apiKey) throw new IntelligenceProviderError('unconfigured');
+    if (runtime.state !== 'connected') {
+      throw new IntelligenceProviderError('unavailable', {
+        message: 'Verify the Gemini text connection before generating speech.',
+      });
+    }
+    if (!current.ttsModel) {
+      throw new IntelligenceProviderError('invalid_model', {
+        message: 'Speech generation is not configured. Set GEMINI_TTS_MODEL.',
+      });
+    }
+    const text = request.text.trim();
+    if (!text || text.length > current.ttsMaxChars) {
+      throw new IntelligenceProviderError('invalid_response', {
+        message: `Narration must contain between 1 and ${current.ttsMaxChars} characters.`,
+      });
+    }
+    try {
+      const response = await withTimeout(request.signal, current.ttsTimeoutMs, (signal) => {
+        const models = getClient(current).models;
+        if (!models) {
+          throw new IntelligenceProviderError('unavailable', {
+            message: 'The Gemini SDK speech client is unavailable.',
+          });
+        }
+        return models.generateContent({
+          model: current.ttsModel!,
+          contents: text,
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: request.voice },
+              },
+              ...(request.language ? { languageCode: request.language } : {}),
+            },
+            abortSignal: signal,
+          },
+        });
+      });
+      const result = speechResult(
+        response,
+        request.voice,
+        request.language ?? null,
+        current.ttsModel,
+      );
+      runtime = { ...runtime, ttsVerifiedAt: now().toISOString() };
+      publish(buildStatus(current));
+      return result;
+    } catch (caught) {
+      const error = mapSdkError(caught);
+      logger.warn('intelligence.speech_generation_failed', {
+        provider: 'gemini',
+        code: error.code,
+        model: current.ttsModel,
+      });
+      throw error;
+    }
+  }
+
   return {
     id: 'gemini',
     displayName: DISPLAY_NAME,
@@ -835,5 +1091,6 @@ export function createGeminiProvider(options: GeminiProviderOptions = {}): Intel
     generate,
     generateImage,
     editImage,
+    generateSpeech,
   };
 }

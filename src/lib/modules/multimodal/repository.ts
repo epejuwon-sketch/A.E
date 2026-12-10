@@ -9,6 +9,7 @@ import type {
   MediaListResult,
   MediaMetadata,
   MediaOrigin,
+  MediaTechnicalMetadata,
 } from './types';
 
 interface AssetRow {
@@ -19,6 +20,7 @@ interface AssetRow {
   original_name: string;
   mime_type: string;
   size_bytes: number;
+  metadata_json: string;
   origin: MediaOrigin;
   asset_status: MediaAssetSummary['status'];
   provider: string | null;
@@ -91,6 +93,48 @@ function toMetadata(row: MetadataRow): MediaMetadata {
   };
 }
 
+function optionalNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function optionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : null;
+}
+
+function technicalMetadata(value: string): MediaTechnicalMetadata | null {
+  let metadata: Record<string, unknown>;
+  try {
+    metadata = parseMetadata(value);
+  } catch {
+    return null;
+  }
+  const audio = record(metadata.audio);
+  const video = record(metadata.video);
+  const source = Object.keys(audio).length > 0 ? audio : video;
+  if (Object.keys(source).length === 0) return null;
+  const duration = optionalNumber(source.durationSeconds);
+  const accuracy = optionalString(source.durationAccuracy);
+  return {
+    format: optionalString(source.container),
+    durationSeconds: duration,
+    durationAccuracy:
+      accuracy === 'container' ||
+      accuracy === 'estimated' ||
+      accuracy === 'reported' ||
+      accuracy === 'unavailable'
+        ? accuracy
+        : duration !== null
+          ? 'reported'
+          : null,
+    width: optionalNumber(source.width),
+    height: optionalNumber(source.height),
+    sampleRate: optionalNumber(source.sampleRate),
+    channels: optionalNumber(source.channels),
+    bitrateKbps: optionalNumber(source.bitrateKbps),
+    codec: optionalString(source.codec),
+  };
+}
+
 function toAsset(row: AssetRow): MediaAssetSummary {
   return {
     id: row.id,
@@ -112,13 +156,14 @@ function toAsset(row: AssetRow): MediaAssetSummary {
     rootId: row.root_attachment_id,
     version: Number(row.version),
     generationJobId: row.generation_job_id,
+    media: technicalMetadata(row.metadata_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
 const ASSET_SELECT = `SELECT a.id, a.conversation_id, c.title AS conversation_title, a.kind,
-  a.original_name, a.mime_type, a.size_bytes,
+  a.original_name, a.mime_type, a.size_bytes, a.metadata_json,
   COALESCE(m.origin, 'upload') AS origin,
   COALESCE(m.status, 'ready') AS asset_status,
   m.provider, m.model, m.prompt, m.aspect_ratio, m.parent_attachment_id,

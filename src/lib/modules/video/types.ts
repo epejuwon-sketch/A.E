@@ -10,6 +10,10 @@ export type VideoAnimationPreset =
 export type VideoTransitionKind = 'cut' | 'fade';
 export type VideoTextPosition = 'center' | 'lower' | 'upper';
 export type VideoExportFormat = 'webm' | 'mp4';
+export type VideoNarrationStatus = 'draft' | 'accepted' | 'archived';
+export type VideoNarrationSource = 'owner' | 'gemini';
+export type VideoNarrationAudioKind = 'imported' | 'generated';
+export type VideoDerivedAssetKind = 'thumbnail' | 'filmstrip_frame';
 
 export interface VideoCanvas {
   width: number;
@@ -125,6 +129,10 @@ export interface VideoProjectSummary {
   trackCount: number;
   exportCount: number;
   versionCount: number;
+  narrationRequired: boolean;
+  narrationCount: number;
+  derivedCount: number;
+  thumbnailUrl: string | null;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
@@ -153,6 +161,15 @@ export interface VideoExportVerification {
   mimeType: 'verified';
   dimensions: 'verified' | 'unavailable';
   duration: 'verified' | 'reported';
+  audio?: 'verified' | 'absent' | 'unavailable';
+  audioTracks?: number;
+  videoTracks?: number;
+}
+
+export interface VideoExportSettings {
+  presetId: string | null;
+  videoBitsPerSecond: number;
+  audioBitsPerSecond: number;
 }
 
 export interface VideoProjectExport {
@@ -169,6 +186,68 @@ export interface VideoProjectExport {
   fileSizeBytes: number;
   url: string;
   verification: VideoExportVerification;
+  settings: VideoExportSettings | null;
+  createdAt: string;
+}
+
+export interface VideoNarrationVersion {
+  id: string;
+  scriptId: string;
+  version: number;
+  body: string;
+  estimatedSeconds: number;
+  source: VideoNarrationSource;
+  provider: string | null;
+  model: string | null;
+  createdAt: string;
+}
+
+export interface VideoNarrationAudio {
+  id: string;
+  projectId: string;
+  scriptId: string | null;
+  sceneClipId: string | null;
+  attachmentId: string;
+  kind: VideoNarrationAudioKind;
+  provider: string | null;
+  model: string | null;
+  voice: string | null;
+  language: string | null;
+  format: string;
+  durationSeconds: number | null;
+  jobId: string | null;
+  url: string;
+  createdAt: string;
+}
+
+export interface VideoNarrationScript {
+  id: string;
+  projectId: string;
+  sceneClipId: string | null;
+  sceneTitle: string | null;
+  title: string;
+  status: VideoNarrationStatus;
+  currentVersion: number;
+  estimatedSeconds: number;
+  versions: VideoNarrationVersion[];
+  audio: VideoNarrationAudio[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VideoDerivedAsset {
+  id: string;
+  projectId: string;
+  sourceAttachmentId: string;
+  attachmentId: string;
+  kind: VideoDerivedAssetKind;
+  timeSeconds: number;
+  frameIndex: number | null;
+  width: number;
+  height: number;
+  method: 'browser_canvas';
+  selected: boolean;
+  url: string;
   createdAt: string;
 }
 
@@ -177,6 +256,9 @@ export interface VideoProjectDetail extends VideoProjectSummary {
   assets: VideoProjectAsset[];
   versions: VideoProjectVersion[];
   exports: VideoProjectExport[];
+  narration: VideoNarrationScript[];
+  narrationAudio: VideoNarrationAudio[];
+  derivedAssets: VideoDerivedAsset[];
   sourceAssetIds: string[];
 }
 
@@ -214,6 +296,7 @@ export interface VideoProjectUpdateInput {
   studioProjectId?: string | null;
   status?: VideoProjectStatus;
   timeline?: VideoTimelineDocument;
+  narrationRequired?: boolean;
   expectedVersion?: number;
 }
 
@@ -225,6 +308,9 @@ export interface VideoExportRecordInput {
   height: number;
   fps: number;
   durationSeconds: number;
+  presetId?: string | null;
+  videoBitsPerSecond?: number;
+  audioBitsPerSecond?: number;
 }
 
 export interface VideoOutlineScene {
@@ -234,11 +320,27 @@ export interface VideoOutlineScene {
   visualDirection: string;
 }
 
-export type VideoAssistMode = 'outline' | 'titles' | 'narration';
+export type VideoAssistMode = 'outline' | 'titles' | 'narration' | 'narration_plan' | 'production';
+
+export interface VideoNarrationPlanScene {
+  sceneTitle: string;
+  text: string;
+  durationSeconds: number;
+}
+
+export interface VideoProductionReview {
+  summary: string;
+  checklist: string[];
+  thumbnailMoments: Array<{ sceneTitle: string; timeSeconds: number }>;
+  recommendedPresetId: string | null;
+  limitations: string[];
+}
 
 export interface VideoAssistResult {
   mode: VideoAssistMode;
   outline: VideoOutlineScene[] | null;
+  narrationPlan: VideoNarrationPlanScene[] | null;
+  production: VideoProductionReview | null;
   text: string | null;
   provider: string;
   model: string;
@@ -252,6 +354,10 @@ export interface VideoStudioStatus {
     versions: number;
     exports: number;
     timelineSeconds: number;
+    narrationScripts: number;
+    narrationAudio: number;
+    derivedAssets: number;
+    thumbnails: number;
   };
   upload: {
     imageBytes: number;
@@ -278,6 +384,24 @@ export interface VideoStudioStatus {
       ProviderStatus,
       'id' | 'displayName' | 'state' | 'verified' | 'usable' | 'detail' | 'model'
     >;
+    detail: string;
+  };
+  narration: {
+    browserSpeech: 'client_side';
+    serverSpeech: 'unavailable' | 'configured_unverified' | 'verified';
+    model: string | null;
+    voices: string[];
+    languages: string[];
+    detail: string;
+    limitations: string[];
+  };
+  mediaProduction: {
+    thumbnails: 'browser_canvas';
+    filmstrips: 'browser_canvas';
+    maxFilmstripFrames: number;
+    thumbnailMaxWidth: number;
+    derivedLimitPerProject: number;
+    derivedLimitPerSource: number;
     detail: string;
   };
 }

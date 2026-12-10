@@ -437,6 +437,67 @@ export function createMultimodalService(options: MultimodalServiceOptions = {}) 
     return generatedAssets(input, input.sourceAttachmentId);
   }
 
+  async function recordGeneratedAudio(input: {
+    ownerId: string;
+    conversationId: string;
+    bytes: Uint8Array;
+    mimeType: 'audio/wav';
+    name: string;
+    prompt: string;
+    provider: string;
+    model: string;
+    generationJobId: string;
+    metadata: Record<string, unknown>;
+  }): Promise<MediaAssetSummary> {
+    await requireConversation(input.ownerId, input.conversationId);
+    if (input.bytes.length === 0) {
+      throw new ValidationError('The speech provider returned empty audio.');
+    }
+    if (input.bytes.length > getServerEnv().A_E_ATTACHMENT_MAX_AUDIO_BYTES) {
+      throw new ValidationError('The generated speech exceeds the configured audio size limit.');
+    }
+    const created = await attachments.create({
+      ownerId: input.ownerId,
+      conversationId: input.conversationId,
+      name: input.name,
+      mimeType: input.mimeType,
+      bytes: input.bytes,
+    });
+    try {
+      await attachments.markReady(input.ownerId, created.id);
+      repository.createMetadata({
+        attachmentId: created.id,
+        ownerId: input.ownerId,
+        origin: 'audio_output',
+        provider: input.provider,
+        model: input.model,
+        prompt: input.prompt.slice(0, 2_000),
+        aspectRatio: null,
+        parentAttachmentId: null,
+        rootAttachmentId: created.id,
+        version: 1,
+        generationJobId: input.generationJobId,
+        generationOutputIndex: 0,
+        metadata: input.metadata,
+      });
+      const asset = repository.getAsset(input.ownerId, created.id);
+      if (!asset) throw new Error('The generated audio could not be read after persistence.');
+      publish(WATERFLOW_TOPICS.multimodalAssetCreated, {
+        assetId: asset.id,
+        conversationId: asset.conversationId,
+        origin: asset.origin,
+        kind: asset.kind,
+        provider: asset.provider,
+        model: asset.model,
+        version: asset.version,
+      });
+      return asset;
+    } catch (error) {
+      await attachments.remove(input.ownerId, created.id).catch(() => undefined);
+      throw error;
+    }
+  }
+
   function listMedia(ownerId: string, input: MediaListOptions = {}): MediaListResult {
     return repository.list(ownerId, input);
   }
@@ -484,6 +545,7 @@ export function createMultimodalService(options: MultimodalServiceOptions = {}) 
     status,
     generateImage,
     editImage,
+    recordGeneratedAudio,
     listMedia,
     getAsset: (ownerId: string, attachmentId: string) => repository.getAsset(ownerId, attachmentId),
     renameMedia,

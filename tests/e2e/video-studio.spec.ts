@@ -224,6 +224,149 @@ test('the Video Studio library and project list stay usable on the reference vie
   await expectNoHorizontalOverflow(page);
 });
 
+function framePng(width = 16, height = 16): Buffer {
+  const bytes = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
+  bytes.writeUInt32BE(13, 8);
+  bytes.write('IHDR', 12, 'ascii');
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  bytes[24] = 8;
+  bytes[25] = 6;
+  return bytes;
+}
+
+async function upload(
+  page: Page,
+  conversationId: string,
+  name: string,
+  mimeType: string,
+  file: Buffer,
+): Promise<string> {
+  const response = await page.request.post('/api/attachments', {
+    multipart: { conversationId, file: { name, mimeType, buffer: file } },
+  });
+  expect(response.status()).toBe(201);
+  const body = (await response.json()) as { attachment: { id: string } };
+  return body.attachment.id;
+}
+
+test('narration audio, derived media and export presets stay owner-scoped', async ({ page }) => {
+  await signIn(page);
+  const project = await createProject(page, uniqueLabel('Production pipeline'));
+  const detail = await page.request.get(`/api/video-studio/projects/${project.id}`);
+  expect(detail.status()).toBe(200);
+  const projectBody = (await detail.json()) as { project: { conversationId: string } };
+
+  const crossOrigin = await page.request.post(
+    `/api/video-studio/projects/${project.id}/narration`,
+    {
+      data: { title: 'Blocked', body: 'Blocked.', source: 'owner' },
+      headers: { origin: 'https://attacker.example' },
+    },
+  );
+  expect(crossOrigin.status()).toBe(403);
+
+  const scriptResponse = await page.request.post(
+    `/api/video-studio/projects/${project.id}/narration`,
+    { data: { title: 'Opening read', body: 'A silver horizon.', source: 'owner' } },
+  );
+  expect(scriptResponse.status()).toBe(201);
+  const script = (await scriptResponse.json()) as { script: { id: string } };
+  const accepted = await page.request.patch(
+    `/api/video-studio/projects/${project.id}/narration/${script.script.id}`,
+    { data: { status: 'accepted' } },
+  );
+  expect(accepted.status()).toBe(200);
+
+  const generate = await page.request.post(
+    `/api/video-studio/projects/${project.id}/narration/${script.script.id}/generate`,
+    { data: { voice: 'Kore' } },
+  );
+  expect(generate.status()).toBe(409);
+  expect((await generate.json()) as { error: { code: string } }).toMatchObject({
+    error: { code: 'conflict' },
+  });
+
+  const audioId = await upload(
+    page,
+    projectBody.project.conversationId,
+    'voice.wav',
+    'audio/wav',
+    makeWav(1),
+  );
+  const linked = await page.request.post(`/api/video-studio/projects/${project.id}/assets`, {
+    data: { attachmentId: audioId },
+  });
+  expect(linked.status()).toBe(200);
+  const imported = await page.request.post(
+    `/api/video-studio/projects/${project.id}/narration/import`,
+    { data: { attachmentId: audioId, scriptId: script.script.id } },
+  );
+  expect(imported.status()).toBe(201);
+  const importedBody = (await imported.json()) as {
+    project: { narration: Array<{ audio: Array<{ kind: string; format: string }> }> };
+  };
+  expect(importedBody.project.narration[0]?.audio[0]).toMatchObject({
+    kind: 'imported',
+    format: 'wav',
+  });
+
+  const videoId = await upload(
+    page,
+    projectBody.project.conversationId,
+    'source.mp4',
+    'video/mp4',
+    MP4,
+  );
+  await page.request.post(`/api/video-studio/projects/${project.id}/assets`, {
+    data: { attachmentId: videoId },
+  });
+  const frameId = await upload(
+    page,
+    projectBody.project.conversationId,
+    'poster.png',
+    'image/png',
+    framePng(),
+  );
+  const derived = await page.request.post(`/api/video-studio/projects/${project.id}/derived`, {
+    data: {
+      sourceAttachmentId: videoId,
+      attachmentId: frameId,
+      kind: 'thumbnail',
+      timeSeconds: 0.4,
+      width: 16,
+      height: 16,
+    },
+  });
+  expect(derived.status()).toBe(201);
+  const derivedBody = (await derived.json()) as {
+    project: { derivedAssets: Array<{ id: string; method: string; selected: boolean }> };
+  };
+  expect(derivedBody.project.derivedAssets[0]?.method).toBe('browser_canvas');
+  const selected = await page.request.patch(
+    `/api/video-studio/projects/${project.id}/derived/${derivedBody.project.derivedAssets[0]!.id}`,
+    { data: { selected: true } },
+  );
+  expect(selected.status()).toBe(200);
+
+  await page.goto(`/video-studio/${project.id}`, { waitUntil: 'networkidle' });
+  const tabs = page.getByRole('navigation', { name: 'Video workspace sections' });
+  await tabs.getByRole('button', { name: /Narration/ }).click();
+  await expect(page.getByRole('heading', { name: 'Narration' })).toBeVisible();
+  await expect(page.getByText(/server speech: unavailable/)).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  await tabs.getByRole('button', { name: /Media/ }).click();
+  await expect(page.getByRole('heading', { name: 'Thumbnails and filmstrips' })).toBeVisible();
+  await expect(page.getByText('Selected thumbnail')).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  await tabs.getByRole('button', { name: /Export/ }).click();
+  await expect(page.getByLabel('Preset')).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
 test('an uploaded MP4 can be imported as a timeline scene', async ({ page }) => {
   await signIn(page);
   const name = uniqueLabel('Video upload');

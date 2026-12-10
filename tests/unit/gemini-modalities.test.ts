@@ -59,6 +59,67 @@ describe('Gemini multimodal modalities', () => {
     expect(speech).toMatchObject({ state: 'blocked', available: false });
   });
 
+  it('generates verified WAV speech only after the provider connection is live', async () => {
+    const create = vi.fn().mockResolvedValue({ output_text: 'OK' });
+    const generateContent = vi.fn().mockResolvedValue({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: 'audio/l16;rate=24000',
+                  data: Buffer.alloc(4_800 * 2).toString('base64'),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const instance = createGeminiProvider({
+      client: {
+        interactions: { create },
+        models: { generateContent },
+      } as unknown as GeminiClient,
+      config: {
+        apiKey: 'test-key',
+        model: 'gemini-test',
+        timeoutMs: 500,
+        verifyTimeoutMs: 200,
+        maxOutputTokens: 128,
+        thinkingLevel: 'low',
+        ttsModel: 'gemini-tts-test',
+        ttsTimeoutMs: 500,
+        ttsMaxChars: 1_000,
+      },
+      publishStatus: () => undefined,
+      now: () => new Date('2026-12-08T12:00:00.000Z'),
+    });
+    await instance.verify();
+    const before = await instance.status();
+    expect(
+      before.modalities?.find(
+        (entry) => entry.modality === 'audio' && entry.direction === 'output',
+      ),
+    ).toMatchObject({ state: 'configured', configured: true, available: false });
+
+    const result = await instance.generateSpeech?.({
+      text: 'A quiet silver horizon.',
+      voice: 'Kore',
+    });
+    expect(result?.speech.format).toBe('wav');
+    expect(result?.speech.durationSeconds).toBeCloseTo(0.2, 2);
+    const bytes = Buffer.from(result!.speech.data, 'base64');
+    expect(bytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
+    expect(bytes.subarray(8, 12).toString('ascii')).toBe('WAVE');
+
+    const after = await instance.status();
+    expect(
+      after.modalities?.find((entry) => entry.modality === 'audio' && entry.direction === 'output'),
+    ).toMatchObject({ state: 'verified', configured: true, available: true });
+  });
+
   it('marks image input runnable only after a live verification', async () => {
     const create = vi.fn().mockResolvedValue({ output_text: 'OK' });
     const instance = provider({ interactions: { create } } as unknown as GeminiClient);

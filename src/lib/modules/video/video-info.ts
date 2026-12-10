@@ -4,6 +4,8 @@ export interface VideoFileInfo {
   width: number | null;
   height: number | null;
   durationSeconds: number | null;
+  videoTracks: number;
+  audioTracks: number;
 }
 
 const MAX_BOXES = 20_000;
@@ -104,11 +106,15 @@ function parseMp4(bytes: Uint8Array): VideoFileInfo | null {
       width: null,
       height: null,
       durationSeconds: null,
+      videoTracks: 0,
+      audioTracks: 0,
     };
 
   let duration: number | null = null;
   let width: number | null = null;
   let height: number | null = null;
+  let videoTracks = 0;
+  let audioTracks = 0;
   let offsetInMoov = moov.payload;
   let innerBoxes = 0;
   while (offsetInMoov < moov.end && innerBoxes < MAX_BOXES) {
@@ -129,6 +135,26 @@ function parseMp4(bytes: Uint8Array): VideoFileInfo | null {
             height = dimensions.height;
           }
         }
+        if (child.type === 'hdlr' && child.payload + 12 <= child.end) {
+          const handler = ascii(bytes, child.payload + 8, 4);
+          if (handler === 'vide') videoTracks += 1;
+          if (handler === 'soun') audioTracks += 1;
+        }
+        if (child.type === 'mdia') {
+          let mediaOffset = child.payload;
+          while (mediaOffset < child.end && innerBoxes < MAX_BOXES) {
+            const media = nextBox(bytes, mediaOffset, child.end);
+            if (!media) break;
+            innerBoxes += 1;
+            if (media.type === 'hdlr' && media.payload + 12 <= media.end) {
+              const handler = ascii(bytes, media.payload + 8, 4);
+              if (handler === 'vide') videoTracks += 1;
+              if (handler === 'soun') audioTracks += 1;
+            }
+            if (media.end <= mediaOffset) break;
+            mediaOffset = media.end;
+          }
+        }
         if (child.end <= trackOffset) break;
         trackOffset = child.end;
       }
@@ -136,7 +162,15 @@ function parseMp4(bytes: Uint8Array): VideoFileInfo | null {
     if (box.end <= offsetInMoov) break;
     offsetInMoov = box.end;
   }
-  return { container: 'mp4', mimeType: 'video/mp4', width, height, durationSeconds: duration };
+  return {
+    container: 'mp4',
+    mimeType: 'video/mp4',
+    width,
+    height,
+    durationSeconds: duration,
+    videoTracks,
+    audioTracks,
+  };
 }
 
 interface EbmlElement {
@@ -257,11 +291,15 @@ function parseWebm(bytes: Uint8Array): VideoFileInfo | null {
       width: null,
       height: null,
       durationSeconds: null,
+      videoTracks: 0,
+      audioTracks: 0,
     };
 
   let width: number | null = null;
   let height: number | null = null;
   let duration: number | null = null;
+  let videoTracks = 0;
+  let audioTracks = 0;
   let timecodeScale = 1_000_000;
   offset = segment.payload;
   elements = 0;
@@ -330,6 +368,8 @@ function parseWebm(bytes: Uint8Array): VideoFileInfo | null {
             width = trackWidth;
             height = trackHeight;
           }
+          if (trackType === 1) videoTracks += 1;
+          if (trackType === 2) audioTracks += 1;
         }
         if (entry.end <= trackOffset) break;
         trackOffset = entry.end;
@@ -341,7 +381,15 @@ function parseWebm(bytes: Uint8Array): VideoFileInfo | null {
   }
   const durationSeconds =
     duration !== null && duration > 0 ? (duration * timecodeScale) / 1_000_000_000 : null;
-  return { container: 'webm', mimeType: 'video/webm', width, height, durationSeconds };
+  return {
+    container: 'webm',
+    mimeType: 'video/webm',
+    width,
+    height,
+    durationSeconds,
+    videoTracks,
+    audioTracks,
+  };
 }
 
 /** Reads container headers only. It never decodes or trusts media pixels. */

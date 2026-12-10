@@ -130,6 +130,8 @@ export function VideoAssistantPanel({
             ['outline', 'Storyboard'],
             ['titles', 'Titles'],
             ['narration', 'Narration'],
+            ['narration_plan', 'Narration plan'],
+            ['production', 'Production review'],
           ] as const
         ).map(([value, label]) => (
           <button
@@ -220,6 +222,81 @@ export function VideoAssistantPanel({
               This replaces the scene track in the unsaved draft. Saved versions are unchanged.
             </p>
           ) : null}
+        </div>
+      ) : null}
+
+      {result?.narrationPlan ? (
+        <div className="ae-video-assistant__result">
+          <div className="ae-section__head">
+            <h4 className="ae-section__title">Narration plan</h4>
+            <span className="ae-muted ae-text-xs">
+              {result.provider} · {result.model}
+            </span>
+          </div>
+          <ol className="ae-video-assistant__scenes">
+            {result.narrationPlan.map((scene, index) => (
+              <li key={`${scene.sceneTitle}-${index}`}>
+                <div>
+                  <strong>{scene.sceneTitle}</strong>
+                  <span className="ae-muted ae-text-xs">{scene.durationSeconds}s</span>
+                </div>
+                <p>{scene.text}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="ae-inline">
+            <button
+              type="button"
+              className="ae-button ae-button--sm ae-button--quiet"
+              onClick={() =>
+                void copyText(
+                  result.narrationPlan
+                    ?.map((scene) => `${scene.sceneTitle}\n${scene.text}`)
+                    .join('\n\n') ?? '',
+                )
+              }
+            >
+              Copy plan
+            </button>
+          </div>
+          <p className="ae-muted ae-text-xs">
+            This is editable text. Nothing was recorded, generated or attached to the timeline.
+          </p>
+        </div>
+      ) : null}
+
+      {result?.production ? (
+        <div className="ae-video-assistant__result">
+          <div className="ae-section__head">
+            <h4 className="ae-section__title">Production review</h4>
+            <span className="ae-muted ae-text-xs">
+              {result.provider} · {result.model}
+            </span>
+          </div>
+          <p>{result.production.summary}</p>
+          <ul className="ae-video-export__limits">
+            {result.production.checklist.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+          {result.production.thumbnailMoments.length > 0 ? (
+            <p className="ae-muted ae-text-xs">
+              Suggested thumbnail moments:{' '}
+              {result.production.thumbnailMoments
+                .map((entry) => `${entry.sceneTitle} at ${entry.timeSeconds}s`)
+                .join(' · ')}
+            </p>
+          ) : null}
+          {result.production.recommendedPresetId ? (
+            <p className="ae-muted ae-text-xs">
+              Suggested export preset: {result.production.recommendedPresetId}. Verify it against
+              the project canvas before recording.
+            </p>
+          ) : null}
+          <p className="ae-muted ae-text-xs">
+            The assistant did not inspect image pixels. Limitations:{' '}
+            {result.production.limitations.join(' ')}
+          </p>
         </div>
       ) : null}
 

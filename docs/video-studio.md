@@ -7,12 +7,13 @@ browser.
 ## Boundaries
 
 - **UI** — `src/components/video/` owns the library, workspace, canvas preview, timeline, storyboard,
-  media, versions, assistant, export and project settings surfaces.
+  media, narration, production, versions, assistant, export and project settings surfaces.
 - **Module** — `src/lib/modules/video/` owns Zod schemas, SQLite repositories, the service contract,
-  timeline math, motion helpers, container inspection and browser recording.
-- **API** — `src/app/api/video-studio/` exposes owner-only project, asset, version, export and
-  assistant routes. Every mutation is same-origin checked, owner-scoped, rate-limited and audited
-  through the existing platform helpers.
+  timeline math, motion helpers, narration versioning, production review, container inspection and
+  browser recording.
+- **API** — `src/app/api/video-studio/` exposes owner-only project, asset, narration, derived-media,
+  version, export and assistant routes. Every mutation is same-origin checked, owner-scoped,
+  rate-limited and audited through the existing platform helpers.
 - **Media** — project assets reference attachments. Direct assets come from the project
   conversation; linked assets come from an explicitly linked Creative Studio project or the owner's
   media library. Documents are rejected for the timeline.
@@ -34,6 +35,33 @@ The service rejects duplicate or overlapping clips, missing tracks, timeline and
 limits, unsupported frame rates, unsupported assets and cross-owner access. Saves are optimistic:
 the request includes `expectedVersion`; a stale save returns a conflict instead of overwriting a
 newer version. Restoring a version creates another version rather than rewriting history.
+
+## Narration
+
+- Narration scripts are versioned. Saving a body creates an immutable version; accepting a script
+  records reviewer intent but does not fabricate audio.
+- Scripts can be linked to a timeline scene. Browser speech can preview a script but produces no
+  file and is never reported as server speech.
+- Existing project audio can be imported as narration. The attachment must already be linked to
+  the project and its real container must pass audio-header validation.
+- Gemini speech is attempted only when `GEMINI_TTS_MODEL` is set, the Gemini connection is usable and
+  the provider returns a WAV artifact A E can parse. PCM `audio/L16` is wrapped in a validated WAV
+  container; other returned formats are rejected rather than relabelled.
+- `server speech: verified` appears only after a real generation has returned a validated artifact
+  in this runtime. Before that, the UI reports configured/unavailable and disables generation.
+- Generated audio is stored through the multimodal attachment path with provider, model, voice,
+  language, script and job provenance.
+
+## Production and derived media
+
+- Thumbnails and filmstrip frames are decoded and JPEG-encoded in the browser. The server validates
+  the uploaded image header, dimensions, ownership, conversation and per-project/per-source limits
+  before recording derived-media provenance.
+- One thumbnail can be selected per project. Filmstrip frames remain unselected derived assets.
+- Export readiness is reviewed against the saved timeline, linked assets, scene presence, narration
+  requirements and accepted narration. Errors block export; warnings remain visible.
+- Export presets describe concrete dimensions, frame rate and bitrate. They change browser recording
+  settings only; they are not server-side transcodes.
 
 ## Preview and motion
 
@@ -62,26 +90,39 @@ assuming a codec.
 ## Routes
 
 - `/video-studio` — library, status, create and archive.
-- `/video-studio/[id]` — workspace with preview, inspector, timeline, storyboard, media, versions,
-  assistant, export and project settings.
+- `/video-studio/[id]` — workspace with preview, inspector, timeline, storyboard, media, narration,
+  production, versions, assistant, export and project settings.
 - `/api/video-studio/status`
 - `/api/video-studio/projects`
 - `/api/video-studio/projects/[id]`
 - `/api/video-studio/projects/[id]/assets`
 - `/api/video-studio/projects/[id]/assets/[attachmentId]`
+- `/api/video-studio/projects/[id]/narration`
+- `/api/video-studio/projects/[id]/narration/[scriptId]`
+- `/api/video-studio/projects/[id]/narration/[scriptId]/generate`
+- `/api/video-studio/projects/[id]/narration/import`
+- `/api/video-studio/projects/[id]/derived`
+- `/api/video-studio/projects/[id]/derived/[derivedId]`
 - `/api/video-studio/projects/[id]/versions`
 - `/api/video-studio/projects/[id]/exports`
 - `/api/video-studio/projects/[id]/assist`
 
 ## Configuration
 
-| Variable                         | Default     | Purpose                                |
-| -------------------------------- | ----------- | -------------------------------------- |
-| `A_E_ATTACHMENT_MAX_VIDEO_BYTES` | `209715200` | MP4/WebM upload limit (1 MB–1 GB).     |
-| `A_E_VIDEO_RATE_LIMIT`           | `60`        | Owner mutations per minute.            |
-| `A_E_VIDEO_PAGE_SIZE`            | `24`        | Default project page size.             |
-| `A_E_VIDEO_MAX_PROJECT_SECONDS`  | `300`       | Maximum timeline duration.             |
-| `A_E_VIDEO_MAX_SOURCE_SECONDS`   | `600`       | Maximum declared source clip duration. |
+| Variable                         | Default     | Purpose                                              |
+| -------------------------------- | ----------- | ---------------------------------------------------- |
+| `A_E_ATTACHMENT_MAX_VIDEO_BYTES` | `209715200` | MP4/WebM upload limit (1 MB–1 GB).                   |
+| `A_E_VIDEO_RATE_LIMIT`           | `60`        | Owner mutations per minute.                          |
+| `A_E_VIDEO_PAGE_SIZE`            | `24`        | Default project page size.                           |
+| `A_E_VIDEO_MAX_PROJECT_SECONDS`  | `300`       | Maximum timeline duration.                           |
+| `A_E_VIDEO_MAX_SOURCE_SECONDS`   | `600`       | Maximum declared source clip duration.               |
+| `GEMINI_TTS_MODEL`               | —           | Speech model. Unset keeps server speech unavailable. |
+| `GEMINI_TTS_TIMEOUT_MS`          | `120000`    | Speech request budget.                               |
+| `GEMINI_TTS_MAX_CHARS`           | `4000`      | Maximum characters per speech request.               |
+| `A_E_AUDIO_MAX_SOURCE_SECONDS`   | `600`       | Maximum accepted source audio duration.              |
+| `A_E_NARRATION_MAX_SCRIPT_CHARS` | `10000`     | Maximum narration script length.                     |
+| `A_E_VIDEO_FILMSTRIP_FRAMES`     | `8`         | Maximum filmstrip frames per extraction.             |
+| `A_E_VIDEO_THUMBNAIL_MAX_WIDTH`  | `960`       | Maximum extracted frame width.                       |
 
 ## Security
 
@@ -90,6 +131,10 @@ assuming a codec.
 - Every mutation requires a same-origin request, an owner session and the Video Studio rate limit.
 - The assistant only sends text metadata and prompt content to Gemini. Media bytes and timeline
   bytes are not sent automatically.
+- Narration generation sends only the accepted script text and selected voice/language to the
+  configured speech model. Audio is accepted only after WAV validation.
+- Derived frames must come from a video linked to the same project and an image attachment uploaded
+  to that project's conversation. The server never decodes or generates placeholder frames.
 - The module has no arbitrary shell execution, external publishing or payment action.
 
 ## Verification

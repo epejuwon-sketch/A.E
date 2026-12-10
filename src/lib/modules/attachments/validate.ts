@@ -3,6 +3,8 @@ import { getServerEnv } from '@/lib/platform/env';
 import { extractDocumentText } from '@/lib/modules/documents';
 import { videoFileInfo } from '@/lib/modules/video/video-info';
 
+import { audioFileInfo, audioMetadata } from './audio-info';
+
 import type { AttachmentExtractionState, AttachmentKind } from './types';
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -282,6 +284,26 @@ export function validateAttachment(input: {
         detail: `${audio} audio is not supported.`,
       };
     }
+    const info = audioFileInfo(input.bytes);
+    if (
+      info?.durationSeconds !== null &&
+      info?.durationSeconds !== undefined &&
+      info.durationSeconds > env.A_E_AUDIO_MAX_SOURCE_SECONDS
+    ) {
+      return {
+        ok: false,
+        kind: 'audio',
+        mimeType: audio,
+        extension,
+        extractionState: 'not_applicable',
+        extractedText: null,
+        detail: `The audio exceeds the ${env.A_E_AUDIO_MAX_SOURCE_SECONDS}-second source limit.`,
+      };
+    }
+    const duration =
+      info?.durationSeconds !== null && info?.durationSeconds !== undefined
+        ? `, ${info.durationSeconds.toFixed(1)}s ${info.durationAccuracy === 'estimated' ? 'estimated' : 'reported'}`
+        : '';
     return {
       ok: true,
       kind: 'audio',
@@ -289,7 +311,8 @@ export function validateAttachment(input: {
       extension,
       extractionState: 'not_applicable',
       extractedText: null,
-      detail: 'Audio signature verified.',
+      detail: `Audio signature verified${duration}.`,
+      metadata: info ? { audio: audioMetadata(info) } : undefined,
     };
   }
 

@@ -8,6 +8,13 @@ import {
   recordTimeline,
   type VideoBrowserCapabilities,
 } from '@/lib/modules/video/browser';
+import {
+  VIDEO_EXPORT_PRESETS,
+  estimateExportBytes,
+  formatEstimatedSize,
+  resolveVideoExportPreset,
+  type VideoExportPresetId,
+} from '@/lib/modules/video/export-presets';
 import { timelineDuration } from '@/lib/modules/video/motion';
 import { disposeTimelineResources, loadTimelineResources } from '@/lib/modules/video/render';
 import type {
@@ -61,6 +68,7 @@ export function ExportPanel({
 }) {
   const [capabilities, setCapabilities] = useState<VideoBrowserCapabilities | null>(null);
   const [format, setFormat] = useState<VideoExportFormat>('webm');
+  const [presetId, setPresetId] = useState<VideoExportPresetId>('custom');
   const [scale, setScale] = useState(1);
   const [fps, setFps] = useState(project.fps);
   const [busy, setBusy] = useState(false);
@@ -71,9 +79,27 @@ export function ExportPanel({
   const [exported, setExported] = useState<VideoProjectExport | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const duration = timelineDuration(project.timeline);
-  const outputWidth = even(project.width * scale);
-  const outputHeight = even(project.height * scale);
+  const resolution = resolveVideoExportPreset(presetId, project);
+  const customWidth = even(project.width * scale);
+  const customHeight = even(project.height * scale);
+  const outputWidth =
+    presetId === 'custom' ? customWidth : (resolution.output?.width ?? customWidth);
+  const outputHeight =
+    presetId === 'custom' ? customHeight : (resolution.output?.height ?? customHeight);
+  const outputFps = presetId === 'custom' ? fps : (resolution.output?.fps ?? fps);
+  const videoBitsPerSecond =
+    presetId === 'custom' ? 4_000_000 : (resolution.output?.videoBitsPerSecond ?? 4_000_000);
+  const audioBitsPerSecond =
+    presetId === 'custom' ? 128_000 : (resolution.output?.audioBitsPerSecond ?? 128_000);
   const selected = capabilities?.formats.find((entry) => entry.format === format) ?? null;
+  const estimatedBytes = estimateExportBytes(
+    duration,
+    { videoBitsPerSecond, audioBitsPerSecond },
+    true,
+  );
+  const acceptedNarration = project.narration.filter(
+    (script) => script.status === 'accepted',
+  ).length;
 
   useEffect(() => {
     const detected = detectVideoCapabilities();
@@ -117,6 +143,10 @@ export function ExportPanel({
       setError('Add at least one scene before exporting.');
       return;
     }
+    if (!resolution.supported) {
+      setError(resolution.reason ?? 'This preset is not supported for the current canvas.');
+      return;
+    }
     if (outputWidth > project.width || outputHeight > project.height) {
       setError('The output resolution cannot exceed the project canvas.');
       return;
@@ -139,8 +169,10 @@ export function ExportPanel({
         mimeType: selected.mimeType,
         width: outputWidth,
         height: outputHeight,
-        fps,
+        fps: outputFps,
         duration,
+        videoBitsPerSecond,
+        audioBitsPerSecond,
         signal: controller.signal,
         onProgress: (value) => setProgress(value),
       });
@@ -171,8 +203,11 @@ export function ExportPanel({
           format: extension,
           width: outputWidth,
           height: outputHeight,
-          fps,
+          fps: outputFps,
           durationSeconds: duration,
+          presetId,
+          videoBitsPerSecond,
+          audioBitsPerSecond,
         },
       );
       setExported(response.export);
@@ -235,6 +270,20 @@ export function ExportPanel({
 
       <div className="ae-video-export__grid">
         <label className="ae-field">
+          <span>Preset</span>
+          <select
+            value={presetId}
+            onChange={(event) => setPresetId(event.target.value as VideoExportPresetId)}
+            disabled={busy}
+          >
+            {VIDEO_EXPORT_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ae-field">
           <span>Format</span>
           <select
             value={format}
@@ -256,7 +305,7 @@ export function ExportPanel({
           <select
             value={scale}
             onChange={(event) => setScale(Number(event.target.value))}
-            disabled={busy}
+            disabled={busy || presetId !== 'custom'}
           >
             <option value={1}>
               {project.width}×{project.height} · full
@@ -272,9 +321,9 @@ export function ExportPanel({
         <label className="ae-field">
           <span>Frame rate</span>
           <select
-            value={fps}
+            value={outputFps}
             onChange={(event) => setFps(Number(event.target.value))}
-            disabled={busy}
+            disabled={busy || presetId !== 'custom'}
           >
             {[24, 25, 30, 60].map((value) => (
               <option key={value} value={value}>
@@ -284,10 +333,15 @@ export function ExportPanel({
           </select>
         </label>
         <div className="ae-video-export__summary">
-          <span className="ae-muted ae-text-xs">Output</span>
+          <span className="ae-muted ae-text-xs">
+            {VIDEO_EXPORT_PRESETS.find((preset) => preset.id === presetId)?.name ?? 'Custom export'}
+          </span>
           <strong className="ae-numeric">
-            {outputWidth}×{outputHeight} · {duration.toFixed(1)}s
+            {outputWidth}×{outputHeight} · {outputFps} fps · {duration.toFixed(1)}s
           </strong>
+          <span className="ae-muted ae-text-xs">
+            Estimated container size {formatEstimatedSize(estimatedBytes)}
+          </span>
           <span className="ae-muted ae-text-xs">
             {audioClips > 0
               ? `${audioClips} audio clip${audioClips === 1 ? '' : 's'} will be mixed`
@@ -306,10 +360,19 @@ export function ExportPanel({
           This browser did not expose Web Audio, so timeline audio cannot be mixed here.
         </p>
       ) : null}
-      {fps !== project.fps ? (
+      {resolution.reason ? (
+        <p className="ae-video-alert ae-video-alert--warning">{resolution.reason}</p>
+      ) : null}
+      {outputFps !== project.fps ? (
         <p className="ae-video-alert">
           The export frame rate differs from the project frame rate. Animation timing stays based on
           seconds; only frame sampling changes.
+        </p>
+      ) : null}
+      {project.narrationRequired && acceptedNarration === 0 ? (
+        <p className="ae-video-alert ae-video-alert--warning">
+          Narration is required for this project, but no narration script is accepted. The export
+          endpoint rejects saved versions that are not production-ready.
         </p>
       ) : null}
 
@@ -355,7 +418,8 @@ export function ExportPanel({
           <span className="ae-muted ae-text-xs">
             {exported.format.toUpperCase()} · {exported.width}×{exported.height} ·{' '}
             {formatBytes(exported.fileSizeBytes)} · dimensions {exported.verification.dimensions} ·
-            duration {exported.verification.duration}
+            duration {exported.verification.duration} · audio{' '}
+            {exported.verification.audio ?? 'not inspected'}
           </span>
           <a href={exported.url} download className="ae-button ae-button--sm ae-button--quiet">
             Download export
@@ -394,6 +458,7 @@ export function ExportPanel({
               <div className="ae-video-export__history-head">
                 <strong>
                   Version {entry.projectVersion} · {entry.format.toUpperCase()}
+                  {entry.settings?.presetId ? ` · ${entry.settings.presetId}` : ''}
                 </strong>
                 <span className="ae-pill ae-pill--positive">
                   {entry.verification.dimensions === 'verified'

@@ -44,5 +44,8 @@ export type {
   ProviderModalityStatus,
   ProviderStatus,
   ProviderStreamEvent,
+  SpeechArtifact,
+  SpeechGenerationRequest,
+  SpeechGenerationResult,
   VerifyResult,
 } from './types';

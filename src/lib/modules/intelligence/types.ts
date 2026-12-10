@@ -143,6 +143,31 @@ export interface ImageGenerationResult {
   images: ImageArtifact[];
 }
 
+export interface SpeechGenerationRequest {
+  text: string;
+  voice: string;
+  language?: string;
+  signal?: AbortSignal;
+}
+
+export interface SpeechArtifact {
+  mimeType: 'audio/wav';
+  /** Base64-encoded WAV bytes. */
+  data: string;
+  format: 'wav';
+  sampleRate: number;
+  channels: number;
+  durationSeconds: number;
+  voice: string;
+  language: string | null;
+}
+
+export interface SpeechGenerationResult {
+  provider: ProviderId;
+  model: string;
+  speech: SpeechArtifact;
+}
+
 export type ProviderStreamEvent =
   | { type: 'text'; text: string }
   | { type: 'usage'; usage: GenerationUsage }
@@ -175,4 +200,6 @@ export interface IntelligenceProvider {
   generateImage?(request: ImageGenerationRequest): Promise<ImageGenerationResult>;
   /** Optional image editing capability. Absence means editing is unsupported. */
   editImage?(request: ImageEditRequest): Promise<ImageGenerationResult>;
+  /** Optional speech output capability. Absence means speech generation is unsupported. */
+  generateSpeech?(request: SpeechGenerationRequest): Promise<SpeechGenerationResult>;
 }

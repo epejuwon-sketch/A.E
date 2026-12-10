@@ -15,6 +15,7 @@ import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
 import { getMultimodalService } from '@/lib/modules/multimodal';
 import { analyseAttachment } from '@/lib/modules/attachments';
+import { getVideoService } from '@/lib/modules/video';
 import { getVigilService } from '@/lib/modules/vigil';
 import { getOutboxRepository, type OutboxRepository } from '@/lib/modules/waterflow';
 import { logger } from '@/lib/platform/logger';
@@ -51,6 +52,7 @@ export interface JobHandlerDependencies {
   planning?: ReturnType<typeof getPlanningService>;
   vigil?: ReturnType<typeof getVigilService>;
   multimodal?: ReturnType<typeof getMultimodalService>;
+  video?: ReturnType<typeof getVideoService>;
   analyseAttachment?: typeof analyseAttachment;
   provider?: ReturnType<typeof getDefaultProvider>;
   outbox?: Pick<OutboxRepository, 'prune' | 'describe'>;
@@ -258,6 +260,7 @@ export function createJobHandlers(
     planning: dependencies.planning ?? getPlanningService(),
     vigil: dependencies.vigil ?? getVigilService(),
     multimodal: dependencies.multimodal ?? getMultimodalService(),
+    video: dependencies.video ?? getVideoService(),
     analyseAttachment: dependencies.analyseAttachment ?? analyseAttachment,
     provider: dependencies.provider ?? getDefaultProvider(),
     outbox: dependencies.outbox ?? getOutboxRepository(),
@@ -1565,6 +1568,58 @@ export function createJobHandlers(
           throw new JobExecutionError(
             'multimodal_transcription_failed',
             error instanceof Error ? error.message : 'Audio transcription failed.',
+            false,
+          );
+        }
+      },
+    },
+    {
+      jobType: 'video.narration.generate',
+      async execute({ ownerId, job, signal, reportProgress }) {
+        const payload = record(job.payload);
+        const projectId = stringValue(payload.projectId);
+        const scriptId = stringValue(payload.scriptId);
+        const voice = stringValue(payload.voice);
+        const language = stringValue(payload.language);
+        if (!projectId || !scriptId || !voice) {
+          throw new JobExecutionError(
+            'invalid_payload',
+            'A project, script and voice are required.',
+            false,
+          );
+        }
+        await reportProgress('Sending the narration script to the configured speech provider.', {
+          stage: 'provider_request',
+        });
+        try {
+          const result = await deps.video!.generateNarrationAudio({
+            ownerId,
+            projectId,
+            scriptId,
+            voice,
+            language: language || undefined,
+            jobId: job.id,
+            signal,
+          });
+          return {
+            status: 'completed',
+            summary: result.reused
+              ? `Reused the validated narration audio already stored for this job.`
+              : `Generated ${result.audio.durationSeconds?.toFixed(1) ?? 'verified'}s of narration with ${result.model}.`,
+            output: {
+              projectId,
+              scriptId,
+              audio: result.audio,
+              provider: result.provider,
+              model: result.model,
+              reused: result.reused,
+            },
+            externalState: 'confirmed',
+          };
+        } catch (error) {
+          throw new JobExecutionError(
+            signal.aborted ? 'cancelled' : 'video_narration_generation_failed',
+            error instanceof Error ? error.message : 'Narration audio generation failed.',
             false,
           );
         }

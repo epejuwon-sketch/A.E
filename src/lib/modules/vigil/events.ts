@@ -100,6 +100,15 @@ const EVENT_LABELS: Record<string, string> = {
   'video.export.completed': 'Owner exported a Video Studio project',
   'video.assistant.completed': 'Video assistant produced an editable draft',
   'video.assistant.failed': 'Video assistant draft failed',
+  'video.narration.script.created': 'Owner created a video narration script',
+  'video.narration.script.updated': 'Owner saved a video narration version',
+  'video.narration.script.deleted': 'Owner deleted a video narration script',
+  'video.narration.accepted': 'Owner accepted a video narration script',
+  'video.narration.audio.imported': 'Owner imported narration audio into a video project',
+  'video.narration.audio.generated': 'Speech provider generated narration audio',
+  'video.thumbnail.created': 'Owner created a derived video thumbnail',
+  'video.thumbnail.selected': 'Owner selected a project thumbnail',
+  'video.filmstrip.frame.created': 'Owner extracted a filmstrip frame',
 };
 
 function isCategory(value: unknown): value is SecurityEventCategory {

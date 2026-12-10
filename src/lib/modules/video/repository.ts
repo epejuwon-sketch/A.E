@@ -7,6 +7,7 @@ import { ConflictError } from '@/lib/platform/errors';
 
 import type {
   VideoExportFormat,
+  VideoExportSettings,
   VideoExportVerification,
   VideoProjectDetail,
   VideoProjectExport,
@@ -39,6 +40,10 @@ interface ProjectRow {
   clip_count: number;
   export_count: number;
   version_count: number;
+  narration_required: number;
+  narration_count: number;
+  derived_count: number;
+  thumbnail_attachment_id: string | null;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
@@ -71,6 +76,9 @@ interface ExportRow {
   duration_seconds: number;
   verification_json: string;
   size_bytes: number;
+  preset_id: string | null;
+  video_bits_per_second: number | null;
+  audio_bits_per_second: number | null;
   created_at: string;
 }
 
@@ -89,9 +97,20 @@ const PROJECT_SELECT = `SELECT p.id, p.owner_id, p.studio_project_id,
      WHERE e.owner_id = p.owner_id AND e.project_id = p.id) AS export_count,
   (SELECT COUNT(*) FROM video_project_versions v
      WHERE v.owner_id = p.owner_id AND v.project_id = p.id) AS version_count,
+  COALESCE(ps.narration_required, 0) AS narration_required,
+  (SELECT COUNT(*) FROM video_narration_scripts ns
+     WHERE ns.owner_id = p.owner_id AND ns.project_id = p.id AND ns.deleted_at IS NULL)
+    AS narration_count,
+  (SELECT COUNT(*) FROM video_derived_assets da
+     WHERE da.owner_id = p.owner_id AND da.project_id = p.id) AS derived_count,
+  (SELECT da.attachment_id FROM video_derived_assets da
+     WHERE da.owner_id = p.owner_id AND da.project_id = p.id AND da.kind = 'thumbnail'
+     ORDER BY da.selected DESC, da.created_at DESC, da.id DESC LIMIT 1)
+    AS thumbnail_attachment_id,
   p.created_at, p.updated_at, p.archived_at
   FROM video_projects p
   LEFT JOIN studio_projects s ON s.id = p.studio_project_id AND s.owner_id = p.owner_id
+  LEFT JOIN video_project_settings ps ON ps.project_id = p.id AND ps.owner_id = p.owner_id
   WHERE p.owner_id = ? AND p.deleted_at IS NULL`;
 
 const VERSION_SELECT = `SELECT v.id, v.owner_id, v.project_id, v.version, v.timeline_json,
@@ -102,10 +121,11 @@ const VERSION_SELECT = `SELECT v.id, v.owner_id, v.project_id, v.version, v.time
 
 const EXPORT_SELECT = `SELECT e.id, e.owner_id, e.project_id, e.project_version, e.attachment_id,
   e.format, e.mime_type, e.width, e.height, e.fps, e.duration_seconds, e.verification_json,
-  a.size_bytes, e.created_at
+  a.size_bytes, ep.preset_id, ep.video_bits_per_second, ep.audio_bits_per_second, e.created_at
   FROM video_exports e
   JOIN attachments a ON a.id = e.attachment_id AND a.owner_id = e.owner_id
   JOIN video_projects p ON p.id = e.project_id AND p.owner_id = e.owner_id
+  LEFT JOIN video_export_profiles ep ON ep.export_id = e.id AND ep.owner_id = e.owner_id
   WHERE e.owner_id = ? AND p.deleted_at IS NULL`;
 
 function parseTimeline(value: string): VideoTimelineDocument {
@@ -164,6 +184,12 @@ function summary(row: ProjectRow): VideoProjectSummary {
     trackCount: timeline.tracks.length,
     exportCount: Number(row.export_count),
     versionCount: Number(row.version_count),
+    narrationRequired: Number(row.narration_required) === 1,
+    narrationCount: Number(row.narration_count),
+    derivedCount: Number(row.derived_count),
+    thumbnailUrl: row.thumbnail_attachment_id
+      ? `/api/attachments/${row.thumbnail_attachment_id}`
+      : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     archivedAt: row.archived_at,
@@ -185,6 +211,16 @@ function toVersion(row: VersionRow): VideoProjectVersion {
 }
 
 function toExport(row: ExportRow): VideoProjectExport {
+  const settings: VideoExportSettings | null =
+    row.preset_id !== null ||
+    row.video_bits_per_second !== null ||
+    row.audio_bits_per_second !== null
+      ? {
+          presetId: row.preset_id,
+          videoBitsPerSecond: Number(row.video_bits_per_second ?? 0),
+          audioBitsPerSecond: Number(row.audio_bits_per_second ?? 0),
+        }
+      : null;
   return {
     id: row.id,
     projectId: row.project_id,
@@ -199,6 +235,7 @@ function toExport(row: ExportRow): VideoProjectExport {
     fileSizeBytes: Number(row.size_bytes),
     url: `/api/attachments/${row.attachment_id}`,
     verification: parseVerification(row.verification_json),
+    settings,
     createdAt: row.created_at,
   };
 }
@@ -274,6 +311,9 @@ export function createVideoRepository(options: VideoRepositoryOptions = {}) {
       assets: [],
       versions,
       exports: listExports(ownerId, id),
+      narration: [],
+      narrationAudio: [],
+      derivedAssets: [],
       sourceAssetIds:
         versions.find((version) => version.version === project.currentVersion)?.sourceAssetIds ??
         [],
@@ -553,6 +593,9 @@ export function createVideoRepository(options: VideoRepositoryOptions = {}) {
     fps: number;
     durationSeconds: number;
     verification: VideoExportVerification;
+    presetId?: string | null;
+    videoBitsPerSecond?: number;
+    audioBitsPerSecond?: number;
   }): VideoProjectExport {
     const id = generateId();
     const timestamp = now();
@@ -576,6 +619,24 @@ export function createVideoRepository(options: VideoRepositoryOptions = {}) {
       JSON.stringify(input.verification),
       timestamp,
     );
+    if (
+      input.presetId !== undefined ||
+      input.videoBitsPerSecond !== undefined ||
+      input.audioBitsPerSecond !== undefined
+    ) {
+      db.prepare(
+        `INSERT INTO video_export_profiles (
+           export_id, owner_id, preset_id, video_bits_per_second, audio_bits_per_second, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        input.ownerId,
+        input.presetId ?? null,
+        input.videoBitsPerSecond ?? null,
+        input.audioBitsPerSecond ?? null,
+        timestamp,
+      );
+    }
     db.prepare('UPDATE video_projects SET updated_at = ? WHERE id = ? AND owner_id = ?').run(
       timestamp,
       input.projectId,

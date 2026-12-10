@@ -18,6 +18,7 @@ import { getPersonalService, personalCapabilityContext } from '@/lib/modules/goo
 import { getWorkspaceService, workspaceCapabilityContext } from '@/lib/modules/google-workspace';
 import { getResearchService } from '@/lib/modules/research';
 import { getSkillforgeService } from '@/lib/modules/skillforge';
+import { getVideoService } from '@/lib/modules/video';
 import { toPublicError } from '@/lib/platform/errors';
 import { noStoreJson, requestId } from '@/lib/platform/http';
 import { logger } from '@/lib/platform/logger';
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
       cloudStatus,
       digitalStatus,
       skillContext,
+      videoStatus,
     ] = await Promise.all([
       getDefaultProvider().status(),
       getConversationRepository().describe(),
@@ -64,6 +66,7 @@ export async function GET(request: Request) {
       getSkillforgeService()
         .capabilityContext(session.subject)
         .catch(() => null),
+      getVideoService().status(session.subject),
     ]);
     return noStoreJson({
       capabilities: listCapabilities({
@@ -98,6 +101,12 @@ export async function GET(request: Request) {
                 : 'disabled',
         },
         ...(skillContext ? { skills: skillContext } : {}),
+        video: {
+          storageReady: videoStatus.storage.ready,
+          ttsConfigured: videoStatus.narration.serverSpeech !== 'unavailable',
+          ttsVerified: videoStatus.narration.serverSpeech === 'verified',
+          derivedStorageReady: videoStatus.storage.ready,
+        },
         knowledge: {
           semanticState: knowledge.state,
           semanticOperational: knowledge.operational,

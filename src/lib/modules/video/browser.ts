@@ -143,6 +143,8 @@ export interface RecordTimelineOptions {
   height: number;
   fps: number;
   duration: number;
+  videoBitsPerSecond?: number;
+  audioBitsPerSecond?: number;
   signal?: AbortSignal;
   onProgress?: (progress: number) => void;
 }
@@ -213,7 +215,11 @@ export async function recordTimeline(options: RecordTimelineOptions): Promise<Re
     }
   }
   const stream = new MediaStream(tracks);
-  const recorder = new MediaRecorder(stream, { mimeType: options.mimeType });
+  const recorder = new MediaRecorder(stream, {
+    mimeType: options.mimeType,
+    ...(options.videoBitsPerSecond ? { videoBitsPerSecond: options.videoBitsPerSecond } : {}),
+    ...(options.audioBitsPerSecond ? { audioBitsPerSecond: options.audioBitsPerSecond } : {}),
+  });
   const chunks: BlobPart[] = [];
   let cancelled = false;
   const stopped = new Promise<RecordedTimeline>((resolve, reject) => {

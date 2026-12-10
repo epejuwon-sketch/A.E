@@ -7,6 +7,7 @@ import { CLOUD_JOB_TYPES } from './cloud-jobs';
 import { DIGITAL_JOB_TYPES } from './digital-jobs';
 import { MULTIMODAL_JOB_TYPES } from './multimodal-jobs';
 import { SKILLFORGE_JOB_TYPES } from './skillforge-jobs';
+import { VIDEO_JOB_TYPES } from './video-jobs';
 import { VIGIL_JOB_TYPES } from './vigil-jobs';
 import { PERSONAL_JOB_TYPES } from './personal-jobs';
 import type { RegisteredJobType, RegisteredJobTypeSummary } from './types';
@@ -635,6 +636,7 @@ export const REGISTERED_JOB_TYPES: readonly RegisteredJobType[] = [
   ...CLOUD_JOB_TYPES,
   ...DIGITAL_JOB_TYPES,
   ...MULTIMODAL_JOB_TYPES,
+  ...VIDEO_JOB_TYPES,
   ...SKILLFORGE_JOB_TYPES,
   ...VIGIL_JOB_TYPES,
 ] as const;

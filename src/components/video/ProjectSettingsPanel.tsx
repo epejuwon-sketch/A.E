@@ -22,6 +22,7 @@ export function ProjectSettingsPanel({
   const [description, setDescription] = useState(project.description);
   const [brief, setBrief] = useState(project.brief);
   const [studioProjectId, setStudioProjectId] = useState(project.studioProjectId ?? '');
+  const [narrationRequired, setNarrationRequired] = useState(project.narrationRequired);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +43,7 @@ export function ProjectSettingsPanel({
           description: description.trim(),
           brief: brief.trim(),
           studioProjectId: studioProjectId || null,
+          narrationRequired,
         },
       );
       onProjectChange(response.project);
@@ -137,6 +139,14 @@ export function ProjectSettingsPanel({
             maxLength={4000}
             onChange={(event) => setBrief(event.target.value)}
           />
+        </label>
+        <label className="ae-field ae-field--wide ae-field--inline">
+          <input
+            type="checkbox"
+            checked={narrationRequired}
+            onChange={(event) => setNarrationRequired(event.target.checked)}
+          />
+          <span>Require an accepted narration script before export</span>
         </label>
       </div>
 

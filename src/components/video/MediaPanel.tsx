@@ -12,6 +12,7 @@ import {
   sceneTrack,
 } from '@/lib/modules/video/editor';
 import type { MediaAssetSummary, MediaListResult } from '@/lib/modules/multimodal';
+import { ProductionPanel } from './ProductionPanel';
 import type {
   VideoProjectAsset,
   VideoProjectDetail,
@@ -319,6 +320,13 @@ export function MediaPanel({
             ))}
         </ul>
       )}
+
+      <ProductionPanel
+        project={project}
+        assets={assets}
+        status={status}
+        onProjectChange={onProjectChange}
+      />
     </section>
   );
 }

@@ -26,6 +26,7 @@ function asset(overrides: Partial<MediaAssetSummary> = {}): MediaAssetSummary {
     rootId: 'attachment-1',
     version: 1,
     generationJobId: 'job-1',
+    media: null,
     createdAt: '2026-12-08T12:00:00.000Z',
     updatedAt: '2026-12-08T12:00:00.000Z',
     ...overrides,

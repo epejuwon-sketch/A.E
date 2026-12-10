@@ -60,6 +60,7 @@ function asset(): MediaAssetSummary {
     rootId: ASSET_ID,
     version: 1,
     generationJobId: null,
+    media: null,
     createdAt: '2026-12-08T12:00:00.000Z',
     updatedAt: '2026-12-08T12:00:00.000Z',
   };

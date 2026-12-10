@@ -28,6 +28,7 @@ import type {
 import { ClipInspector } from './ClipInspector';
 import { ExportPanel } from './ExportPanel';
 import { MediaPanel } from './MediaPanel';
+import { NarrationPanel } from './NarrationPanel';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel';
 import { StoryboardPanel } from './StoryboardPanel';
 import { TimelineEditor } from './TimelineEditor';
@@ -35,7 +36,7 @@ import { VideoAssistantPanel } from './VideoAssistantPanel';
 import { VideoPreview } from './VideoPreview';
 import { VersionsPanel } from './VersionsPanel';
 
-type Tab = 'storyboard' | 'media' | 'versions' | 'export' | 'assistant' | 'project';
+type Tab = 'storyboard' | 'media' | 'narration' | 'versions' | 'export' | 'assistant' | 'project';
 
 function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
@@ -253,6 +254,7 @@ export function VideoWorkspace({
   const tabs: Array<{ id: Tab; label: string; count?: number }> = [
     { id: 'storyboard', label: 'Storyboard', count: scenes.length },
     { id: 'media', label: 'Media', count: project.assets.length },
+    { id: 'narration', label: 'Narration', count: project.narration.length },
     { id: 'versions', label: 'Versions', count: project.versions.length },
     { id: 'export', label: 'Export', count: project.exports.length },
     { id: 'assistant', label: 'Assistant' },
@@ -411,6 +413,15 @@ export function VideoWorkspace({
           onChangeTimeline={changeTimeline}
         />
       ) : null}
+
+      <div hidden={tab !== 'narration'}>
+        <NarrationPanel
+          project={project}
+          assets={project.assets}
+          status={status}
+          onProjectChange={adoptProject}
+        />
+      </div>
 
       {tab === 'versions' ? (
         <VersionsPanel project={project} busy={restoring || dirty} onRestore={restore} />

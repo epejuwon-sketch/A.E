@@ -5,6 +5,18 @@ export type MediaOrigin = 'upload' | 'generated' | 'edited' | 'audio_output';
 
 export type MediaAssetStatus = 'ready' | 'deleted';
 
+export interface MediaTechnicalMetadata {
+  format: string | null;
+  durationSeconds: number | null;
+  durationAccuracy: 'container' | 'estimated' | 'reported' | 'unavailable' | null;
+  width: number | null;
+  height: number | null;
+  sampleRate: number | null;
+  channels: number | null;
+  bitrateKbps: number | null;
+  codec: string | null;
+}
+
 export interface MediaAssetSummary {
   id: string;
   attachmentId: string;
@@ -25,6 +37,7 @@ export interface MediaAssetSummary {
   rootId: string;
   version: number;
   generationJobId: string | null;
+  media: MediaTechnicalMetadata | null;
   createdAt: string;
   updatedAt: string;
 }

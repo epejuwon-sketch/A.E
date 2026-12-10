@@ -50,7 +50,7 @@ describe('video migration', () => {
     });
 
     const result = runMigrations(db);
-    expect(result.applied).toEqual([22]);
+    expect(result.applied).toEqual([22, 23]);
     expect(runMigrations(db).applied).toEqual([]);
 
     const preserved = await attachments.get('owner', existing.id);

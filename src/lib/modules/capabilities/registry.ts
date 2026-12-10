@@ -75,6 +75,12 @@ export interface CapabilityContext {
     editModel: string | null;
     storageReady: boolean;
   };
+  video?: {
+    storageReady: boolean;
+    ttsConfigured: boolean;
+    ttsVerified: boolean;
+    derivedStorageReady: boolean;
+  };
 }
 
 function providerStatus(context: CapabilityContext): CapabilityStatus {
@@ -169,6 +175,18 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       : multimodal?.storageReady
         ? 'configured_unverified'
         : 'unavailable';
+  const video = context.video;
+  const serverNarrationStatus: CapabilityStatus = !video?.ttsConfigured
+    ? 'unavailable'
+    : video.ttsVerified
+      ? 'operational'
+      : 'configured_unverified';
+  const browserNarrationStatus: CapabilityStatus = video?.storageReady
+    ? 'operational'
+    : 'unavailable';
+  const videoProductionStatus: CapabilityStatus = video?.derivedStorageReady
+    ? 'operational'
+    : 'unavailable';
   const semanticState = context.knowledge?.semanticState ?? 'unconfigured';
   const semanticStatus: CapabilityStatus = semanticOperational
     ? 'operational'
@@ -2872,6 +2890,71 @@ export function listCapabilities(context: CapabilityContext): CapabilityRecord[]
       outputSchema: 'Transcript stored on the attachment',
       risk: 'low',
       executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'video.narration_browser',
+      name: 'Browser narration preview',
+      description:
+        'Reads a narration script aloud with the device speech engine. It is a client-side preview and produces no downloadable audio file.',
+      status: browserNarrationStatus,
+      runnable: browserNarrationStatus === 'operational',
+      provider: 'internal',
+      requirements: ['Device SpeechSynthesis support', 'An editable narration script'],
+      evidence: ['tests/unit/video-narration.test.ts', 'src/components/video/narration-panel.tsx'],
+      permission: 'member',
+      module: 'video',
+      inputSchema: 'Narration script, rate, pitch and optional language',
+      outputSchema: 'Device speech playback with no stored artifact',
+      risk: 'low',
+      executionSupport: 'internal',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'video.narration_generation',
+      name: 'Generated narration audio',
+      description:
+        'Sends an accepted narration script to the configured Gemini TTS model, validates the WAV container and stores the audio with project provenance.',
+      status: serverNarrationStatus,
+      runnable: serverNarrationStatus === 'operational',
+      provider: 'gemini',
+      requirements: [
+        'Verified Gemini connection',
+        'Configured GEMINI_TTS_MODEL',
+        'A real speech artifact to verify the audio path',
+      ],
+      evidence: ['tests/unit/video-service.test.ts'],
+      permission: 'member',
+      module: 'video',
+      inputSchema: 'Accepted narration script, supported voice and optional language',
+      outputSchema: 'Validated WAV attachment linked to the narration script and project',
+      risk: 'medium',
+      executionSupport: 'adapter',
+      approvalPolicy: 'none',
+      verification: 'unit',
+    },
+    {
+      id: 'video.production_exports',
+      name: 'Video thumbnails, filmstrips and presets',
+      description:
+        'Extracts thumbnails and filmstrip frames locally in the browser, stores validated derived images with provenance and records export presets for real MediaRecorder output.',
+      status: videoProductionStatus,
+      runnable: videoProductionStatus === 'operational',
+      provider: 'internal',
+      requirements: [
+        'Writable attachment and video project storage',
+        'A supported browser canvas decoder',
+        'Real exported video bytes before export provenance is recorded',
+      ],
+      evidence: ['tests/unit/video-service.test.ts', 'tests/unit/video-media.test.ts'],
+      permission: 'member',
+      module: 'video',
+      inputSchema: 'Source video, frame time, thumbnail or filmstrip metadata and export preset',
+      outputSchema: 'Validated derived images, immutable project versions and export provenance',
+      risk: 'low',
+      executionSupport: 'internal',
       approvalPolicy: 'none',
       verification: 'unit',
     },
