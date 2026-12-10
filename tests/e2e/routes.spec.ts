@@ -12,6 +12,7 @@ const routes = [
   { path: '/video-studio', title: /Video Studio/ },
   { path: '/vigil', title: /VIGIL/ },
   { path: '/business-intelligence', title: /Business Intelligence/ },
+  { path: '/business-operations', title: /Business Operations/ },
 ];
 
 for (const route of routes) {

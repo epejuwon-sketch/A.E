@@ -3456,6 +3456,411 @@ export const MIGRATIONS: readonly Migration[] = [
         ON business_monitors (owner_id, workspace_id, status, created_at DESC);
     `,
   },
+  {
+    version: 30,
+    name: 'business_operations_departments_workflows_and_operations',
+    sql: `
+      CREATE TABLE business_organisations (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        legal_name TEXT,
+        industry TEXT,
+        country TEXT,
+        currency TEXT NOT NULL DEFAULT 'NGN',
+        timezone TEXT NOT NULL DEFAULT 'Africa/Lagos',
+        stage TEXT NOT NULL CHECK (stage IN ('solo', 'startup', 'growing', 'established')),
+        description TEXT NOT NULL DEFAULT '',
+        objectives_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL CHECK (status IN ('active', 'archived')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_organisations_owner_idx ON business_organisations (owner_id, status, created_at DESC);
+
+      CREATE TABLE business_departments (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('executive','finance','marketing','sales','operations','hr','support','product','legal','custom')),
+        purpose TEXT NOT NULL DEFAULT '',
+        objectives_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL CHECK (status IN ('active','paused','archived')),
+        default_role_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, organisation_id, name)
+      );
+      CREATE INDEX business_departments_owner_idx ON business_departments (owner_id, organisation_id, status, created_at DESC);
+
+      CREATE TABLE business_teams (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT NOT NULL REFERENCES business_departments (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        purpose TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('active','archived')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_teams_owner_idx ON business_teams (owner_id, department_id, status);
+
+      CREATE TABLE business_roles (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        purpose TEXT NOT NULL DEFAULT '',
+        permissions_json TEXT NOT NULL DEFAULT '[]',
+        is_owner_role INTEGER NOT NULL DEFAULT 0 CHECK (is_owner_role IN (0,1)),
+        status TEXT NOT NULL CHECK (status IN ('active','archived')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, organisation_id, department_id, name)
+      );
+      CREATE INDEX business_roles_owner_idx ON business_roles (owner_id, organisation_id, department_id, status);
+
+      CREATE TABLE business_responsibilities (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT NOT NULL REFERENCES business_departments (id) ON DELETE CASCADE,
+        role_id TEXT REFERENCES business_roles (id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('active','archived')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_responsibilities_owner_idx ON business_responsibilities (owner_id, department_id, status);
+
+      CREATE TABLE business_projects (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        objective TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('planned','active','blocked','completed','cancelled')),
+        plan_id TEXT NOT NULL,
+        due_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_projects_owner_idx ON business_projects (owner_id, organisation_id, department_id, status, created_at DESC);
+
+      CREATE TABLE business_task_assignments (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES business_projects (id) ON DELETE CASCADE,
+        plan_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        role_id TEXT REFERENCES business_roles (id) ON DELETE SET NULL,
+        due_at TEXT,
+        status TEXT NOT NULL CHECK (status IN ('assigned','completed','blocked','cancelled')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (owner_id, project_id, task_id)
+      );
+      CREATE INDEX business_task_assignments_owner_idx ON business_task_assignments (owner_id, project_id, status);
+
+      CREATE TABLE business_workflows (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT NOT NULL REFERENCES business_departments (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        objective TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('draft','active','paused','archived')),
+        steps_json TEXT NOT NULL DEFAULT '[]',
+        sop_id TEXT,
+        approval_required INTEGER NOT NULL DEFAULT 0 CHECK (approval_required IN (0,1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_workflows_owner_idx ON business_workflows (owner_id, organisation_id, department_id, status);
+
+      CREATE TABLE business_sops (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('policy','procedure')),
+        title TEXT NOT NULL,
+        purpose TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('draft','under_review','active','archived')),
+        version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+        steps_json TEXT NOT NULL DEFAULT '[]',
+        responsibilities_json TEXT NOT NULL DEFAULT '[]',
+        approval_required INTEGER NOT NULL DEFAULT 0 CHECK (approval_required IN (0,1)),
+        review_due_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_sops_owner_idx ON business_sops (owner_id, organisation_id, department_id, status, created_at DESC);
+
+      CREATE TABLE business_sop_versions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        sop_id TEXT NOT NULL REFERENCES business_sops (id) ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        change_note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, sop_id, version)
+      );
+      CREATE INDEX business_sop_versions_owner_idx ON business_sop_versions (owner_id, sop_id, version DESC);
+      CREATE TABLE business_crm_contacts (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('lead','prospect','customer','partner')),
+        name TEXT NOT NULL,
+        company TEXT,
+        email TEXT,
+        phone TEXT,
+        source TEXT,
+        notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL CHECK (status IN ('active','archived')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_crm_contacts_owner_idx ON business_crm_contacts (owner_id, organisation_id, kind, status, created_at DESC);
+
+      CREATE TABLE business_crm_interactions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        contact_id TEXT NOT NULL REFERENCES business_crm_contacts (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('note','call','meeting','email_draft','follow_up')),
+        summary TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        due_at TEXT,
+        plan_id TEXT,
+        task_id TEXT,
+        status TEXT NOT NULL CHECK (status IN ('logged','planned','completed','cancelled')),
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX business_crm_interactions_owner_idx ON business_crm_interactions (owner_id, contact_id, occurred_at DESC);
+
+      CREATE TABLE business_sales_opportunities (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        contact_id TEXT REFERENCES business_crm_contacts (id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        stage TEXT NOT NULL CHECK (stage IN ('new','qualified','proposal','negotiation','won','lost')),
+        value_minor INTEGER CHECK (value_minor IS NULL OR value_minor >= 0),
+        currency TEXT NOT NULL DEFAULT 'NGN',
+        probability INTEGER NOT NULL DEFAULT 0 CHECK (probability BETWEEN 0 AND 100),
+        expected_close_at TEXT,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_sales_opportunities_owner_idx ON business_sales_opportunities (owner_id, organisation_id, stage, created_at DESC);
+
+      CREATE TABLE business_budgets (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'NGN',
+        lines_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL CHECK (status IN ('draft','active','closed')),
+        approval_required INTEGER NOT NULL DEFAULT 1 CHECK (approval_required IN (0,1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_budgets_owner_idx ON business_budgets (owner_id, organisation_id, department_id, status);
+
+      CREATE TABLE business_financial_entries (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        budget_id TEXT REFERENCES business_budgets (id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('revenue','expense')),
+        category TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),
+        currency TEXT NOT NULL DEFAULT 'NGN',
+        occurred_on TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL CHECK (source IN ('manual','connected')),
+        verification TEXT NOT NULL CHECK (verification IN ('unverified','verified')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_financial_entries_owner_idx ON business_financial_entries (owner_id, organisation_id, kind, occurred_on DESC);
+
+      CREATE TABLE business_support_tickets (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        contact_id TEXT REFERENCES business_crm_contacts (id) ON DELETE SET NULL,
+        subject TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'general',
+        priority TEXT NOT NULL CHECK (priority IN ('low','normal','high','urgent')),
+        status TEXT NOT NULL CHECK (status IN ('open','in_progress','waiting','escalated','resolved','closed')),
+        assignee_role_id TEXT REFERENCES business_roles (id) ON DELETE SET NULL,
+        resolution TEXT,
+        feedback_rating INTEGER CHECK (feedback_rating IS NULL OR feedback_rating BETWEEN 1 AND 5),
+        feedback_note TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_support_tickets_owner_idx ON business_support_tickets (owner_id, organisation_id, status, priority, created_at DESC);
+
+      CREATE TABLE business_support_notes (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        ticket_id TEXT NOT NULL REFERENCES business_support_tickets (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('internal','response_draft','customer_feedback')),
+        body TEXT NOT NULL,
+        author TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX business_support_notes_owner_idx ON business_support_notes (owner_id, ticket_id, created_at DESC);
+
+      CREATE TABLE business_hiring_plans (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        role_title TEXT NOT NULL,
+        headcount INTEGER NOT NULL CHECK (headcount > 0),
+        status TEXT NOT NULL CHECK (status IN ('planned','open','on_hold','closed')),
+        target_date TEXT,
+        responsibilities_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_hiring_plans_owner_idx ON business_hiring_plans (owner_id, organisation_id, status);
+
+      CREATE TABLE business_candidates (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        hiring_plan_id TEXT NOT NULL REFERENCES business_hiring_plans (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        email TEXT,
+        stage TEXT NOT NULL CHECK (stage IN ('identified','contacted','interview','offer','hired','rejected')),
+        notes TEXT NOT NULL DEFAULT '',
+        consent_basis TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_candidates_owner_idx ON business_candidates (owner_id, hiring_plan_id, stage);
+
+      CREATE TABLE business_onboarding_checklists (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        role_id TEXT REFERENCES business_roles (id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        steps_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL CHECK (status IN ('draft','active','completed','archived')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE business_training_records (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        role_id TEXT REFERENCES business_roles (id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('planned','in_progress','completed','cancelled')),
+        completed_at TEXT,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE business_performance_reviews (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        role_id TEXT REFERENCES business_roles (id) ON DELETE SET NULL,
+        period TEXT NOT NULL,
+        template_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL CHECK (status IN ('draft','scheduled','completed')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE business_kpi_definitions (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        department_id TEXT REFERENCES business_departments (id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        metric_key TEXT NOT NULL CHECK (metric_key IN ('revenue_recorded','expenses_recorded','budget_variance','sales_pipeline_value','lead_conversion','support_resolution','project_completion','operational_task_completion','marketing_experiment_results','hiring_pipeline_progress')),
+        source TEXT NOT NULL,
+        calculation TEXT NOT NULL,
+        period TEXT NOT NULL CHECK (period IN ('month','quarter','year','all')),
+        unit TEXT NOT NULL,
+        target_value REAL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX business_kpi_definitions_owner_idx ON business_kpi_definitions (owner_id, organisation_id, department_id, metric_key);
+
+      CREATE TABLE business_kpi_snapshots (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        kpi_id TEXT NOT NULL REFERENCES business_kpi_definitions (id) ON DELETE CASCADE,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        value REAL,
+        available INTEGER NOT NULL CHECK (available IN (0,1)),
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX business_kpi_snapshots_owner_idx ON business_kpi_snapshots (owner_id, kpi_id, created_at DESC);
+
+      CREATE TABLE business_operational_reports (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        report_type TEXT NOT NULL CHECK (report_type IN ('weekly_management','department','finance','sales','support')),
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        markdown TEXT NOT NULL,
+        data_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX business_operational_reports_owner_idx ON business_operational_reports (owner_id, organisation_id, report_type, created_at DESC);
+
+      CREATE TABLE business_approval_references (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        organisation_id TEXT NOT NULL REFERENCES business_organisations (id) ON DELETE CASCADE,
+        entity_type TEXT NOT NULL CHECK (entity_type IN ('budget','workflow','sop','support_response')),
+        entity_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        plan_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        approval_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, plan_id, approval_id)
+      );
+      CREATE INDEX business_approval_references_owner_idx ON business_approval_references (owner_id, organisation_id, entity_type, entity_id);
+    `,
+  },
 ];
 
 export function migrationChecksum(sql: string): string {

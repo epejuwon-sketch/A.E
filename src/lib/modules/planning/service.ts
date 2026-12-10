@@ -1,4 +1,5 @@
 import { getBusinessIntelligenceService } from '@/lib/modules/business-intelligence';
+import { getBusinessOperationsService } from '@/lib/modules/business-operations';
 import { getDriveService } from '@/lib/modules/google-drive';
 import { getPersonalService, personalCapabilityContext } from '@/lib/modules/google-personal';
 import { getGoogleCloudService, googleCloudCapabilityContext } from '@/lib/modules/google-cloud';
@@ -306,6 +307,13 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
     } catch {
       // Business intelligence is optional for planning; its capabilities remain unavailable.
     }
+    let operations: { storageReady: boolean } | undefined;
+    try {
+      const status = await getBusinessOperationsService().status(ownerId);
+      operations = { storageReady: status.storage.state === 'ready' };
+    } catch {
+      // Business operations are optional for planning; their capabilities remain unavailable.
+    }
     return {
       providerStatus,
       catalogue: capabilityCatalogue({
@@ -323,6 +331,7 @@ export function createPlanningService(options: PlanningServiceOptions = {}): Pla
         development,
         research,
         ...(business ? { business } : {}),
+        ...(operations ? { operations } : {}),
       }),
     };
   }

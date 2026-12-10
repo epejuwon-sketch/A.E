@@ -21,21 +21,23 @@ export function TopBar({
   const current = navItems.find(
     (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
   );
-  const pageLabel = pathname.startsWith('/business-intelligence')
-    ? 'Business Intelligence'
-    : pathname.startsWith('/research')
-      ? 'Research'
-      : pathname.startsWith('/skillforge')
-        ? 'SKILLFORGE'
-        : pathname.startsWith('/3d-studio')
-          ? '3D Studio'
-          : pathname.startsWith('/game-studio')
-            ? 'Game Studio'
-            : pathname.startsWith('/studio')
-              ? 'Creative Studio'
-              : pathname.startsWith('/video-studio')
-                ? 'Video Studio'
-                : current?.label;
+  const pageLabel = pathname.startsWith('/business-operations')
+    ? 'Business Operations'
+    : pathname.startsWith('/business-intelligence')
+      ? 'Business Intelligence'
+      : pathname.startsWith('/research')
+        ? 'Research'
+        : pathname.startsWith('/skillforge')
+          ? 'SKILLFORGE'
+          : pathname.startsWith('/3d-studio')
+            ? '3D Studio'
+            : pathname.startsWith('/game-studio')
+              ? 'Game Studio'
+              : pathname.startsWith('/studio')
+                ? 'Creative Studio'
+                : pathname.startsWith('/video-studio')
+                  ? 'Video Studio'
+                  : current?.label;
 
   return (
     <header className="ae-topbar">
@@ -57,6 +59,13 @@ export function TopBar({
         </Link>
         <Link href="/studio" className="ae-topbar__link" aria-label="Open Creative Studio">
           Studio
+        </Link>
+        <Link
+          href="/business-operations"
+          className="ae-topbar__link"
+          aria-label="Open Business Operations"
+        >
+          Ops
         </Link>
         <Link
           href="/business-intelligence"

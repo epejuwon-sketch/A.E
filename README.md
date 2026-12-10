@@ -8,7 +8,7 @@ authorised API.
 
 ## Current status
 
-This repository contains **Prompts 01–32 of 40: the completed core foundation and post-core feature expansion**, including durable
+This repository contains **Prompts 01–34 of 40: the completed core foundation and post-core feature expansion**, including durable
 conversations, the live Gemini intelligence path, personal memory and Google Drive foundations,
 durable planning with approvals, controlled development and execution, isolated previews, browser
 automation, multimodal attachments, research and investigations, contextual knowledge
@@ -17,7 +17,7 @@ visual workspace with versioned compositions and verified exports, Video Studio 
 timelines, motion design, audio mixing and browser-verified video exports, and 3D Studio with
 procedural scenes, interactive WebGL previews and real GLB/glTF/OBJ/JSON exports, plus advanced
 web intelligence, autonomous research, continuous market monitoring, grounded AI synthesis and
-research-to-task planning, and read-only email intelligence with account discovery. The interface,
+research-to-task planning, read-only email intelligence with account discovery, and owner-scoped business operations with departments, projects, workflows, CRM, finance records, support, people operations, SOPs, KPIs and reports. The interface,
 authentication, owner-scoped conversation storage, streaming replies, planning contracts, workspace
 files, isolated command runner and test infrastructure are real. No Gemini credential is committed,
 and the interface never claims a connection until a live verification succeeds.
@@ -40,6 +40,7 @@ and the interface never claims a connection until a live verification succeeds.
 | Previews                                                             | Tokenized Docker runtimes, proxy routing, five-viewport browser verification                                                                                |
 | Research                                                             | Internal/external planning, staged investigations, safe retrieval, cited reports                                                                            |
 | Business intelligence                                                | Owner-scoped market research, competitor evidence, customer hypotheses, opportunities, growth plans, reports and monitors                                   |
+| Business operations                                                  | Owner-scoped departments, roles, projects, workflows, CRM, budgets, support, people operations, SOPs, KPIs and management reports                           |
 | Knowledge intelligence                                               | Owner-scoped contextual retrieval, freshness, conflicts, entities and optional embeddings                                                                   |
 | Browser automation                                                   | Owner-scoped Docker Chromium sessions, interactive inspection, approved workflows, evidence                                                                 |
 | Google Workspace                                                     | Search, approved create/update, verification and bounded indexing for Drive, Docs, Sheets, Slides and Forms                                                 |
@@ -177,6 +178,8 @@ Procedural 3D scenes, WebGL rendering, animation, interactions, imports and expo
 Contextual retrieval, temporal reasoning, conflict detection, entities, relationships and optional Gemini embeddings: [`docs/knowledge-intelligence.md`](docs/knowledge-intelligence.md).
 Research planning, evidence and reports: [`docs/research.md`](docs/research.md).
 Business intelligence, evidence rules, growth plans and reports: [`docs/business-intelligence.md`](docs/business-intelligence.md).
+
+Business operations, departments, workflows, KPIs and approval boundaries: [`docs/business-operations.md`](docs/business-operations.md).
 Email intelligence, account discovery, consent and retention: [`docs/email-intelligence.md`](docs/email-intelligence.md).
 Planning, approvals and the execution boundary: [`docs/planning.md`](docs/planning.md).
 Development workspaces, file policy, commands and adapters: [`docs/development.md`](docs/development.md).

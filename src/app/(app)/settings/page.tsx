@@ -26,6 +26,7 @@ import {
   getBusinessIntelligenceService,
   type BusinessStatus,
 } from '@/lib/modules/business-intelligence';
+import { getBusinessOperationsService } from '@/lib/modules/business-operations';
 import { getDocumentRepository, type DocumentRecord } from '@/lib/modules/documents';
 import {
   getEmailIntelligenceService,
@@ -124,6 +125,9 @@ export default async function SettingsPage() {
   let development: DevelopmentStatus | null = null;
   let research: ResearchStatusSummary | null = null;
   let businessStatus: BusinessStatus | null = null;
+  let operationsStatus: Awaited<
+    ReturnType<ReturnType<typeof getBusinessOperationsService>['status']>
+  > | null = null;
   let skills: Awaited<ReturnType<ReturnType<typeof getSkillforgeService>['status']>> | null = null;
   let browserRuntimeReady = false;
   let ownerProfile: OwnerProfile | null = null;
@@ -175,6 +179,7 @@ export default async function SettingsPage() {
         cloudStatus,
         digitalStatus,
         businessStatusResult,
+        operationsStatusResult,
       ] = await Promise.all([
         getMemoryRepository().list(auth.session.subject, { includePending: true, limit: 100 }),
         getDriveService().status(auth.session.subject),
@@ -189,6 +194,7 @@ export default async function SettingsPage() {
         getGoogleCloudService().status(auth.session.subject),
         getGoogleDigitalService().status(auth.session.subject),
         getBusinessIntelligenceService().status(auth.session.subject),
+        getBusinessOperationsService().status(auth.session.subject),
       ]);
       memories = memoryList.items;
       memoryTotal = memoryList.total;
@@ -204,6 +210,7 @@ export default async function SettingsPage() {
       cloudContext = googleCloudCapabilityContext(cloudStatus);
       digitalContext = googleDigitalCapabilityContext(digitalStatus);
       businessStatus = businessStatusResult;
+      operationsStatus = operationsStatusResult;
     } catch {
       // Settings must remain readable when an optional store is unavailable.
     }
@@ -264,6 +271,9 @@ export default async function SettingsPage() {
             researchVerified: businessStatus.research.verified,
             providerUsable: businessStatus.research.available,
           },
+          ...(operationsStatus
+            ? { operations: { storageReady: operationsStatus.storage.state === 'ready' } }
+            : {}),
         }
       : {}),
     ...(emailStatus
